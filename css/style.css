@@ -223,3 +223,32 @@ button.danger{background:#7a2436}
 .emblems{grid-template-columns:repeat(6,minmax(0,1fr))}.emblems button{min-width:0}
 #in-clan,.stack input:not([type]),.stack input[type=text],#c-in{font:inherit;padding:9px 11px;border-radius:10px;border:0;width:100%;box-sizing:border-box}
 #c-form #c-in{width:auto}
+
+/* régua de direções */
+#compass{position:absolute;left:50%;top:4px;transform:translateX(-50%);width:min(420px,40vw);pointer-events:none;text-align:center;z-index:1}
+#ruler{width:100%;height:42px;display:block;background:#1d1838b3;border-radius:12px}
+#where{display:inline-block;margin-top:2px;font-size:11px;font-weight:900;background:#1d1838b3;border-radius:10px;padding:1px 9px}
+#hud #b-online{top:66px}
+#buffs{position:absolute;left:50%;top:96px;transform:translateX(-50%);font-size:12px;font-weight:900;color:#9fe8ff;text-shadow:0 1px 3px #000;pointer-events:none;white-space:nowrap}
+body.editing #compass{opacity:.3}
+.act u{display:flex;align-items:center;justify-content:center;text-decoration:none;font:900 19px Nunito,sans-serif;color:#fff;pointer-events:none}
+#b-block.on,#b-crouch.on{box-shadow:0 0 0 3px #ffe45a,0 0 18px 4px #ffd23ecc;background:#c9921f}
+/* poções em arco */
+#b-pot.big{filter:drop-shadow(0 0 10px #fff)}#b-pot.big img,#b-pot.big .ico{transform:scale(1.25)}
+#pot-more{position:absolute;left:50%;top:-12px;transform:translateX(-50%);font-style:normal;font-size:9px;opacity:.8;pointer-events:none}
+#arc{position:fixed;inset:0;z-index:6;pointer-events:none}#arc.hidden{display:none}
+#arc div{position:absolute;width:58px;height:58px;transform:translate(-50%,-50%);border-radius:50%;background:#1d1838ee;border:3px solid #ffffff40;display:flex;align-items:center;justify-content:center}
+#arc div.on{border-color:#5ef0a0;transform:translate(-50%,-50%) scale(1.2)}
+#arc img{width:70%;height:70%}#arc b{position:absolute;right:-4px;top:-4px;background:#000a;border-radius:9px;font-size:11px;padding:0 5px}
+#arc small{position:absolute;top:100%;font-size:10px;font-weight:900;white-space:nowrap;text-shadow:0 1px 3px #000}
+#in-wipe{font:inherit;padding:10px;border-radius:10px;border:0;width:100%;box-sizing:border-box}
+button:disabled{opacity:.4}
+@media (pointer:coarse){#compass{width:min(250px,34vw)}#ruler{height:42px}#hud #b-online{top:64px}}
+@media (pointer:coarse) and (orientation:portrait){#compass{width:64vw;top:84px}#hud #b-online{top:148px}#buffs{top:178px}}
+/* no computador: ataque e pulo são no mouse e no teclado, então os botões saem */
+@media (hover:hover) and (pointer:fine){
+  #b-atk,#b-jump{display:none!important}
+  #b-block:not(.on),#b-crouch:not(.on){opacity:.35}
+  body.editing #b-atk,body.editing #b-jump{display:flex!important;opacity:.3}
+  .map{width:190px;height:212px}.map canvas,#mini{width:190px;height:190px}.map span{font-size:13px}
+}

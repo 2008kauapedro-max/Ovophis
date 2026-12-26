@@ -68,7 +68,7 @@ export function makeDust(scene){
   return {
     puff(x, z, n = 1, spread = .3, size = .13){ for (let i = 0; i < n; i++){ const p = list[next++ % list.length], a = Math.random()*6.28;
       p.life = 1; p.size = size*(.7 + Math.random()*.6); p.vx = Math.cos(a)*spread*2.4; p.vz = Math.sin(a)*spread*2.4;
-      p.m.position.set(x + Math.cos(a)*spread*.4, ground(x,z) + .1, z + Math.sin(a)*spread*.4); p.m.visible = true; } },
+      p.m.position.set(x + Math.cos(a)*spread*.4, ground(x,z) + .1, z + Math.sin(a)*spread*.4); p.m.scale.setScalar(p.size); p.m.material.opacity = .5; p.m.visible = true; } },
     update(dt){ for (const p of list){ if (p.life <= 0) continue; p.life -= dt*2.4;
       p.m.position.x += p.vx*dt; p.m.position.z += p.vz*dt; p.m.position.y += dt*.5;
       p.m.scale.setScalar(p.size*(1.6 - p.life*.6)); p.m.material.opacity = Math.max(0, p.life)*.55; if (p.life <= 0) p.m.visible = false; } },

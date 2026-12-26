@@ -11,6 +11,7 @@ import { Snake, STAGES, stageOf, levelOf } from './snake.js';
 import { makePet, petStats, PETS } from './pet.js';
 import { DUNGEONS, buildPortals, buildChests } from './dungeons.js';
 import { svg } from './icons.js';
+import { drawCompass, whereText } from './compass.js';
 import { initPanel, openSocial, refreshSocial, setupChat, incoming, openChat, closeChat } from './panel.js';
 import { partImage, petImage } from './thumbs.js';
 import { data, save, wipe } from './save.js';
@@ -292,7 +293,7 @@ const staff = () => equipped('weapon') ? equipped('weapon').base === 'cajado' : 
 function attack(){
   if (!canAct() || P.atkCd > 0 || P.slam) return;
   if (P.crouch) setCrouch(false);
-  const dmg = 16 + lvl()*1.6 + stageOf(data.xp)*2 + gear('atk'), style = weaponStyle(), mage = style === 'magic';
+  const dmg = (16 + lvl()*1.6 + stageOf(data.xp)*2 + gear('atk'))*(buff('power') ? 1.3 : 1), style = weaponStyle(), mage = style === 'magic';
   const w = equipped('weapon'), fast = w?.speed || 1, reach = w?.range || 0;
   const e = mage ? aimed(15) : nearest(3.6 + reach);
   if (e) P.face = Math.atan2(e.x-P.pos.x, e.z-P.pos.z); else if (!touch) P.face = yaw;
@@ -335,13 +336,49 @@ function jump(){
 }
 function dodge(){ if (!canAct() || P.dodgeCd > 0) return; P.dodgeCd = 1.4; P.dodge = .28; P.invul = .45; hero.act('Dodge_Forward', .35, 1.4); dust.puff(P.pos.x, P.pos.z, 5, .45); play('dodge', .6); }
 const POT_CD = 14, POT_MAX = 5, potPrice = () => 80 + (lvl()-1)*8;
+const POTS = { heal:{ nome:'Poção de vida', desc:'Cura 35% em 3s', filter:'none', k:1 }, speed:{ nome:'Poção de velocidade', desc:'Corre 30% mais por 20s', filter:'hue-rotate(195deg)', k:1.2 },
+  power:{ nome:'Poção de força', desc:'+30% de dano por 20s', filter:'hue-rotate(40deg) saturate(1.6)', k:1.6 }, shield:{ nome:'Poção de proteção', desc:'Toma 40% menos dano por 20s', filter:'hue-rotate(285deg)', k:1.4 } };
+const potCount = k => k === 'heal' ? data.potions : data.pots?.[k] || 0;
+function potAdd(k, n){ if (k === 'heal') data.potions += n; else { data.pots ||= {}; data.pots[k] = (data.pots[k] || 0) + n; } }
+const buff = k => (P.buff?.[k] || 0) > 0;
+// segurar o botão (ou a tecla) abre as poções em arco; tocar usa a escolhida
+const arc = { timer:0, open:false, dx:0, dy:0, pick:null, list:[] };
+function potDown(){
+  if (!canAct() || arc.timer || arc.open) return;
+  arc.timer = setTimeout(() => { arc.timer = 0; openArc(); }, 260);
+}
+function openArc(){
+  const r = $('b-pot').getBoundingClientRect(), cx = r.left + r.width/2, cy = r.top + r.height/2, box = $('arc'), keysList = Object.keys(POTS);
+  // o arco abre para o lado que tem espaço na tela
+  const mid = Math.atan2(innerHeight*.42 - cy, innerWidth/2 - cx);
+  arc.open = true; arc.dx = arc.dy = 0; arc.pick = data.potSel || 'heal'; arc.cx = cx; arc.cy = cy; box.replaceChildren(); box.classList.remove('hidden');
+  arc.list = keysList.map((k, i) => { const a = mid + (i - (keysList.length-1)/2)*.62, x = Math.cos(a)*92, y = Math.sin(a)*92, n = document.createElement('div');
+    n.style.left = cx + x + 'px'; n.style.top = cy + y + 'px';
+    const img = el('img'); img.src = Items.icon('potion'); img.style.filter = POTS[k].filter; n.append(img, el('b', 'x' + potCount(k)), el('small', POTS[k].nome.replace('Poção de ', ''))); box.append(n); return { k, a, n }; });
+  $('b-pot').classList.add('big'); markArc(); play('click', .4);
+}
+function markArc(){ for (const o of arc.list) o.n.classList.toggle('on', o.k === arc.pick); }
+function aimArc(dx, dy){
+  if (Math.hypot(dx,dy) < 22) return;
+  const a = Math.atan2(dy,dx), gap = o => Math.abs(Math.atan2(Math.sin(a-o.a), Math.cos(a-o.a)));
+  arc.pick = arc.list.reduce((b, o) => gap(o) < gap(b) ? o : b).k; markArc();
+}
+function closeArc(){ arc.open = false; $('arc').classList.add('hidden'); $('b-pot').classList.remove('big'); }
+function potUp(){
+  if (arc.timer){ clearTimeout(arc.timer); arc.timer = 0; return potion(); }
+  if (!arc.open) return;
+  data.potSel = arc.pick; save(); closeArc(); hudT = 0; toast(`${POTS[arc.pick].nome} selecionada`);
+}
 function potion(){
   if (!canAct()) return;
-  if (data.potions <= 0) return toast('Sem poções. Compre no mercado da cidade.');
-  if (P.hp >= P.maxHp) return toast('Vida já está cheia');
+  const k = POTS[data.potSel] ? data.potSel : 'heal';
+  if (potCount(k) <= 0) return toast(`Sem ${POTS[k].nome.toLowerCase()}. Compre no mercado.`);
+  if (k === 'heal' && P.hp >= P.maxHp) return toast('Vida já está cheia');
   if (P.potCd > 0) return toast(`Poção recarregando: ${Math.ceil(P.potCd)}s`);
-  const gain = Math.round(P.maxHp*.35);
-  data.potions--; P.potCd = POT_CD; P.heal = gain; P.healRate = gain/3; float(P.pos.x, 2.4, P.pos.z, '+' + gain, '#6dff9c'); play('drink', .7); save();
+  potAdd(k, -1); P.potCd = POT_CD; play('drink', .7);
+  if (k === 'heal'){ const gain = Math.round(P.maxHp*.35); P.heal = gain; P.healRate = gain/3; float(P.pos.x, 2.4, P.pos.z, '+' + gain, '#6dff9c'); }
+  else { (P.buff ||= {})[k] = 20; float(P.pos.x, 2.6, P.pos.z, POTS[k].nome.replace('Poção de ', '↑ '), '#9fe8ff'); }
+  save();
 }
 const critChance = big => Math.min(.75, .05 + gear('crit')/100 + (big ? .25 : 0)), critPower = () => 1.6 + gear('cdmg')/100;
 function damageEnemy(e, dmg, byPet, big){
@@ -402,7 +439,7 @@ function hurtPlayer(dmg, from){
     dmg *= .25; kb *= .35; float(P.pos.x, 2.7, P.pos.z, '🛡️ Defendeu', '#9fe8ff'); hero.act('Block_Hit', .25, 1.4); play('block', .8);
   }
   if (from?.x !== undefined){ const a = Math.atan2(P.pos.x-from.x, P.pos.z-from.z); P.kx = Math.sin(a)*kb; P.kz = Math.cos(a)*kb; }
-  dmg *= 60/(60 + gear('def'));
+  dmg *= 60/(60 + gear('def'))*(buff('shield') ? .6 : 1);
   shake(from?.boss ? .6 : .32);
   P.hp -= dmg; float(P.pos.x, 2.2, P.pos.z, '-' + Math.round(dmg), '#ff5d6e'); play('hurt', .8);
   $('hurt').style.opacity = .7; setTimeout(() => $('hurt').style.opacity = 0, 180); P.invul = .25;
@@ -435,7 +472,7 @@ function endDuel(win){
 const el = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
 const btn = (text, fn, cls) => { const b = el('button', text, cls); b.onclick = () => { play('click', .4); fn(); }; return b; };
 function openModal(title, fill, locked){
-  keys.clear(); resetJoy(); blockHold = false; waiting = null; social_open = false; if (document.pointerLockElement) document.exitPointerLock();
+  clearTimeout(arc.timer); arc.timer = 0; if (arc.open) closeArc(); keys.clear(); resetJoy(); blockHold = false; waiting = null; social_open = false; if (document.pointerLockElement) document.exitPointerLock();
   const same = $('m-title').textContent === title && !$('modal').classList.contains('hidden'), at0 = same ? $('m-body').scrollTop : 0;
   $('m-title').textContent = title; $('m-body').replaceChildren(); fill($('m-body')); $('m-body').scrollTop = at0;
   $('m-close').classList.toggle('hidden', !!locked); $('modal').classList.remove('hidden');
@@ -483,8 +520,9 @@ function openMarket(){
       if (!data.bag.length) b.append(el('p', 'Nada na mochila para vender.'));
       return;
     }
-    const price = potPrice();
-    b.append(itemRow('potion', btn(`${price} 🪙`, () => { if (data.potions >= POT_MAX) return toast(`Você só carrega ${POT_MAX} poções`); if (data.coins < price) return toast('Moedas insuficientes'); data.coins -= price; data.potions++; save(); openMarket(); }, 'primary')));
+    const pg = grid(b); for (const k in POTS){ const price = Math.round(potPrice()*POTS[k].k), row = itemRow('potion', btn(`${price} 🪙`, () => {
+      if (potCount(k) >= POT_MAX) return toast(`Você só carrega ${POT_MAX} de cada`); if (data.coins < price) return toast('Moedas insuficientes'); data.coins -= price; potAdd(k, 1); save(); play('coin', .6); openMarket(); }));
+      row.querySelector('img').style.filter = POTS[k].filter; row.querySelector('b').textContent = `${POTS[k].nome} (${potCount(k)}/${POT_MAX})`; row.querySelector('small').textContent = POTS[k].desc; pg.append(row); }
     const bases = el('div', undefined, 'chips'), mats = el('div', undefined, 'chips'), rars = el('div', undefined, 'chips');
     chips(bases, Object.entries(Items.BASES).filter(([, v]) => Items.SLOTS[v.slot]).map(([id, v]) => [id, v.nome]), shop.base, k => go('base', k));
     chips(mats, Items.MATS.map((m, i) => [i, m.nome.replace('de ', ''), '#' + m.color.toString(16).padStart(6, '0')]), shop.mat, k => go('mat', k));
@@ -558,7 +596,6 @@ function openSettings(){
     b.append(el('p','Gráficos (se travar, use Leve)','note'), q);
     b.append(btn(data.sound ? '🔊 Som ligado' : '🔇 Som desligado', () => { data.sound = !data.sound; save(); openSettings(); }));
     b.append(btn(data.shake ? '📳 Tremor da tela ligado' : '📴 Tremor da tela desligado', () => { data.shake = !data.shake; save(); openSettings(); }));
-    b.append(btn('🌗 Adiantar o horário', () => { data.time = (data.time + .25) % 1; save(); closeModal(); }));
     if (!touch){
       b.append(el('p','Controles — clique e aperte a tecla nova (Tab abre e fecha as opções; Esc solta o mouse)','note'));
       for (const [id, nome] of ACTIONS){ const r = el('div', undefined, 'item'), k = btn(waiting === id ? 'Aperte…' : keyName(KEYS[id]), () => { setTimeout(() => { waiting = id; k.textContent = 'Aperte…'; }, 0); }); r.append(el('span', nome), k); b.append(r); }
@@ -566,9 +603,17 @@ function openSettings(){
     }
     const sens = el('input'); sens.type = 'range'; sens.min = .4; sens.max = 2.2; sens.step = .1; sens.value = data.sens || 1; sens.oninput = () => { data.sens = +sens.value; save(); };
     b.append(el('p', touch ? 'Sensibilidade da câmera (arraste na tela para girar)' : 'Sensibilidade do mouse', 'note'), sens);
-    b.append(el('p','Ícones: game-icons.net (CC BY 3.0)','note'));
-    let armed = false; const r = btn('Apagar progresso', () => { if (!armed){ armed = true; r.textContent = 'Toque de novo para apagar tudo'; return; } wipe(); location.reload(); });
-    b.append(r);
+    b.append(btn('ℹ️ Créditos', () => openModal('Créditos', c => c.append(el('p', 'Quem fez de graça as artes que o jogo usa. A licença pede que o nome deles apareça aqui.'),
+      el('p', 'Ícones: game-icons.net (CC BY 3.0)', 'note'), el('p', 'Bonecos e cenário: KayKit, de Kay Lousberg (CC0)', 'note'), btn('Voltar', openSettings)))));
+    b.append(btn('🗑️ Apagar progresso', confirmWipe, 'danger'));
+  });
+}
+function confirmWipe(){
+  openModal('Apagar tudo?', b => {
+    const name = data.name, input = el('input'); input.id = 'in-wipe'; input.autocomplete = 'off'; input.placeholder = name;
+    const go = btn('Apagar minha conta para sempre', () => { if (input.value.trim() !== name) return; wipe(); location.reload(); }, 'danger big'); go.disabled = true;
+    input.oninput = () => go.disabled = input.value.trim() !== name;
+    b.append(el('p', 'Você perde o personagem, o pet, o nível, as moedas e todos os itens. Não tem como voltar atrás.'), el('p', `Para confirmar, digite o seu nome: ${name}`), input, go, btn('Não, quero continuar jogando', closeModal, 'primary big'));
   });
 }
 function use(){
@@ -607,9 +652,9 @@ function start(a){
   if (a === 'up' || a === 'down' || a === 'left' || a === 'right') return keys.add(a);
   if (a === 'block'){ if (nearUse && canAct()) return use(); blockHold = true; return; }
   if (a === 'crouch') return setCrouch(true);
-  ({ attack, jump, dodge, skill:petCommand, potion, use, bag:() => mode === 'play' && canAct() && openBag(), map:() => mode === 'play' && canAct() && openMap() })[a]?.();
+  ({ attack, jump, dodge, skill:petCommand, potion:potDown, use, bag:() => mode === 'play' && canAct() && openBag(), map:() => mode === 'play' && canAct() && openMap() })[a]?.();
 }
-function stop(a){ keys.delete(a); if (a === 'block') blockHold = false; if (a === 'crouch') setCrouch(false); }
+function stop(a){ if (a === 'potion') potUp(); keys.delete(a); if (a === 'block') blockHold = false; if (a === 'crouch') setCrouch(false); }
 addEventListener('keydown', e => {
   if (waiting){ e.preventDefault(); if (!e.repeat) bind(code(e)); return; }
   if (e.target.tagName === 'INPUT' && e.target.type !== 'range' || isEditing()) return;
@@ -633,6 +678,7 @@ document.addEventListener('pointerlockchange', () => { if (document.pointerLockE
 function turnCamera(dx, dy, k){ const v = k*(data.sens || 1); yaw -= dx*v; pitch = THREE.MathUtils.clamp(pitch + dy*v*.8, .06, 1.15); }
 addEventListener('mousemove', e => {
   if (mode !== 'play' || touch || !$('modal').classList.contains('hidden')) return;
+  if (arc.open){ if (document.pointerLockElement){ arc.dx += e.movementX; arc.dy += e.movementY; const d = Math.hypot(arc.dx, arc.dy); if (d > 80){ arc.dx *= 80/d; arc.dy *= 80/d; } aimArc(arc.dx, arc.dy); } else aimArc(e.clientX - arc.cx, e.clientY - arc.cy); return; }
   if (document.pointerLockElement === $('game')) turnCamera(e.movementX, e.movementY, .0026);
   else if (e.buttons && e.target === $('game')) turnCamera(e.movementX, e.movementY, .006);
 });
@@ -659,7 +705,10 @@ jel.addEventListener('pointerdown', e => { if (isEditing()) return; joy.id = e.p
 jel.addEventListener('pointermove', e => { if (e.pointerId === joy.id) joyMove(e); });
 for (const t of ['pointerup','pointercancel','lostpointercapture']) jel.addEventListener(t, e => { if (e.pointerId === joy.id) resetJoy(); });
 const press = (id, fn) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); if (!isEditing()) fn(); });
-press('b-atk', attack); press('b-skill', petCommand); press('b-crouch', () => setCrouch(!P.crouch)); press('b-dodge', dodge); press('b-jump', jump); press('b-pot', potion);
+press('b-atk', attack); press('b-skill', petCommand); press('b-crouch', () => setCrouch(!P.crouch)); press('b-dodge', dodge); press('b-jump', jump);
+$('b-pot').addEventListener('pointerdown', e => { e.preventDefault(); if (isEditing()) return; try { $('b-pot').setPointerCapture(e.pointerId); } catch (x) {} potDown(); });
+$('b-pot').addEventListener('pointermove', e => { if (arc.open) aimArc(e.clientX - arc.cx, e.clientY - arc.cy); });
+for (const t of ['pointerup','pointercancel']) $('b-pot').addEventListener(t, potUp);
 const tap = (id, fn) => $(id).addEventListener('click', () => { if (!isEditing()) fn(); });
 // pointerup: funciona mesmo com o outro dedo segurando o analógico
 $('b-use').addEventListener('pointerup', () => { if (!isEditing()) use(); }); tap('b-bag', openBag); tap('b-quest', openQuests); tap('b-track', openQuests); $('mini').addEventListener('pointerup', () => { if (!isEditing() && canAct()) openMap(); }); tap('b-cfg', openSettings);
@@ -740,6 +789,7 @@ function updatePlay(dt, t){
   const paused = isEditing() || !$('modal').classList.contains('hidden');
   social.update(dt, t, { x:P.pos.x, z:P.pos.z, y:P.y, face:P.face, speed:paused || hero.dead ? 0 : Math.hypot(P.vx,P.vz), guard:!!P.blocking && !paused, dead:hero.dead, lv:lvl(), stage:stageOf(data.xp) });
   if (paused){ P.vx = P.vz = 0; blockHold = false; hero.move(0); hero.update(hero.dead ? dt : dt*.4); npcActors.forEach(n => n.hero?.update(dt)); return; }
+  for (const k in P.buff || {}) P.buff[k] -= dt;
   P.potCd -= dt; if (P.heal > 0 && !hero.dead){ const h = Math.min(P.heal, P.healRate*dt); P.heal -= h; P.hp = Math.min(P.maxHp, P.hp + h); }
   P.atkCd -= dt; P.skillCd -= dt; P.dodgeCd -= dt; P.invul -= dt;
   let mx = joy.x, mz = joy.y;
@@ -751,7 +801,7 @@ function updatePlay(dt, t){
   P.blocking = blockHold && !hero.dead && P.y === 0 && P.dodge <= 0; hero.guard(P.blocking);
   const moving = !hero.dead && len > .12;
   // embalo: arranca e para aos poucos; analógico pela metade = andar
-  const busy = hero.busy > 0 && P.y === 0, max = (busy || P.blocking || P.crouch ? 2.4 : 6.2)*(1 + Math.min(45, gear('spd'))/100);
+  const busy = hero.busy > 0 && P.y === 0, max = (busy || P.blocking || P.crouch ? 2.4 : 6.2)*(1 + (Math.min(45, gear('spd')) + (buff('speed') ? 30 : 0))/100);
   const k = 1 - Math.exp(-dt*(moving ? 11 : 14));
   P.vx += ((moving ? mx*max : 0) - P.vx)*k; P.vz += ((moving ? mz*max : 0) - P.vz)*k;
   if (hero.dead) P.vx = P.vz = 0;
@@ -847,7 +897,7 @@ const DAY = [ // hora, céu, sol, luz do sol, luz do ambiente
   [.84, 0x2a2a5c, 0x9aa8ff, .55, .75], [1, 0x141a3d, 0x8fa8ff, .55, .75] ];
 const ca = new THREE.Color(), cb = new THREE.Color();
 function updateSky(dt){
-  if (mode === 'play' && !isEditing()) data.time = (data.time + dt/360) % 1;
+  data.time = (Date.now()/480000) % 1;   // o mesmo relógio para todos os jogadores
   const h = data.time; let i = 0; while (h > DAY[i+1][0]) i++;
   const a = DAY[i], b = DAY[i+1], k = (h - a[0])/(b[0] - a[0]);
   scene.background.copy(ca.set(a[1])).lerp(cb.set(b[1]), k);
@@ -896,7 +946,12 @@ function updateHud(dt){
   for (const e of enemies){ if (e.gone) continue; put(e.label, e.x, e.h, e.z); const gap = e.lv - lvl(); e.label.style.color = gap >= 6 ? '#ff5468' : gap >= 3 ? '#ffb02e' : ''; e.label.lastChild.firstChild.style.width = Math.max(0, e.hp/e.max*100) + '%'; }
   for (const n of npcActors) put(n.label, n.x, n.top || 2.8, n.z);
   for (const p of social.players.values()) put(p.label, p.x, 2.8 + p.y, p.z);
-  for (const [id, cd, max] of [['b-atk',P.atkCd,P.atkMax||1],['b-pot',P.potCd,POT_CD],['b-skill',pet.down,20],['b-dodge',P.dodgeCd,1.4]]) $(id).querySelector('u').style.setProperty('--cd', Math.max(0, cd/max*100) + '%');
+  for (const [id, cd, max] of [['b-atk',P.atkCd,P.atkMax||1],['b-pot',P.potCd,POT_CD],['b-skill',pet.down > 0 ? pet.down : P.skillCd, pet.down > 0 ? 20 : 5],['b-dodge',P.dodgeCd,1.4]]){
+    const u = $(id).querySelector('u'), n = cd > .95 ? String(Math.ceil(cd)) : ''; u.style.setProperty('--cd', Math.max(0, Math.min(100, cd/max*100)) + '%'); if (u.textContent !== n) u.textContent = n; }
+  $('b-block').classList.toggle('on', !!P.blocking); $('b-crouch').classList.toggle('on', !!P.crouch);
+  const marks = [{ x:0, z:0, kind:'casa' }]; for (const p of social.players.values()) marks.push({ x:p.x, z:p.z, color:data.clan?.color,
+    kind:party.has(p.id) ? 'grupo' : data.clan && p.clanId === data.clan.id ? 'clan' : data.friends?.[p.id] ? 'amigo' : 'outro' });
+  drawCompass($('ruler'), { x:P.pos.x, z:P.pos.z, yaw, marks }); $('where').textContent = whereText(P.pos.x, P.pos.z);
   if ((hudT -= dt) > 0) return; hudT = .1;
   const st = stageOf(data.xp), L = levelOf(data.xp);
   const m = Quests.pinned(), track = $('b-track'); track.classList.toggle('hidden', !m && !isEditing());
@@ -906,7 +961,8 @@ function updateHud(dt){
   $('s-hp').style.width = P.hp/P.maxHp*100 + '%'; $('s-hptx').textContent = `${Math.ceil(P.hp)} / ${P.maxHp}`;
   $('s-pet').textContent = `${data.petKind === 'cobra' ? STAGES[st].nome : PETS[data.petKind]} · Nv ${L.lv}`; $('s-php').style.width = pet.hp/pet.max*100 + '%';
   $('b-skill').classList.toggle('on', pet.fight); $('b-skill').querySelector('small').textContent = pet.fight ? 'Voltar' : 'Pet'; $('s-xp').style.width = L.need ? L.cur/L.need*100 + '%' : '100%';
-  $('s-bag').textContent = data.bag.length; $('s-pot').textContent = data.potions;
+  $('s-bag').textContent = data.bag.length; $('s-pot').textContent = potCount(POTS[data.potSel] ? data.potSel : 'heal'); $('b-pot').querySelector('img').style.filter = $('b-pot').querySelector('.ico') ? 'none' : (POTS[data.potSel] || POTS.heal).filter;
+  const timers = Object.entries(P.buff || {}).filter(x => x[1] > 0).map(([k, t]) => `${POTS[k].nome.replace('Poção de ', '')} ${Math.ceil(t)}s`).join(' · '); $('buffs').textContent = timers;
   const mins = Math.floor(data.time*1440), night = data.time < .26 || data.time > .8;
   $('clock').textContent = `${night ? '🌙' : '☀️'} ${String(mins/60|0).padStart(2,'0')}:${String(mins%60).padStart(2,'0')}`;
   drawMini(mini, mapInfo());

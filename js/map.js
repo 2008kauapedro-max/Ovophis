@@ -55,6 +55,7 @@ function draw(ctx, info, cx, cz, span){
   for (const [,x,z] of info.bosses) if (known(x,z)) ctx.fillText('★', X(x), Z(z));
   ctx.strokeStyle = '#fff'; ctx.lineWidth = W/110; ctx.beginPath(); ctx.moveTo(X(info.x), Z(info.z)); ctx.lineTo(X(info.x) + Math.sin(info.yaw)*W*.07, Z(info.z) + Math.cos(info.yaw)*W*.07); ctx.stroke();
   dot(info.x, info.z, 6, '#fff');
+  if (span > 200){ ctx.fillStyle = '#fff'; ctx.font = `900 ${W/18}px sans-serif`; for (const [t,x,y] of [['N',W/2,W*.04],['S',W/2,W*.96],['L',W*.96,W/2],['O',W*.04,W/2]]) ctx.fillText(t,x,y); }
 }
 export const drawMini = (ctx, info) => draw(ctx, info, info.x, info.z, 110);
 export const drawFull = (ctx, info) => draw(ctx, info, 0, 0, WORLD*2);
