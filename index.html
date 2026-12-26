@@ -58,12 +58,18 @@
   <p>Todos riram do seu ovo. Mal sabem o que tem dentro.</p>
   <div id="create" class="card hidden">
     <label>Nome <input id="in-name" maxlength="14" value="Davi" autocomplete="off"></label>
-    <div class="chips" id="c-hero"></div>
-    <div class="chips" id="c-color"></div>
     <label class="check"><input type="checkbox" id="in-adult" checked> O jogador tem 18 anos ou mais (libera vender)</label>
-    <button id="b-start" class="primary big">Começar</button>
+    <button id="b-start" class="primary big">Criar meu boneco</button>
+    <button id="b-look" class="hidden">Mudar visual</button>
     <button id="b-wide">⛶ Tela cheia deitado</button>
   </div>
+</div>
+<div id="editor" class="card hidden">
+  <div class="chips" id="e-tabs"></div>
+  <p id="e-hint"></p>
+  <div class="chips" id="e-opts"></div>
+  <div class="chips" id="e-colors"></div>
+  <div class="e-foot"><button id="e-rand">🎲 Aleatório</button><button id="e-ok" class="primary big">Pronto</button></div>
 </div>
 <div id="eggs" class="screen hidden bottom"><h2>Você fez 18 anos!</h2><p id="egg-tx">Os ovos bonitos já foram levados…</p><button id="b-egg" class="primary big hidden">Chocar o ovo</button></div>
 

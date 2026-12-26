@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { loadAll, HEROES, COLORS } from './assets.js';
+import { loadAll, COLORS } from './assets.js';
+import { PARTS, SKINS, HAIRS, part, copy, fromOld, random } from './look.js';
 import { buildWorld, AREAS, glow, ground, biomeAt } from './world.js';
 import { makeSpider, makeScorpion, makeGolem, makeYeti, makeBat, makeWorm, makeEnt } from './monsters.js';
 import { reveal, drawMini, drawFull } from './map.js';
@@ -64,7 +65,8 @@ const LOOT = [ { nome:'Gosma brilhante', r:'comum', v:8 }, { nome:'Osso antigo',
   { nome:'Anel épico', r:'epico', v:90 }, { nome:'Armadura lendária', r:'lendario', v:220 } ];
 
 function newHero(){
-  const old = hero; hero = new Hero(data.skin, data.color, 2.1);
+  data.look ||= fromOld(data.skin, data.color);
+  const old = hero; hero = new Hero(data.look, 0, 2.1);
   if (old){ hero.group.position.copy(old.group.position); hero.group.rotation.y = old.group.rotation.y; old.dispose(); }
   scene.add(hero.group);
 }
@@ -161,19 +163,19 @@ const nearest = range => enemies.filter(e => !e.gone).map(e => [Math.hypot(e.x-P
 function canAct(){ return mode === 'play' && !hero.dead && !isEditing() && $('modal').classList.contains('hidden') && !traveling; }
 // três golpes em sequência; o terceiro é mais forte. No ar, vira um golpe de cima pra baixo.
 const COMBOS = {
-  mage:['Spellcast_Shoot','Spellcast_Shoot','Spellcast_Shoot'],
-  barbarian:['1H_Melee_Attack_Chop','1H_Melee_Attack_Slice_Horizontal','2H_Melee_Attack_Chop'],
-  other:['1H_Melee_Attack_Slice_Diagonal','1H_Melee_Attack_Slice_Horizontal','1H_Melee_Attack_Stab'],
+  magic:['Spellcast_Shoot','Spellcast_Shoot','Spellcast_Shoot'],
+  heavy:['1H_Melee_Attack_Chop','1H_Melee_Attack_Slice_Horizontal','2H_Melee_Attack_Chop'],
+  sword:['1H_Melee_Attack_Slice_Diagonal','1H_Melee_Attack_Slice_Horizontal','1H_Melee_Attack_Stab'],
 };
 function attack(){
   if (!canAct() || P.atkCd > 0 || P.slam) return;
-  const dmg = 16 + lvl()*1.6 + stageOf(data.xp)*2, mage = data.skin === 'mage';
+  const dmg = 16 + lvl()*1.6 + stageOf(data.xp)*2, style = part('weapon', data.look.weapon).style, mage = style === 'magic';
   const e = mage ? aimed(15) : nearest(3.6);
   if (e) P.face = Math.atan2(e.x-P.pos.x, e.z-P.pos.z); else if (!touch) P.face = yaw;
   if (P.y > .25){ P.slam = true; P.atkCd = .6; P.vy = Math.min(P.vy, -6); hero.act('1H_Melee_Attack_Chop', .55, 1.7); beep(200,.12,'sawtooth'); return; }
   P.combo = P.comboT > 0 ? (P.combo + 1) % 3 : 0; P.comboT = .9; const last = P.combo === 2;
   P.atkCd = last ? .65 : .38;
-  hero.act((COMBOS[data.skin] || COMBOS.other)[P.combo], last ? .55 : .42, last ? 1.6 : 1.9); beep(220 + P.combo*70,.07,'sawtooth');
+  hero.act(COMBOS[style][P.combo], last ? .55 : .42, last ? 1.6 : 1.9); beep(220 + P.combo*70,.07,'sawtooth');
   if (mage){ P.hitQueue.push({ t:.18, spell:{ face:P.face, dmg: last ? dmg*1.7 : dmg, big:last } }); return; }
   if (!e || Math.hypot(e.x-P.pos.x, e.z-P.pos.z) > 1.4){ const v = last ? 7 : 4; P.vx = Math.sin(P.face)*v; P.vz = Math.cos(P.face)*v; }
   P.hitQueue.push({ t:.2, dmg: last ? dmg*1.6 : dmg, range: last ? 3 : 2.7 });
@@ -331,17 +333,42 @@ function chips(box, list, current, onPick){
   box.replaceChildren(...list.map(([key, label, color]) => { const b = btn('', () => onPick(key)); if (color){ const d = el('i', undefined, 'dot'); d.style.background = color; b.append(d); }
     b.append(label); b.classList.toggle('on', key === current); return b; }));
 }
-const heroList = () => Object.entries(HEROES).map(([k,h]) => [k, h.nome]);
-const colorList = () => COLORS.map((c,i) => [i, c.nome, c.chip]);
-function openWardrobe(){
-  openModal('Visual', b => {
-    const h = el('div', undefined, 'chips'), c = el('div', undefined, 'chips');
-    const change = () => { const wasDead = hero.dead; newHero(); if (wasDead) hero.die(); save(); openWardrobe(); };
-    chips(h, heroList(), data.skin, k => { data.skin = k; change(); });
-    chips(c, colorList(), data.color, k => { data.color = k; change(); });
-    b.append(el('p','Personagem','note'), h, el('p','Cor da roupa','note'), c);
-  });
+/* ---------- criador de boneco ---------- */
+const TABS = [['skin','Pele'],['head','Cabeça'],['hair','Cabelo'],['torso','Roupa'],['arms','Braços'],['legs','Pernas'],['hat','Chapéu'],['cape','Capa'],['weapon','Arma'],['shield','Escudo']];
+const COLORABLE = ['head','torso','arms','legs','hat','cape'];
+let edit = null;   // { tab, done, spin }
+function openEditor(done){
+  edit = { tab:'skin', done, spin:.35, back:mode };
+  keys.clear(); resetJoy(); blockHold = false; if (document.pointerLockElement) document.exitPointerLock();
+  if (mode === 'play'){ closeModal(); mode = 'edit'; hero.lean(0,0,1); $('hud').classList.add('hidden'); } else mode = 'edit';
+  $('start').classList.add('hidden'); $('editor').classList.remove('hidden'); $('labels').style.display = 'none';
+  if (edit.back === 'play'){ hero.group.position.set(0, 0, 12); snake.group.visible = false; }
+  drawEditor();
 }
+function closeEditor(){
+  const { done, back } = edit; edit = null; $('editor').classList.add('hidden'); $('labels').style.display = ''; mode = back; if (snake) snake.group.visible = true; save();
+  if (back === 'play') $('hud').classList.remove('hidden');
+  done?.();
+}
+function change(fn){
+  const dead = hero.dead; fn(data.look); const pos = hero.group.position.clone(); newHero(); hero.group.position.copy(pos); if (dead) hero.die(); beep(600,.04,'sine'); drawEditor();
+}
+function swatches(box, colors, current, onPick){
+  box.replaceChildren(...colors.map((c, i) => { const b = btn('', () => onPick(i), 'sw'); b.style.background = c; b.setAttribute('aria-label', 'Cor ' + (i+1)); b.classList.toggle('on', i === current); return b; }));
+}
+function drawEditor(){
+  const t = edit.tab, L = data.look;
+  chips($('e-tabs'), TABS, t, k => { edit.tab = k; drawEditor(); });
+  const opts = $('e-opts'), cols = $('e-colors'); opts.replaceChildren(); cols.replaceChildren();
+  if (t === 'skin') swatches(opts, SKINS, L.skin, i => change(l => l.skin = i));
+  else if (t === 'hair') swatches(opts, HAIRS, L.hair, i => change(l => l.hair = i));
+  else chips(opts, PARTS[t].map(p => [p.id, p.nome]), L[t], k => change(l => { l[t] = k; if (t === 'hat' && k !== 'none' && l.head === 'hooded') l.head = 'rogue'; if (t === 'head' && k === 'hooded') l.hat = 'none'; }));
+  if (COLORABLE.includes(t) && L[t] !== 'none') swatches(cols, COLORS.map(c => c.chip), L.colors[t] || 0, i => change(l => l.colors[t] = i));
+  $('e-hint').textContent = t === 'weapon' ? 'A arma muda o jeito de atacar. Cajado e varinha lançam feitiços.' : cols.childElementCount ? 'Cor da peça (a primeira é a original)' : '';
+}
+$('e-ok').onclick = closeEditor;
+$('e-rand').onclick = () => change(() => data.look = random());
+
 function openSettings(){
   openModal('Opções', b => {
     b.append(btn('✋ Personalizar botões (HUD)', () => { closeModal(); keys.clear(); resetJoy(); startEdit(); }, 'primary'));
@@ -368,7 +395,7 @@ function use(){
   if (n.id === 'drop') take(n.d);
   else if (n.id === 'mercado') openMarket();
   else if (n.id === 'bau') openBank();
-  else if (n.id === 'roupa') openWardrobe();
+  else if (n.id === 'roupa') openEditor();
   else if (n.id === 'rival') startDuel();
 }
 
@@ -421,8 +448,8 @@ addEventListener('mousemove', e => {
 });
 // no celular: arrastar o dedo na tela (fora dos botões) gira a câmera
 let look = null;
-$('game').addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse' && !look) look = { id:e.pointerId, x:e.clientX, y:e.clientY }; });
-addEventListener('pointermove', e => { if (!look || e.pointerId !== look.id || mode !== 'play' || isEditing()) return; turnCamera(e.clientX - look.x, e.clientY - look.y, .008); look.x = e.clientX; look.y = e.clientY; });
+$('game').addEventListener('pointerdown', e => { if ((e.pointerType !== 'mouse' || mode === 'edit') && !look) look = { id:e.pointerId, x:e.clientX, y:e.clientY }; });
+addEventListener('pointermove', e => { if (!look || e.pointerId !== look.id) return; if (mode === 'edit'){ edit.spin += (e.clientX - look.x)*.012; look.x = e.clientX; return; } if (mode !== 'play' || isEditing()) return; turnCamera(e.clientX - look.x, e.clientY - look.y, .008); look.x = e.clientX; look.y = e.clientY; });
 for (const t of ['pointerup','pointercancel']) addEventListener(t, e => { if (look && e.pointerId === look.id) look = null; });
 addEventListener('keyup', e => { const a = actionOf(code(e)); if (a) stop(a); });
 addEventListener('blur', () => { keys.clear(); blockHold = false; look = null; resetJoy(); });
@@ -580,7 +607,7 @@ function updateSky(dt){
   sun.color.copy(ca.set(a[2])).lerp(cb.set(b[2]), k); sun.intensity = a[3] + (b[3]-a[3])*k; hemi.intensity = a[4] + (b[4]-a[4])*k;
   const night = THREE.MathUtils.clamp((1.6 - sun.intensity)/1.1, 0, 1);
   stars.material.opacity = night; area?.glows.forEach(g => g.material.opacity = .08 + night*.9);
-  const c = mode === 'play' ? hero.group.position : showroom.position, ang = (h - .5)*2.2;
+  const c = mode === 'play' || mode === 'edit' ? hero.group.position : showroom.position, ang = (h - .5)*2.2;
   sun.position.set(c.x + Math.sin(ang)*22, c.y + 28, c.z + 12); sun.target.position.copy(c); stars.position.set(c.x, c.y, c.z);
 }
 
@@ -588,6 +615,10 @@ function updateCamera(dt){
   const portrait = camera.aspect < 1;
   if (mode === 'start'){ const side = !portrait && (innerHeight < 520 || innerWidth >= 900);
     camera.position.set(0, 2.6, portrait ? 10.5 : 6.4); camera.lookAt(0, 1.2, 0); camera.setViewOffset(innerWidth, innerHeight, side ? innerWidth*.22 : 0, portrait ? innerHeight*.3 : side ? (innerHeight < 520 ? 0 : -innerHeight*.06) : innerHeight*.18, innerWidth, innerHeight); return; }
+  if (mode === 'edit'){
+    const h = hero.group.position, d = portrait ? 6.2 : 4;
+    camera.position.set(h.x + Math.sin(0)*d, h.y + 1.45, h.z + d); camera.lookAt(h.x, h.y + 1.08, h.z);
+    camera.setViewOffset(innerWidth, innerHeight, portrait ? 0 : Math.min(190, innerWidth*.23), portrait ? innerHeight*.23 : 0, innerWidth, innerHeight); return; }
   camera.clearViewOffset();
   if (mode === 'egg'){ camera.position.set(0, 3.4, portrait ? 10 : 7); camera.lookAt(0,.8,0); return; }
   const dist = 7.2*zoom*(portrait ? 1.35 : 1), k = 1 - Math.pow(.00002, dt);
@@ -632,6 +663,7 @@ function frame(now){
   area?.update(clockT, dt); updateSky(dt); dust.update(dt);
   if (mode === 'play'){ const sdt = freeze > 0 ? dt*.08 : dt; freeze -= dt; updatePlay(sdt, clockT); updateCamera(dt); updateHud(dt); if ((saveT += dt) > 5){ saveT = 0; save(); } }
   else { updateCamera(dt);
+    if (mode === 'edit'){ hero.group.rotation.y = edit.spin; hero.move(0); hero.update(dt); }
     if (mode === 'start' && hero){ hero.group.rotation.y = Math.sin(clockT*.6)*.6; hero.update(dt); }
     if (mode === 'egg') updateEgg(dt); }
   renderer.render(scene, camera);
@@ -640,10 +672,6 @@ function frame(now){
 
 /* ---------- começo ---------- */
 function preview(){ newHero(); hero.group.position.set(0,0,0); }
-function refreshCreate(){
-  chips($('c-hero'), heroList(), data.skin, k => { data.skin = k; preview(); refreshCreate(); });
-  chips($('c-color'), colorList(), data.color, k => { data.color = k; preview(); refreshCreate(); });
-}
 let egg = null;
 function chooseEgg(){
   mode = 'egg'; $('start').classList.add('hidden'); $('eggs').classList.remove('hidden'); hero.group.visible = false;
@@ -674,10 +702,12 @@ $('b-wide').onclick = async () => {
   catch (e) { toast('Vire o celular. No iPhone: Compartilhar → Adicionar à Tela de Início.'); }
 };
 if (!touch || matchMedia('(display-mode:fullscreen),(display-mode:standalone)').matches) $('b-wide').classList.add('hidden');
-$('b-start').onclick = () => {
-  data.name = $('in-name').value.trim() || 'Davi'; data.adult = $('in-adult').checked; data.started = true; save();
-  if (data.egg) beginPlay(); else chooseEgg();
-};
+const readForm = () => { data.name = $('in-name').value.trim() || 'Davi'; data.adult = $('in-adult').checked; };
+const showStart = () => { $('start').classList.remove('hidden'); startLabels(); };
+function startLabels(){ $('b-start').textContent = data.started ? 'Continuar' : 'Criar meu boneco'; $('b-look').classList.toggle('hidden', !data.started); }
+function enter(){ data.started = true; save(); if (data.egg) beginPlay(); else chooseEgg(); }
+$('b-start').onclick = () => { readForm(); if (data.started) return enter(); openEditor(enter); };
+$('b-look').onclick = () => { readForm(); openEditor(showStart); };
 
 setQuality(); initHud(toast);
 requestAnimationFrame(frame);
@@ -691,7 +721,6 @@ loadAll(p => { $('load-bar').style.width = p*100 + '%'; $('load-pc').textContent
   preview(); clearInterval(tipTimer); $('start').classList.remove('hidden'); $('create').classList.remove('hidden');
   $('splash').classList.add('out'); setTimeout(() => $('splash').remove(), 800);
   $('in-name').value = data.name; $('in-adult').checked = data.adult;
-  if (data.started) $('b-start').textContent = 'Continuar';
-  refreshCreate();
+  startLabels();
   window.__game = { P, data, get area(){ return area; }, get enemies(){ return enemies; }, get hero(){ return hero; }, get mode(){ return mode; }, travel, hurtPlayer, damageEnemy, newSnake, get snake(){ return snake; } };
 }).catch(err => { console.error(err); clearInterval(tipTimer); $('load-tx').textContent = 'Não consegui carregar os modelos. Recarregue a página.'; });

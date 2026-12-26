@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { humanize } from './body.js';
+import { part, SKINS, HAIRS } from './look.js';
 
 export const HEROES = {
   rogue_hooded:{ nome:'Capuz',    tex:'rogue',     show:['Knife'] },
@@ -56,7 +57,62 @@ function recolor(texName, hue){
   tinted.set(key, t); return t;
 }
 
+// textura de uma peça: cor da roupa, tom de pele e cor do cabelo (cada um é um quadradinho da paleta)
+const looks = new Map();
+function partTexture(texName, color, skin, hair){
+  const hue = COLORS[color || 0].hue, key = [texName, color || 0, skin, hair].join();
+  if (looks.has(key)) return looks.get(key);
+  const img = recolor(texName, hue).image, orig = textures[texName].image, c = document.createElement('canvas');
+  c.width = orig.width; c.height = orig.height;
+  const x = c.getContext('2d', { willReadFrequently:true }); x.drawImage(img, 0, 0);
+  const w = c.width/8, h = c.height/4;
+  const paint = (cell, hex) => {
+    x.clearRect(cell*w, 0, w, h); x.drawImage(orig, cell*w, 0, w, h, cell*w, 0, w, h);
+    if (!hex) return;
+    const d = x.getImageData(cell*w, 0, w, h), p = d.data, lum = i => p[i]*.3 + p[i+1]*.59 + p[i+2]*.11;
+    const mid = lum(((h/2|0)*w + (w/3|0))*4) || 1, to = [1,3,5].map(i => parseInt(hex.slice(i,i+2), 16));
+    for (let i = 0; i < p.length; i += 4){ const k = Math.min(1.5, lum(i)/mid); p[i] = to[0]*k; p[i+1] = to[1]*k; p[i+2] = to[2]*k; }
+    x.putImageData(d, cell*w, 0);
+  };
+  paint(0, skin >= 0 ? SKINS[skin] : null); paint(1, hair >= 0 ? HAIRS[hair] : null); paint(2, null);
+  const t = new THREE.CanvasTexture(c); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace;
+  looks.set(key, t); return t;
+}
+
+// monta o boneco pegando cada peça de um modelo diferente; todos usam o mesmo esqueleto
+function makeLook(look, height){
+  const base = models.knight, root = SkeletonUtils.clone(base.scene), bones = {}, old = [];
+  root.traverse(o => { if (o.isBone) bones[o.name] = o; else if (o.isMesh) old.push(o); });
+  old.forEach(o => o.removeFromParent());
+  const rig = bones.root ? bones.root.parent : root, mats = [], used = new Map();
+  const material = (src, color, hair) => { const tex = src === 'rogue_hooded' ? 'rogue' : src, key = tex + color + hair;
+    if (!used.has(key)){ const m = new THREE.MeshLambertMaterial({ map:partTexture(tex, color, look.skin, hair) }); used.set(key, m); mats.push(m); } return used.get(key); };
+  const dress = (o, mat) => o.traverse(m => { if (m.isMesh){ m.material = mat; m.visible = true; m.castShadow = true; m.frustumCulled = false; } });
+  function skinned(src, name, mat){
+    models[src].scene.getObjectByName(name)?.traverse(s => { if (!s.isSkinnedMesh) return;
+      const m = s.clone(false); rig.add(m);
+      m.bind(new THREE.Skeleton(s.skeleton.bones.map(b => bones[b.name]), s.skeleton.boneInverses.map(i => i.clone())), s.bindMatrix);
+      dress(m, mat); });
+  }
+  function held(src, name, mat){
+    const o = models[src].scene.getObjectByName(name); if (!o) return;
+    const c = o.clone(true); bones[o.parent.name]?.add(c); dress(c, mat);
+  }
+  const color = slot => look.colors[slot] || 0;
+  const head = part('head', look.head); skinned(head.src, head.mesh, material(head.src, color('head'), look.hair));
+  const torso = part('torso', look.torso); skinned(torso.src, torso.mesh, material(torso.src, color('torso'), -1));
+  for (const slot of ['arms','legs']){ const p = part(slot, look[slot]); for (const s of ['Left','Right']) skinned(p.src, p.mesh + s, material(p.src, color(slot), -1)); }
+  for (const slot of ['hat','cape']){ const p = part(slot, look[slot]); if (p.src) held(p.src, p.mesh, material(p.src, color(slot), -1)); }
+  const w = part('weapon', look.weapon); held(w.src, w.right, material(w.src, 0, -1)); if (w.left) held(w.src, w.left, material(w.src, 0, -1));
+  const sh = part('shield', look.shield); if (sh.src && !w.left) held(sh.src, sh.mesh, material(sh.src, 0, -1));
+  const g = new THREE.Group(); root.scale.setScalar(height / base.userData.height); g.add(root);
+  const mixer = new THREE.AnimationMixer(root), actions = {};
+  for (const a of base.animations) actions[a.name] = mixer.clipAction(a);
+  return { group:g, mixer, actions, mat:{ dispose(){ mats.forEach(m => m.dispose()); } } };
+}
+
 export function makeCharacter(kind, colorIndex = 0, height = 2.1){
+  if (typeof kind === 'object') return makeLook(kind, height);
   const src = models[kind], root = SkeletonUtils.clone(src.scene);
   const hero = HEROES[kind];
   const tex = hero ? recolor(hero.tex, COLORS[colorIndex].hue) : textures.skeleton;
