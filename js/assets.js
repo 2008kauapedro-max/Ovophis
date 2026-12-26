@@ -83,6 +83,18 @@ function partTexture(texName, color, skin, hair){
   looks.set(key, t); return t;
 }
 
+// com penteado escolhido, usa a cabeça de cabelo curto e pinta o cabelo dela da cor da pele (as sobrancelhas ficam)
+const bald = new Map();
+function shave(geo){
+  if (bald.has(geo)) return bald.get(geo);
+  const g = geo.clone(), uv = g.attributes.uv.clone(), p = g.attributes.position.clone(), done = new Set();
+  for (let i = 0; i < uv.count; i++){
+    const u = uv.getX(i), v = uv.getY(i), y = p.getY(i), z = p.getZ(i), x = p.getX(i);
+    if (!(u >= .125 && u < .25 && v < .25) || (z > .15 && y < 2.36 && Math.abs(x) < .32)) continue;
+    uv.setX(i, u - .125); p.setXYZ(i, x*.9, 2.2 + (y - 2.2)*.78, z*.86);
+  }
+  g.setAttribute('uv', uv); g.setAttribute('position', p); g.userData.keep = true; bald.set(geo, g); return g;
+}
 // monta o boneco pegando cada peça de um modelo diferente; todos usam o mesmo esqueleto
 function makeLook(look, height){
   const base = models.knight, root = SkeletonUtils.clone(base.scene), bones = {}, old = [];
@@ -110,7 +122,8 @@ function makeLook(look, height){
     obj.position.y = y; obj.traverse(m => { m.frustumCulled = false; }); holder.add(obj); bones[ref.parent.name]?.add(holder);
   }
   const color = slot => look.colors[slot] || 0;
-  const head = part('head', look.head); skinned(head.src, head.mesh, material(head.src, color('head'), look.hair), 'head');
+  const styled = look.style && look.style !== 'none', head = part('head', styled ? 'knight' : look.head); skinned(head.src, head.mesh, material(head.src, color('head'), look.hair), 'head');
+  if (styled) for (const m of meshes.head) m.geometry = shave(m.geometry);
   const torso = part('torso', look.torso); skinned(torso.src, torso.mesh, material(torso.src, color('torso'), -1), 'torso');
   for (const slot of ['arms','legs']){ const p = part(slot, look[slot]); for (const s of ['Left','Right']) skinned(p.src, p.mesh + s, material(p.src, color(slot), -1), slot); }
   for (const slot of ['hat','cape']){ const p = part(slot, look[slot]); if (p.src) held(p.src, p.mesh, material(p.src, color(slot), -1)); }

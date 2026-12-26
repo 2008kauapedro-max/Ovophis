@@ -12,6 +12,9 @@ export const PARTS = {
     barbarian:{ nome:'Braço à mostra', src:'barbarian', mesh:'Barbarian_Arm' }, mage:{ nome:'Manga longa', src:'mage', mesh:'Mage_Arm' } }),
   legs: list({ rogue:{ nome:'Botas de couro', src:'rogue', mesh:'Rogue_Leg' }, knight:{ nome:'Grevas', src:'knight', mesh:'Knight_Leg' },
     barbarian:{ nome:'Calça rústica', src:'barbarian', mesh:'Barbarian_Leg' }, mage:{ nome:'Calça leve', src:'mage', mesh:'Mage_Leg' } }),
+  style: list({ none:{ nome:'Do rosto' }, curto:{ nome:'Curtinho' }, topete:{ nome:'Topete' }, moicano:{ nome:'Moicano' }, espetado:{ nome:'Espetado' }, lado:{ nome:'De lado' },
+    black:{ nome:'Black power' }, cachos:{ nome:'Cacheado' }, chanel:{ nome:'Chanel' }, longo:{ nome:'Longo liso' }, ondulado:{ nome:'Longo ondulado' }, rabo:{ nome:'Rabo de cavalo' },
+    marias:{ nome:'Maria-chiquinha' }, coque:{ nome:'Coque' }, coques:{ nome:'Dois coques' }, trancas:{ nome:'Tranças' }, dreads:{ nome:'Dreads' }, samurai:{ nome:'Samurai' } }),
   hat: list({ none:{ nome:'Sem nada' }, helmet:{ nome:'Elmo', src:'knight', mesh:'Knight_Helmet' }, fur:{ nome:'Gorro de pele', src:'barbarian', mesh:'Barbarian_Hat' },
     pointy:{ nome:'Chapéu pontudo', src:'mage', mesh:'Mage_Hat' }, crown:{ nome:'Coroa' }, horns:{ nome:'Chifres' }, halo:{ nome:'Auréola' }, tophat:{ nome:'Cartola' }, ears:{ nome:'Orelhas' } }),
   boots: list({ none:{ nome:'Do conjunto' }, couro:{ nome:'Couro' }, preta:{ nome:'Pretas' }, vermelha:{ nome:'Vermelhas' }, branca:{ nome:'Tênis' }, ferro:{ nome:'Ferro' }, ouro:{ nome:'Ouro' } }),
@@ -28,7 +31,7 @@ export const PARTS = {
     spike:{ nome:'Com espinhos', src:'knight', mesh:'Spike_Shield' }, wood:{ nome:'Madeira', src:'barbarian', mesh:'Barbarian_Round_Shield' } }),
 };
 export const part = (slot, id) => PARTS[slot].find(p => p.id === id) || PARTS[slot][0];
-export const DEFAULT = { skin:0, hair:1, head:'rogue', torso:'rogue', arms:'rogue', legs:'rogue', hat:'none', boots:'none', face:'none', back:'none', shoulder:'none', cape:'none', weapon:'sword', shield:'none', colors:{} };
+export const DEFAULT = { skin:0, hair:1, head:'rogue', style:'none', torso:'rogue', arms:'rogue', legs:'rogue', hat:'none', boots:'none', face:'none', back:'none', shoulder:'none', cape:'none', weapon:'sword', shield:'none', colors:{} };
 export const copy = l => Object.assign({}, DEFAULT, l, { colors:Object.assign({}, l?.colors) });
 // quem já jogava continua parecido com o que era
 export function fromOld(skin, color){

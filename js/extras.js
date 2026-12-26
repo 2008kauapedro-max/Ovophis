@@ -1,5 +1,7 @@
 // Acessórios feitos em código, presos nos ossos do boneco: calçados, chapéus, rosto, costas e ombros.
 import * as THREE from 'three';
+import { hairdo } from './hair.js';
+import { HAIRS } from './look.js';
 
 const G = { ball:new THREE.SphereGeometry(1, 16, 12), half:new THREE.SphereGeometry(1, 16, 8, 0, Math.PI*2, 0, Math.PI/2), tube:new THREE.CylinderGeometry(1, 1, 1, 16),
   open:new THREE.CylinderGeometry(1, 1, 1, 16, 1, true), cone:new THREE.ConeGeometry(1, 1, 10), box:new THREE.BoxGeometry(1, 1, 1), ring:new THREE.TorusGeometry(1, .16, 8, 24) };
@@ -36,6 +38,8 @@ export function accessories(look, bones, mats, chip, meshes){
   }
   const hit = measure(meshes);
   const EYE = 2.14, MOUTH = 1.99;
+  // penteado: medido na cabeça sem chapéu
+  if (look.style && look.style !== 'none') hairdo(look, { at, hit, mat, taper, V, color:HAIRS[look.hair] ?? HAIRS[1] });
   const front = (x, y, d = .3) => hit(V(x, y, 3), V(0,0,-1), 'head', V(x, y, d)).z;
   const side = (s, y, z = 0, d = .34) => Math.abs(hit(V(s*3, y, z), V(-s,0,0), 'head', V(s*d, y, z)).x);
   const top = hit(V(0, 5, 0), V(0,-1,0), 'head', V(0, 2.55, 0)).y;

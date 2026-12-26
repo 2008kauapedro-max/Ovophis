@@ -5,7 +5,7 @@ import { makePet } from './pet.js';
 
 let shot = null; const cache = new Map();
 // altura do centro e meia largura do enquadramento, nas medidas do boneco
-const FRAME = { head:[2.2,.46], hat:[2.4,.55], face:[2.14,.38], torso:[1.32,.56], arms:[1.45,.75], legs:[.55,.62], boots:[.24,.4], cape:[1.2,1], back:[1.5,1.05], shoulder:[1.75,.55], weapon:[1.25,1.2], shield:[1.1,.8] };
+const FRAME = { style:[2.2,.62], head:[2.2,.46], hat:[2.4,.55], face:[2.14,.38], torso:[1.32,.56], arms:[1.45,.75], legs:[.55,.62], boots:[.24,.4], cape:[1.2,1], back:[1.5,1.05], shoulder:[1.75,.55], weapon:[1.25,1.2], shield:[1.1,.8] };
 function studio(){
   if (shot) return shot;
   const r = new THREE.WebGLRenderer({ alpha:true, antialias:true, preserveDrawingBuffer:true }); r.setSize(120, 120);

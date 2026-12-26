@@ -575,7 +575,7 @@ function chips(box, list, current, onPick){
     b.append(label); b.classList.toggle('on', key === current); return b; }));
 }
 /* ---------- criador de boneco ---------- */
-const TABS = [['skin','Pele'],['head','Rosto'],['hair','Cor do cabelo'],['torso','Blusa'],['arms','Braços'],['legs','Calça'],['boots','Calçado'],['hat','Chapéu'],['face','Acessório do rosto'],['cape','Capa'],['back','Costas'],['shoulder','Ombros'],['weapon','Arma'],['shield','Escudo'],['pet','Pet']];
+const TABS = [['skin','Pele'],['head','Rosto'],['style','Cabelo'],['hair','Cor do cabelo'],['torso','Blusa'],['arms','Braços'],['legs','Calça'],['boots','Calçado'],['hat','Chapéu'],['face','Acessório do rosto'],['cape','Capa'],['back','Costas'],['shoulder','Ombros'],['weapon','Arma'],['shield','Escudo'],['pet','Pet']];
 const COLORABLE = ['head','torso','arms','legs','hat','face','cape','back'];
 let edit = null;   // { tab, done, spin }
 function openEditor(done){
@@ -623,8 +623,8 @@ function drawEditor(){
     Object.keys(PETS).forEach((k, i) => { const b = opts.children[i]; if (!b) return; const tag = el('em', data.pets[k] ? PETS[k] : data.hunted[k] ? `${PRICE[k]} moedas` : 'Derrote 1');
       b.classList.toggle('locked', !data.pets[k]); b.append(tag); if (!data.pets[k]) b.insertAdjacentHTML('beforeend', svg('lock', 'lk')); });
   }
-  else pictures(PARTS[t].map(p => p.id), L[t], id => partImage(Object.assign(copy(L), { [t]:id, ...(t === 'head' && id === 'hooded' ? { hat:'none' } : {}), ...(t === 'hat' && L.head === 'hooded' && id !== 'none' ? { head:'rogue' } : {}), ...(t === 'face' && L.head === 'hooded' ? { head:'rogue' } : {}), ...(t === 'back' ? { cape:'none' } : {}), ...(t === 'boots' || t === 'legs' ? { cape:'none', shield:'none' } : {}) }), t),
-    k => change(l => { l[t] = k; if (t === 'hat' && k !== 'none' && l.head === 'hooded') l.head = 'rogue'; if (t === 'head' && k === 'hooded') l.hat = 'none'; }), id => part(t, id).nome);
+  else pictures(PARTS[t].map(p => p.id), L[t], id => partImage(Object.assign(copy(L), { [t]:id, ...(t === 'style' ? { hat:'none', ...(L.head === 'hooded' ? { head:'rogue' } : {}) } : {}), ...(t === 'head' && id === 'hooded' ? { hat:'none' } : {}), ...(t === 'hat' && L.head === 'hooded' && id !== 'none' ? { head:'rogue' } : {}), ...(t === 'face' && L.head === 'hooded' ? { head:'rogue' } : {}), ...(t === 'back' ? { cape:'none' } : {}), ...(t === 'boots' || t === 'legs' ? { cape:'none', shield:'none' } : {}) }), t),
+    k => change(l => { l[t] = k; if (t === 'style' && k !== 'none' && l.head === 'hooded') l.head = 'rogue'; if (t === 'hat' && k !== 'none' && l.head === 'hooded') l.head = 'rogue'; if (t === 'head' && k === 'hooded') l.hat = 'none'; }), id => part(t, id).nome);
   if (COLORABLE.includes(t) && L[t] !== 'none') swatches(cols, COLORS.map(c => c.chip), L.colors[t] || 0, i => change(l => l.colors[t] = i));
   $('e-hint').textContent = TABS.find(x => x[0] === t)[1];
 }
