@@ -91,11 +91,12 @@ function makeLook(look, height){
   const material = (src, color, hair) => { const tex = src === 'rogue_hooded' ? 'rogue' : src, key = tex + color + hair;
     if (!used.has(key)){ const m = new THREE.MeshLambertMaterial({ map:partTexture(tex, color, look.skin, hair) }); used.set(key, m); mats.push(m); } return used.get(key); };
   const dress = (o, mat) => o.traverse(m => { if (m.isMesh){ m.material = mat; m.visible = true; m.castShadow = true; m.frustumCulled = false; } });
-  function skinned(src, name, mat){
+  const meshes = { head:[], torso:[], arms:[] };
+  function skinned(src, name, mat, group){
     models[src].scene.getObjectByName(name)?.traverse(s => { if (!s.isSkinnedMesh) return;
       const m = s.clone(false); rig.add(m);
       m.bind(new THREE.Skeleton(s.skeleton.bones.map(b => bones[b.name]), s.skeleton.boneInverses.map(i => i.clone())), s.bindMatrix);
-      dress(m, mat); });
+      dress(m, mat); meshes[group]?.push(m); });
   }
   function held(src, name, mat){
     const o = models[src].scene.getObjectByName(name); if (!o) return;
@@ -108,15 +109,16 @@ function makeLook(look, height){
     obj.position.y = y; obj.traverse(m => { m.frustumCulled = false; }); holder.add(obj); bones[ref.parent.name]?.add(holder);
   }
   const color = slot => look.colors[slot] || 0;
-  const head = part('head', look.head); skinned(head.src, head.mesh, material(head.src, color('head'), look.hair));
-  const torso = part('torso', look.torso); skinned(torso.src, torso.mesh, material(torso.src, color('torso'), -1));
-  for (const slot of ['arms','legs']){ const p = part(slot, look[slot]); for (const s of ['Left','Right']) skinned(p.src, p.mesh + s, material(p.src, color(slot), -1)); }
+  const head = part('head', look.head); skinned(head.src, head.mesh, material(head.src, color('head'), look.hair), 'head');
+  const torso = part('torso', look.torso); skinned(torso.src, torso.mesh, material(torso.src, color('torso'), -1), 'torso');
+  for (const slot of ['arms','legs']){ const p = part(slot, look[slot]); for (const s of ['Left','Right']) skinned(p.src, p.mesh + s, material(p.src, color(slot), -1), slot); }
   for (const slot of ['hat','cape']){ const p = part(slot, look[slot]); if (p.src) held(p.src, p.mesh, material(p.src, color(slot), -1)); }
   const w = part('weapon', look.weapon), own = look.item?.weapon, ownShield = look.item?.shield;
   if (own) attach('1H_Sword', own.obj, own.y);
   else { held(w.src, w.right, material(w.src, 0, -1)); if (w.left) held(w.src, w.left, material(w.src, 0, -1)); }
   const sh = part('shield', look.shield); if (ownShield) attach('Round_Shield', ownShield.obj, 0); else if (sh.src && !(w.left && !own)) held(sh.src, sh.mesh, material(sh.src, 0, -1));
-  root.updateMatrixWorld(true); accessories(look, bones, mats, i => (COLORS[i] || COLORS[0]).chip);
+  root.updateMatrixWorld(true); for (const list of Object.values(meshes)) for (const m of list){ m.skeleton.update(); m.computeBoundingSphere(); }
+  accessories(look, bones, mats, i => (COLORS[i] || COLORS[0]).chip, meshes);
   const g = new THREE.Group(); root.scale.setScalar(height / base.userData.height); g.add(root);
   const mixer = new THREE.AnimationMixer(root), actions = {};
   for (const a of base.animations) actions[a.name] = mixer.clipAction(a);

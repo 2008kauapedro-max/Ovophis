@@ -22,11 +22,11 @@ button.big{font-size:18px;padding:13px 28px}
 sup{position:absolute;right:-4px;top:-5px;min-width:19px;height:19px;border-radius:19px;background:#e2334d;font:800 11px/19px system-ui}
 .joy{width:136px;height:136px;border-radius:50%;background:radial-gradient(#ffffff10,#ffffff30);border:3px solid #ffffff55}
 .joy i{position:absolute;left:39px;top:39px;width:52px;height:52px;border-radius:50%;background:#fffc;box-shadow:0 3px 9px #0007}
-.act{width:68px;height:68px;border-radius:50%;padding:0;font-size:28px;background:#1d1838cc;border:3px solid #fff6}
-.act.big{width:92px;height:92px;font-size:38px;background:#c0392bd9}
-.act small{position:absolute;left:0;right:0;bottom:2px;font:800 9px system-ui;opacity:.7}
+.act{width:68px;height:68px;border-radius:50%;padding:0;font-size:28px;background:#3a3264;border:3px solid #fff6}
+.act.big{width:92px;height:92px;font-size:38px;background:#c0392b}
+.act small{font:900 10px Nunito,system-ui}
 .act u{position:absolute;inset:0;border-radius:50%;background:conic-gradient(#000b var(--cd,0%),#0000 0)}
-@media (pointer:coarse){.act small{display:none}}
+@media (pointer:coarse){.act small{font-size:9px}}
 .use{min-width:150px;height:48px;background:#2f9e62;border-color:#fff8;font-weight:900}
 .use.off{visibility:hidden}
 body.editing #hud{z-index:30;background:#0005}
@@ -133,8 +133,8 @@ body{font-family:"Nunito",ui-rounded,system-ui,sans-serif}
 #b-pot.has-img{font-size:0}#b-pot img{display:none}#b-pot.has-img img{display:block;width:78%;height:78%;margin:auto;pointer-events:none}
 /* celular: botões menores e painéis mais compactos */
 @media (pointer:coarse){
-  .act{width:54px;height:54px;font-size:22px;border-width:2px;background:#1d183899}
-  .act.big{width:72px;height:72px;font-size:30px;background:#c0392bb3}
+  .act{width:54px;height:54px;font-size:22px;border-width:2px;background:#3a3264}
+  .act.big{width:72px;height:72px;font-size:30px;background:#c0392b}
   #b-atk svg{width:36px;height:36px}
   .joy{width:108px;height:108px;border-width:2px}.joy i{left:32px;top:32px;width:40px;height:40px}
   [data-hud="status"]{width:204px;padding:6px 9px;font-size:12px;background:#1d1838b3}
@@ -232,7 +232,8 @@ button.danger{background:#7a2436}
 #buffs{position:absolute;left:50%;top:96px;transform:translateX(-50%);font-size:12px;font-weight:900;color:#9fe8ff;text-shadow:0 1px 3px #000;pointer-events:none;white-space:nowrap}
 body.editing #compass{opacity:.3}
 .act u{display:flex;align-items:center;justify-content:center;text-decoration:none;font:900 19px Nunito,sans-serif;color:#fff;pointer-events:none}
-#b-block.on,#b-crouch.on{box-shadow:0 0 0 3px #ffe45a,0 0 18px 4px #ffd23ecc;background:#c9921f}
+#b-block.on,#b-crouch.on,#b-skill.on{animation:blink .55s ease-in-out infinite alternate}
+@keyframes blink{from{box-shadow:0 0 0 2px #fff6}to{box-shadow:0 0 0 4px #fff,0 0 20px 6px #b9a2ff;filter:brightness(1.7)}}
 /* poções em arco */
 #b-pot.big{filter:drop-shadow(0 0 10px #fff)}#b-pot.big img,#b-pot.big .ico{transform:scale(1.25)}
 #pot-more{position:absolute;left:50%;top:-12px;transform:translateX(-50%);font-style:normal;font-size:9px;opacity:.8;pointer-events:none}
@@ -248,7 +249,6 @@ button:disabled{opacity:.4}
 /* no computador: ataque e pulo são no mouse e no teclado, então os botões saem */
 @media (hover:hover) and (pointer:fine){
   #b-atk,#b-jump{display:none!important}
-  #b-block:not(.on),#b-crouch:not(.on){opacity:.35}
   body.editing #b-atk,body.editing #b-jump{display:flex!important;opacity:.3}
   .map{width:190px;height:212px}.map canvas,#mini{width:190px;height:190px}.map span{font-size:13px}
 }
@@ -281,3 +281,19 @@ button:disabled{opacity:.4}
 #afk{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);z-index:30;background:#000c;border:2px solid #5ef0a0;border-radius:20px;padding:4px 14px;font-weight:900;font-size:13px;pointer-events:none}
 body.no-feed #feed{display:none}
 body.no-names .lb{font-size:0}
+
+/* criador de boneco: card largo e categorias em grade */
+#editor{width:min(540px,50vw);padding:16px;gap:10px}
+#editor #e-tabs{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));overflow:visible;gap:7px}
+#editor #e-tabs button{width:100%;min-width:0;height:auto;aspect-ratio:1}
+#editor #e-opts.pics{grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:9px}
+*{scrollbar-width:thin;scrollbar-color:#8b7ad8 #0000}
+::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-track{background:#0000}
+::-webkit-scrollbar-thumb{background:#8b7ad8aa;border-radius:8px}::-webkit-scrollbar-thumb:hover{background:#a996ff}
+::-webkit-scrollbar-button{display:none}
+@media (pointer:coarse) and (orientation:landscape){#editor{width:54vw;padding:10px;gap:6px}#editor #e-tabs{grid-template-columns:repeat(8,minmax(0,1fr))}#editor #e-opts.pics{grid-template-columns:repeat(auto-fill,minmax(66px,1fr))}}
+@media (orientation:portrait){#editor{width:auto;height:56%}#editor #e-tabs{grid-template-columns:repeat(8,minmax(0,1fr));gap:5px}}
+
+/* botões com o nome da função, todos no mesmo roxo */
+#b-block,#b-crouch,#b-jump{background:#3a3264}
+.act small{position:absolute;left:50%;bottom:-3px;transform:translateX(-50%);white-space:nowrap;font-weight:900;line-height:1;text-shadow:0 1px 3px #000,0 0 3px #000;pointer-events:none}

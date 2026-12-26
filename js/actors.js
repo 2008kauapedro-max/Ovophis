@@ -54,8 +54,30 @@ export class Hero {
     if (this.busy > 0){ this.busy -= dt; if (this.busy <= 0 && !this.dead) this.play(this.rest()); }
     this.squash = Math.max(0, this.squash - dt*6);
     const q = Math.sin(this.squash*Math.PI)*.12, k = this.size; this.low = (this.low || 0) + ((this.crouching && !this.dead ? 1 : 0) - (this.low || 0))*Math.min(1, dt*12);
-    this.body.scale.set(k*(1+q*.6 + this.low*.06), k*(1-q - this.low*.3), k*(1+q*.6 + this.low*.06));
+    this.body.scale.set(k*(1+q*.6), k*(1-q), k*(1+q*.6));
+    for (const [o, v] of this.saved || []) o.copy(v);   // desfaz o ajuste do quadro anterior
+    this.saved = null;
     this.mixer.update(dt);
+    if (this.low > .01) this.squat(this.low);
+  }
+  // agachar de verdade: dobra o quadril e os joelhos, com os pés no chão
+  squat(k){
+    if (!this.legs){ const find = n => this.body.getObjectByName(n);
+      this.legs = ['l','r'].map(s => [find('upperleg'+s), find('lowerleg'+s), find('foot'+s)]); this.hips = find('hips'); this.spine = find('spine'); this.neck = find('head'); }
+    if (!this.hips || !this.legs[0][2]) return;
+    const saved = this.saved = [], keep = v => saved.push([v, v.clone()]);
+    this.group.updateMatrixWorld(true);
+    const axis = new THREE.Vector3(1,0,0).applyQuaternion(this.body.getWorldQuaternion(new THREE.Quaternion()));
+    const R = new THREE.Quaternion(), P = new THREE.Quaternion();
+    const bend = (bone, angle) => { if (!bone) return; keep(bone.quaternion); bone.parent.getWorldQuaternion(P); R.setFromAxisAngle(axis, angle*k);
+      bone.quaternion.premultiply(P).premultiply(R).premultiply(P.invert()); bone.updateMatrixWorld(true); };
+    const foot = this.legs[0][2], before = foot.getWorldPosition(new THREE.Vector3()).y;
+    // um pé à frente e outro atrás, como quem se esconde
+    [[-1.15, 1.8, -.65], [-.35, 1.7, -1.15]].forEach((a, i) => this.legs[i].forEach((bone, j) => bend(bone, a[j])));
+    const rise = foot.getWorldPosition(new THREE.Vector3()).y - before;
+    keep(this.hips.position);
+    const at = this.hips.getWorldPosition(new THREE.Vector3()); at.y -= rise; this.hips.position.copy(this.hips.parent.worldToLocal(at)); this.hips.updateMatrixWorld(true);
+    bend(this.spine, .3); bend(this.neck, -.26);
   }
   dispose(){ this.mixer.stopAllAction(); this.mat.dispose(); this.group.removeFromParent(); }
 }

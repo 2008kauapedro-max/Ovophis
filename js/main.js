@@ -895,7 +895,7 @@ function updatePlay(dt, t){
   if (real > 4 && P.y === 0 && (P.step -= dt) <= 0){ P.step = .17; dust.puff(P.pos.x - Math.sin(P.face)*.3, P.pos.z - Math.cos(P.face)*.3, 1, .15); }
   const before = hero.group.rotation.y, ang = turn(before, P.face, dt*12);
   const curve = dt ? Math.atan2(Math.sin(ang-before), Math.cos(ang-before))/dt : 0;
-  hero.move(real); hero.lean(P.crouch ? .34 : P.y > 0 ? .08 : speed/6.2*.13, THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
+  hero.move(real); hero.lean(P.crouch ? 0 : P.y > 0 ? .08 : speed/6.2*.13, THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
   hero.group.position.set(P.pos.x, ground(P.pos.x,P.pos.z) + P.y, P.pos.z); hero.group.rotation.y = ang; hero.update(dt);
   for (const h of P.hitQueue) h.t -= dt;
   for (const h of P.hitQueue.filter(h => h.t <= 0)){
@@ -991,7 +991,7 @@ function updateCamera(dt){
   if (mode === 'edit'){
     const h = hero.group.position, d = portrait ? 6.2 : 4;
     camera.position.set(h.x + Math.sin(0)*d, h.y + 1.45, h.z + d); camera.lookAt(h.x, h.y + 1.08, h.z);
-    camera.setViewOffset(innerWidth, innerHeight, portrait ? 0 : Math.min(190, innerWidth*.23), portrait ? innerHeight*.23 : 0, innerWidth, innerHeight); return; }
+    camera.setViewOffset(innerWidth, innerHeight, portrait ? 0 : $('editor').offsetWidth/2, portrait ? $('editor').offsetHeight/2 : 0, innerWidth, innerHeight); return; }
   camera.clearViewOffset();
   if (mode === 'egg'){ camera.position.set(0, 3.4, portrait ? 10 : 7); camera.lookAt(0,.8,0); return; }
   const dist = 7.2*zoom*video().camDist/100*(portrait ? 1.35 : 1), k = 1 - Math.pow(.00002, dt);
