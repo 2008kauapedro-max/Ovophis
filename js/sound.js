@@ -1,7 +1,7 @@
-// Efeitos sonoros (gerados com o earshot, MIT). Carregam no primeiro toque, para não pesar a abertura.
+// Efeitos sonoros (earshot, MIT; passos: gravações CC0 do pacote Impact Sounds, da Kenney). Carregam no primeiro toque, para não pesar a abertura.
 import { data } from './save.js';
 
-const NAMES = 'step1 stepg steps stepn jump land dodge swing1 swing2 swing3 hit crit die cast boom hurt block snake skill coin pickup essence drink levelup evolve chest egg click open lose win invite roar growl howl owl wind windsnow'.split(' ');
+const NAMES = 'step0 step1 step2 step3 step4 stepg0 stepg1 stepg2 stepg3 stepg4 steps0 steps1 steps2 steps3 steps4 stepn0 stepn1 stepn2 stepn3 stepn4 jump land dodge swing1 swing2 swing3 hit crit die cast boom hurt block snake skill coin pickup essence drink levelup evolve chest egg click open lose win invite roar growl howl owl wind windsnow'.split(' ');
 let ctx = null, master = null;
 const buffers = {}, last = {}, loops = {};
 
@@ -22,6 +22,9 @@ export function play(name, vol = .6, rate = 1, wait = 0){
   const now = ctx.currentTime; if (now - (last[name] || -1) < .04) return; last[name] = now;
   const { s } = source(name, vol); s.playbackRate.value = rate*(.94 + Math.random()*.12); s.start(now + wait);
 }
+// passos: alterna gravações para não soar repetido
+let lastStep = -1;
+export function step(kind, vol){ let i = Math.random()*5|0; if (i === lastStep) i = (i+1)%5; lastStep = i; play(kind + i, vol, .96 + Math.random()*.08); }
 // som de fundo que vai e volta suave
 export function ambient(name, vol){
   if (!ctx || !buffers[name]) return;

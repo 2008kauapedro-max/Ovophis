@@ -90,10 +90,14 @@ export function planChunk(cx, cz){
   return { biome, props, lavas, rand };
 }
 
+function tile(name, color){
+  const t = new THREE.TextureLoader().load(`assets/p/${name}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(13, 13); t.anisotropy = 4;
+  if (color) t.colorSpace = THREE.SRGBColorSpace; return t;
+}
 export function buildWorld(){
   const group = new THREE.Group(), glows = [], npcs = [], spinners = [], clouds = [];
   const city = [], obstacles = [], lavas = [], chunks = new Map();
-  const groundMat = lam(0xffffff, { vertexColors:true }), lavaMat = new THREE.MeshBasicMaterial({ color:0xff6b1a }), rimMat = lam(0x23181c);
+  const groundMat = lam(0xffffff, { vertexColors:true, map:tile('chao', true), normalMap:tile('chao_n') }), lavaMat = new THREE.MeshBasicMaterial({ color:0xff6b1a }), rimMat = lam(0x23181c);
   const blade = new THREE.ConeGeometry(.09,.42,4); blade.translate(0,.2,0); const bladeMat = lam(0xffffff);
 
   function many(parent, name, list, shadow = true){

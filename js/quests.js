@@ -1,0 +1,60 @@
+// Missões: ficam no caderno e são opcionais. A história abre uma de cada vez; as caçadas nunca acabam.
+import { data, save } from './save.js';
+import { key } from './items.js';
+
+const q = (id, title, text, type, goal, need, reward) => ({ id, title, text, type, goal, need, reward });
+export const STORY = [
+  q('h1','Primeira caçada','Leve a cobrinha para comer. Saia pela estrada do sul até a floresta.','kill','slime',3,{ coins:30, xp:20 }),
+  q('h2','Passos na mata','Os lobos estão rondando a cidade.','kill','lobo',4,{ coins:50, xp:35, item:key('espada',0,1) }),
+  q('h3','Teias','Limpe o caminho das aranhas venenosas.','kill','aranha',5,{ coins:70, xp:60, item:key('elmo',1,0) }),
+  q('h4','Cobra forte','Alimente sua cobrinha até o nível 8.','level','',8,{ coins:120, item:key('peitoral',1,1) }),
+  q('h5','O Ancião','Derrote o Ancião da Floresta.','kill','ent',1,{ coins:250, xp:150, item:key('cajado',2,2) }),
+  q('h6','Areia quente','Viaje para o leste, até o Deserto Dourado.','reach','deserto',1,{ coins:80, xp:80 }),
+  q('h7','Ferrões','Cace escorpiões no deserto.','kill','escorp',6,{ coins:160, xp:180, item:key('escudo',3,1) }),
+  q('h8','O Verme','Derrote o Verme das Dunas.','kill','verme',1,{ coins:400, xp:350, item:key('sabre',3,2) }),
+  q('h9','Frio de rachar','Cace lobos do gelo nas Montanhas Geladas.','kill','lobogelo',6,{ coins:260, xp:320, item:key('bota',4,1) }),
+  q('h10','Pegadas gigantes','Derrote o Yeti.','kill','yeti',1,{ coins:700, xp:700, item:key('machado',6,2) }),
+  q('h11','Vale da Lava','Enfrente os Golens de Lava.','kill','golemlava',5,{ coins:600, xp:800, item:key('amuleto',6,2) }),
+  q('h12','O Rei','Derrote o Rei da Lava.','kill','chefe',1,{ coins:1500, xp:1500, item:key('coroa',8,3) }),
+  q('h13','O Colosso','O maior de todos dorme nas montanhas.','kill','colosso',1,{ coins:3000, xp:3000, item:key('espadao',9,4) }),
+];
+const HUNTS = [['slime','Gosmas',1],['lobo','Lobos',1],['aranha','Aranhas',3],['escorp','Escorpiões',8],['esq','Esqueletos',8],['lobogelo','Lobos do gelo',12],['golemgelo','Golens de gelo',12],['guer','Guerreiros ossudos',16],['morcego','Morcegos',16],['brejo','Monstros do brejo',6]];
+
+const state = () => data.quests ||= { story:0, active:{}, done:0, seed:1, pinned:'' };
+// três caçadas oferecidas, conforme o seu nível
+function hunts(lv){
+  const s = state(), pool = HUNTS.filter(h => h[2] <= lv + 1);
+  return [0,1,2].slice(0, pool.length).map(i => { const n = (s.seed + i) % pool.length, [type, nome] = pool[n], need = 5 + (s.seed + i) % 4;
+    return q(`c${s.seed}-${i}`, `Caçada: ${nome}`, `Derrote ${need} ${nome.toLowerCase()}.`, 'kill', type, need, { coins:need*(4 + lv), xp:need*(3 + Math.round(lv*1.5)) }); });
+}
+export function offered(lv){
+  const s = state(), list = [];
+  if (STORY[s.story] && !s.active[STORY[s.story].id]) list.push(STORY[s.story]);
+  for (const h of hunts(lv)) if (!s.active[h.id]) list.push(h);
+  return list;
+}
+export const active = () => Object.values(state().active);
+export const isReady = m => m.have >= m.need;
+export const pinned = () => { const s = state(); return s.active[s.pinned] || active()[0] || null; };
+export const pin = id => { state().pinned = id; save(); };
+export function accept(m){
+  const s = state(); if (active().length >= 4) return false;
+  s.active[m.id] = Object.assign({ have:0 }, m); s.pinned = m.id; save(); return true;
+}
+export function drop(id){ delete state().active[id]; save(); }
+// avisa o que aconteceu no jogo; devolve as missões que acabaram de ficar prontas
+export function event(type, goal, level){
+  const ready = [];
+  for (const m of active()){
+    if (m.type !== type || isReady(m)) continue;
+    if (type === 'level') m.have = Math.min(m.need, level); else if (m.goal === goal) m.have++; else continue;
+    if (isReady(m)) ready.push(m);
+  }
+  return ready;
+}
+export function finish(id){
+  const s = state(), m = s.active[id]; if (!m || !isReady(m)) return null;
+  delete s.active[id]; s.done++;
+  if (id[0] === 'h') s.story++; else if (!active().some(a => a.id.startsWith(`c${s.seed}-`))) s.seed++;
+  save(); return m.reward;
+}

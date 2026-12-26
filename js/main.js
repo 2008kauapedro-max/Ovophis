@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { loadAll, COLORS } from './assets.js';
+import * as Items from './items.js';
+import * as Quests from './quests.js';
 import { PARTS, SKINS, HAIRS, part, copy, fromOld, random } from './look.js';
 import { buildWorld, AREAS, glow, ground, biomeAt } from './world.js';
 import { makeSpider, makeScorpion, makeGolem, makeYeti, makeBat, makeWorm, makeEnt } from './monsters.js';
@@ -8,7 +10,7 @@ import { Hero, makeDust, makeSlime, makeWolf, makeEgg } from './actors.js';
 import { Snake, STAGES, stageOf, levelOf } from './snake.js';
 import { data, save, wipe } from './save.js';
 import * as social from './social.js';
-import { play, ambient } from './sound.js';
+import { play, ambient, step } from './sound.js';
 import { initHud, apply as applyHud, startEdit, isEditing } from './hud.js';
 
 const $ = id => document.getElementById(id);
@@ -16,7 +18,8 @@ const touch = matchMedia('(pointer:coarse)').matches;
 
 /* ---------- cena ---------- */
 const renderer = new THREE.WebGLRenderer({ canvas:$('game'), antialias:true, powerPreference:'high-performance' });
-const scene = new THREE.Scene(); scene.background = new THREE.Color(0x87ceeb); scene.fog = new THREE.Fog(0x87ceeb, 38, 95);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+const scene = new THREE.Scene(); scene.environment = Items.studio(renderer); scene.background = new THREE.Color(0x87ceeb); scene.fog = new THREE.Fog(0x87ceeb, 38, 95);
 const dust = makeDust(scene);
 const camera = new THREE.PerspectiveCamera(45, 1, .5, 200);
 const hemi = new THREE.HemisphereLight(0xdfefff, 0x6a5a3a, 1.6); scene.add(hemi);
@@ -28,7 +31,7 @@ const stars = (() => { const p = []; for (let i = 0; i < 350; i++){ const a = i*
   const s = new THREE.Points(g, new THREE.PointsMaterial({ color:0xffffff, size:1.6, sizeAttenuation:false, transparent:true, fog:false })); scene.add(s); return s; })();
 
 let trauma = 0, freeze = 0;   // tremor da tela e pausa de impacto
-const lvl = () => levelOf(data.xp).lv, maxHp = () => 100 + (lvl()-1)*7;
+const lvl = () => levelOf(data.xp).lv, maxHp = () => 100 + (lvl()-1)*7 + gear('hp');
 const shake = v => { if (data.shake) trauma = Math.min(1, trauma + v); };
 let zoom = 1, yaw = Math.PI, pitch = .34, blockHold = false, shots = [];
 function resize(){
@@ -37,7 +40,7 @@ function resize(){
 }
 function setQuality(){
   const q = data.quality === 'auto' ? (touch ? 'media' : 'alta') : data.quality;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, q === 'alta' ? 2 : q === 'media' ? 1.5 : 1));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, q === 'alta' ? 2 : q === 'media' ? 1.25 : 1));
   renderer.shadowMap.enabled = q !== 'baixa'; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const size = q === 'alta' ? 2048 : 1024;
   if (sun.shadow.mapSize.x !== size){ sun.shadow.mapSize.set(size,size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
@@ -56,22 +59,23 @@ function soundscape(dt, speed){
   const here = area.id, high = ground(P.pos.x, P.pos.z) > 8, night = data.time < .26 || data.time > .8;
   ambient('windsnow', here === 'neve' || high ? .35 : 0);
   ambient('wind', here === 'neve' || high ? 0 : here === 'cidade' ? .1 : .22);
-  if ((footT -= dt) <= 0 && speed > 1.2 && P.y === 0){ footT = speed > 4 ? .31 : .46;
-    play(here === 'neve' ? 'stepn' : here === 'floresta' || here === 'pantano' ? 'stepg' : Math.hypot(P.pos.x,P.pos.z) < 12 ? 'steps' : 'step1', speed > 4 ? .34 : .2); }
+  if ((footT -= dt) <= 0 && speed > 1.2 && P.y === 0){ footT = speed > 4 ? .29 : .44;
+    step(here === 'neve' ? 'stepn' : here === 'floresta' || here === 'pantano' || here === 'cidade' && Math.hypot(P.pos.x,P.pos.z) >= 12 ? 'stepg' : here === 'cidade' || here === 'vulcao' ? 'steps' : 'step', speed > 4 ? .42 : .26); }
   if (night && here !== 'cidade' && (nightT -= dt) <= 0){ nightT = 9 + Math.random()*14; play(Math.random() < .6 ? 'owl' : 'howl', .22); }
 }
 
 /* ---------- jogo ---------- */
-const P = { pos:new THREE.Vector3(0,0,4), face:Math.PI, hp:100, maxHp:100, atkCd:0, skillCd:0, vx:0, vz:0, y:0, vy:0, slam:false, combo:0, comboT:0, step:0, dodgeCd:0, dodge:0, invul:0, hitQueue:[] };
+const P = { pos:new THREE.Vector3(0,0,4), face:Math.PI, hp:100, maxHp:100, atkCd:0, atkMax:1, skillCd:0, potCd:0, heal:0, healRate:0, vx:0, vz:0, y:0, vy:0, slam:false, combo:0, comboT:0, step:0, dodgeCd:0, dodge:0, invul:0, hitQueue:[] };
 let area, hero, snake, mode = 'start', enemies = [], npcActors = [], drops = [], clockT = 0, nearUse = null, traveling = false, duel = null;
 const showroom = new THREE.Group(); scene.add(showroom);
 
-const LOOT = [ { nome:'Gosma brilhante', r:'comum', v:8 }, { nome:'Osso antigo', r:'comum', v:12 }, { nome:'Espada rara', r:'raro', v:45 },
-  { nome:'Anel épico', r:'epico', v:90 }, { nome:'Armadura lendária', r:'lendario', v:220 } ];
-
+const equipped = slot => data.equip[slot] ? Items.info(data.equip[slot]) : null;
+const gear = k => Object.keys(Items.SLOTS).reduce((n, s) => n + (equipped(s)?.[k] || 0), 0);
+const weaponStyle = () => equipped('weapon')?.style || part('weapon', data.look.weapon).style;
 function newHero(){
   data.look = data.look ? copy(data.look) : fromOld(data.skin, data.color);
-  const old = hero; hero = new Hero(data.look, 0, 2.1);
+  const worn = {}; for (const slot of ['weapon','shield']){ const it = equipped(slot); if (it) worn[slot] = { obj:Items.model(it.id), y:slot === 'weapon' ? -.12 : 0 }; }
+  const old = hero; hero = new Hero(Object.assign({}, data.look, { item:worn }), 0, 2.1);
   if (old){ hero.group.position.copy(old.group.position); hero.group.rotation.y = old.group.rotation.y; old.dispose(); }
   scene.add(hero.group);
 }
@@ -108,7 +112,7 @@ function makeEnemy(type, x, z){
   const T = TYPES[type];
   const lv = BOSSLV[type] || (type === 'rival' ? Math.max(1, lvl()) : 1 + (DANGER[biomeAt(x,z)] || 0) + Math.floor(Math.max(0, Math.hypot(x,z) - 58)/16));
   const up = k => T.boss ? 1 : 1 + k*(lv-1), hp = Math.round(T.hp*(type === 'rival' ? up(.07) : T.boss ? 1.6 : up(.15)));
-  const e = Object.assign({ type, x, z, hx:x, hz:z, cd:1, wind:0, gone:0, face:0, kx:0, kz:0, hit:0, stun:0, dying:0 }, T,
+  const e = Object.assign({ type, x, z, hx:x, hz:z, cd:1, wind:0, gone:0, face:0, kx:0, kz:0, hit:0, stun:0, stunCd:0, aggro:0, dying:0 }, T,
     { lv, hp, max:hp, dmg:Math.round(T.dmg*(type === 'rival' ? up(.04) : up(.07))), xp:Math.round(T.xp*up(.11)), coin:Math.round(T.coin*up(.06)) });
   if (type === 'slime'){ const s = makeSlime([0x6fe06a,0x5ac8ff,0xff8fc4][(Math.abs(x*7)|0)%3]); e.group = s.group; e.anim = s; }
   else if (T.make){ const w = T.make(); e.group = w.group; e.anim = w; e.group.scale.setScalar(T.s || 1); }
@@ -140,14 +144,14 @@ function makeLabel(text, bar, color){
 const stream = budget => area.stream(P.pos.x, P.pos.z, yaw, budget, spawnChunk, dropChunk);
 // coloca o jogador em um ponto do mundo (começo do jogo e volta para a cidade)
 function place(x, z, face = Math.PI){
-  P.vx = P.vz = P.kx = P.kz = P.y = P.vy = 0; trauma = freeze = 0; P.slam = false; P.comboT = 0; P.hitQueue = []; blockHold = false; duel = null;
+  P.vx = P.vz = P.kx = P.kz = P.y = P.vy = 0; trauma = freeze = 0; P.slam = false; P.comboT = 0; P.heal = 0; P.potCd = 0; P.atkCd = 0; P.hitQueue = []; blockHold = false; duel = null;
   shots.forEach(o => o.obj.removeFromParent()); shots = []; drops.forEach(d => d.obj.removeFromParent()); drops = [];
   enemies.filter(e => e.type === 'rival').forEach(removeEnemy); enemies = enemies.filter(e => e.type !== 'rival');
   P.pos.set(x,0,z); P.face = yaw = face; stream(99);
   snake && snake.place(x + 1.4, z + 1); reveal(x, z); enterBiome(biomeAt(x,z));
 }
 function enterBiome(id){
-  area.id = id; const A = AREAS[id]; $('ban-t').textContent = A.nome; $('ban-s').textContent = A.sub; $('banner').classList.add('on'); setTimeout(() => $('banner').classList.remove('on'), 2300);
+  area.id = id; if (mode === 'play') quest('reach', id); const A = AREAS[id]; $('ban-t').textContent = A.nome; $('ban-s').textContent = A.sub; $('banner').classList.add('on'); setTimeout(() => $('banner').classList.remove('on'), 2300);
 }
 function loadWorld(){
   area = buildWorld(); scene.add(area.group);
@@ -159,11 +163,38 @@ function loadWorld(){
 }
 function travel(to){ const A = AREAS[to]; place(A.x*.82, A.z*.82, Math.atan2(A.x, A.z)); }
 
+/* ---------- missões ---------- */
+function quest(type, goal){ for (const m of Quests.event(type, goal, lvl())){ toast(`Missão pronta: ${m.title}. Abra o caderno 📓 para receber.`); play('invite', .7); } hudT = 0; }
+function claim(id){
+  if (Quests.active().find(m => m.id === id)?.reward.item && data.bag.length >= 20) return toast('Mochila cheia: libere um espaço');
+  const r = Quests.finish(id); if (!r) return;
+  data.coins += r.coins || 0; if (r.item) data.bag.push(r.item); play('win', .7);
+  if (r.xp) feed(r.xp);
+  toast(`Recompensa: ${r.coins} 🪙${r.xp ? ` · ${r.xp} essência` : ''}${r.item ? ` · ${Items.info(r.item).nome}` : ''}`); hudT = 0; save(); openQuests();
+}
+function openQuests(){
+  openModal('Caderno de missões', b => {
+    b.append(el('p', 'Tudo aqui é opcional. Você pode levar até 4 de uma vez.', 'note'));
+    const card = (m, ...buttons) => { const r = el('div', undefined, 'item quest' + (m.id[0] === 'h' ? ' epico' : '')), tx = el('span');
+      const gain = [`${m.reward.coins} 🪙`, m.reward.xp && `${m.reward.xp} essência`, m.reward.item && Items.info(m.reward.item).nome].filter(Boolean).join(' · ');
+      tx.append(el('b', m.title), el('small', m.text + (m.have !== undefined ? ` (${Math.min(m.have, m.need)}/${m.need})` : '')), el('small', 'Prêmio: ' + gain)); r.append(tx, ...buttons); return r; };
+    const mine = Quests.active();
+    if (mine.length) b.append(el('h3', 'Aceitas'));
+    for (const m of mine) b.append(card(m, Quests.isReady(m) ? btn('Receber', () => claim(m.id), 'primary') : btn(Quests.pinned()?.id === m.id ? '📌' : 'Seguir', () => { Quests.pin(m.id); hudT = 0; openQuests(); }),
+      btn('✕', () => { Quests.drop(m.id); hudT = 0; openQuests(); })));
+    b.append(el('h3', 'Disponíveis'));
+    for (const m of Quests.offered(lvl())) b.append(card(m, btn('Aceitar', () => { if (!Quests.accept(m)) return toast('Termine ou solte uma missão antes'); if (m.type === 'level') quest('level'); if (m.type === 'reach' && area.id === m.goal) quest('reach', m.goal); hudT = 0; openQuests(); }, 'primary')));
+  });
+}
+
 /* ---------- combate ---------- */
 function float(x, y, z, text, color){
   const v = new THREE.Vector3(x, y + ground(x,z), z).project(camera); const d = document.createElement('div'); d.className = 'dmg'; d.textContent = text; d.style.color = color;
   d.style.left = (v.x+1)/2*innerWidth + 'px'; d.style.top = (1-v.y)/2*innerHeight + 'px'; $('labels').append(d); setTimeout(() => d.remove(), 900);
 }
+// diferença de nível pesa: o fraco bate pouco no forte e apanha muito mais
+const weak = gap => Math.max(.08, 1/(1 + gap*.28));
+const strong = gap => 1 + Math.min(12, Math.max(0, gap))*.14;
 const nearest = range => enemies.filter(e => !e.gone).map(e => [Math.hypot(e.x-P.pos.x, e.z-P.pos.z) - e.r, e]).filter(a => a[0] < range).sort((a,b) => a[0]-b[0])[0]?.[1];
 function canAct(){ return mode === 'play' && !hero.dead && !isEditing() && $('modal').classList.contains('hidden') && !traveling; }
 // três golpes em sequência; o terceiro é mais forte. No ar, vira um golpe de cima pra baixo.
@@ -172,16 +203,19 @@ const COMBOS = {
   heavy:['1H_Melee_Attack_Chop','1H_Melee_Attack_Slice_Horizontal','2H_Melee_Attack_Chop'],
   sword:['1H_Melee_Attack_Slice_Diagonal','1H_Melee_Attack_Slice_Horizontal','1H_Melee_Attack_Stab'],
 };
+const staff = () => equipped('weapon') ? equipped('weapon').base === 'cajado' : data.look.weapon === 'staff';
 function attack(){
   if (!canAct() || P.atkCd > 0 || P.slam) return;
-  const dmg = 16 + lvl()*1.6 + stageOf(data.xp)*2, style = part('weapon', data.look.weapon).style, mage = style === 'magic';
+  const dmg = 16 + lvl()*1.6 + stageOf(data.xp)*2 + gear('atk'), style = weaponStyle(), mage = style === 'magic';
   const e = mage ? aimed(15) : nearest(3.6);
   if (e) P.face = Math.atan2(e.x-P.pos.x, e.z-P.pos.z); else if (!touch) P.face = yaw;
-  if (P.y > .25){ P.slam = true; P.atkCd = .6; P.vy = Math.min(P.vy, -6); hero.act('1H_Melee_Attack_Chop', .55, 1.7); play('swing3', .7); return; }
-  P.combo = P.comboT > 0 ? (P.combo + 1) % 3 : 0; P.comboT = .9; const last = P.combo === 2;
-  P.atkCd = last ? .65 : .38;
+  if (P.y > .25){ P.slam = true; P.atkCd = .9; P.atkMax = .9; P.vy = Math.min(P.vy, -6); hero.act('1H_Melee_Attack_Chop', .55, 1.7); play('swing3', .7); return; }
+  const wait = mage ? (staff() ? 2.2 : 1.5) : 0;
+  P.combo = P.comboT > 0 ? (P.combo + 1) % 3 : 0; P.comboT = wait + .9; const last = P.combo === 2;
+  P.atkCd = wait || (last ? .7 : .45); P.atkMax = P.atkCd;
   hero.act(COMBOS[style][P.combo], last ? .55 : .42, last ? 1.6 : 1.9); play(mage ? 'click' : ['swing1','swing2','swing3'][P.combo], .55);
-  if (mage){ P.hitQueue.push({ t:.18, spell:{ face:P.face, dmg: last ? dmg*1.7 : dmg, big:last } }); return; }
+  const power = staff() ? 2.1 : 1.5;
+  if (mage){ P.hitQueue.push({ t:.18, spell:{ face:P.face, dmg: dmg*power*(last ? 1.4 : 1), big:last } }); return; }
   if (!e || Math.hypot(e.x-P.pos.x, e.z-P.pos.z) > 1.4){ const v = last ? 7 : 4; P.vx = Math.sin(P.face)*v; P.vz = Math.cos(P.face)*v; }
   P.hitQueue.push({ t:.2, dmg: last ? dmg*1.6 : dmg, range: last ? 3 : 2.7 });
 }
@@ -216,52 +250,62 @@ function skill(){
 }
 function jump(){
   if (!canAct() || P.y > 0 || P.dodge > 0) return;
-  P.vy = 8.4; P.y = .01; hero.jump(); dust.puff(P.pos.x, P.pos.z, 4, .35); play('jump', .45);
+  P.vy = 8.4; P.y = .01; hero.jump(); dust.puff(P.pos.x, P.pos.z, 4, .35); play('jump', .4);
 }
 function dodge(){ if (!canAct() || P.dodgeCd > 0) return; P.dodgeCd = 1.4; P.dodge = .28; P.invul = .45; hero.act('Dodge_Forward', .35, 1.4); dust.puff(P.pos.x, P.pos.z, 5, .45); play('dodge', .6); }
+const POT_CD = 14, POT_MAX = 5, potPrice = () => 40 + (lvl()-1)*3;
 function potion(){
   if (!canAct()) return;
   if (data.potions <= 0) return toast('Sem poções. Compre no mercado da cidade.');
   if (P.hp >= P.maxHp) return toast('Vida já está cheia');
-  data.potions--; P.hp = Math.min(P.maxHp, P.hp + 50); float(P.pos.x, 2.4, P.pos.z, '+50', '#6dff9c'); play('drink', .7); save();
+  if (P.potCd > 0) return toast(`Poção recarregando: ${Math.ceil(P.potCd)}s`);
+  const gain = Math.round(P.maxHp*.35);
+  data.potions--; P.potCd = POT_CD; P.heal = gain; P.healRate = gain/3; float(P.pos.x, 2.4, P.pos.z, '+' + gain, '#6dff9c'); play('drink', .7); save();
 }
 function damageEnemy(e, dmg){
   if (e.gone) return;
-  const crit = Math.random() < .15, v = Math.round(dmg*(crit ? 1.8 : 1)*(.9 + Math.random()*.2));
+  const crit = Math.random() < .15, gap = Math.max(0, e.lv - lvl()), v = Math.max(1, Math.round(dmg*weak(gap)*(crit ? 1.8 : 1)*(.9 + Math.random()*.2)));
   e.hp -= v; float(e.x, e.h*.7, e.z, (crit ? '💥 ' : '') + v, crit ? '#ffd23e' : '#fff'); play(crit ? 'crit' : 'hit', at(e.x, e.z, crit ? .85 : .65));
-  const a = Math.atan2(e.x-P.pos.x, e.z-P.pos.z), kb = (e.boss ? 2 : 9)*(crit ? 1.5 : 1);
-  e.kx = Math.sin(a)*kb; e.kz = Math.cos(a)*kb; e.hit = 1; if (!e.boss) e.stun = .22;
+  // quem apanha passa a perseguir, mesmo de longe
+  e.aggro = 9;
+  const a = Math.atan2(e.x-P.pos.x, e.z-P.pos.z), firm = e.boss || gap >= 3, kb = firm ? 0 : (crit ? 4 : 2.2);
+  e.kx = Math.sin(a)*kb; e.kz = Math.cos(a)*kb; e.hit = 1; if (!firm && e.stunCd <= 0){ e.stun = .18; e.stunCd = 2.5; }
   dust.puff(e.x - Math.sin(a)*e.r, e.z - Math.cos(a)*e.r, crit ? 8 : 4, .35, .12);
   shake(crit ? .34 : .2); freeze = Math.max(freeze, crit ? .09 : .045);
   if (e.hp > 0){ if (e.hero && !e.wind) e.hero.act('Hit_A', .3, 1.5); return; }
-  shake(e.boss ? .7 : .15); freeze = Math.max(freeze, e.boss ? .16 : .06); e.dying = .35; e.gone = e.boss ? 90 : 18; if (e.id) slain.set(e.id, clockT + e.gone); e.wind = 0; e.label.style.display = 'none'; data.kills++;
+  shake(e.boss ? .7 : .15); freeze = Math.max(freeze, e.boss ? .16 : .06); e.dying = .35; e.gone = e.boss ? 90 : 18; if (e.id) slain.set(e.id, clockT + e.gone); e.wind = 0; e.label.style.display = 'none'; data.kills++; quest('kill', e.type);
   if (e.hero) e.hero.die();
   play('die', at(e.x, e.z, e.boss ? .9 : .55), e.boss ? .7 : 1.15);
   if (e.type === 'rival'){ endDuel(true); return; }
   play('coin', .45, 1, .2);
-  data.coins += e.coin;
+  data.coins += Math.max(1, Math.round(e.coin*.6));
   dropAt(e.x, e.z, { essence:e.xp });
-  const roll = Math.random();
-  if (e.boss) dropAt(e.x+1, e.z, { item:roll < .5 ? 4 : 3 });
-  else if (roll < .5) dropAt(e.x+.8, e.z+.4, { item: e.type === 'slime' ? 0 : roll < .05 ? 3 : roll < .14 ? 2 : 1 });
+  if (e.boss) dropAt(e.x+1, e.z, { item:Items.loot(e.lv, true) });
+  else if (Math.random() < .4) dropAt(e.x+.8, e.z+.4, { item:Items.loot(e.lv) });
   save();
 }
 function dropAt(x, z, what){
-  const color = what.essence ? 0xc07bff : ['#cfd8e8','#cfd8e8','#4aa8ff','#c06cff','#ffc94a'][what.item];
+  const color = what.essence ? 0xc07bff : Items.RARS[Items.info(what.item).rar].color;
   const free = { x, z }; unstick(free, .5); ({ x, z } = free);
   const obj = new THREE.Group();
-  const gem = new THREE.Mesh(new THREE.OctahedronGeometry(.3), new THREE.MeshBasicMaterial({ color }));
-  obj.add(gem, glow(color, 2)); obj.position.set(x, ground(x,z)+.7, z); scene.add(obj);
+  let gem;
+  if (what.essence) gem = new THREE.Mesh(new THREE.OctahedronGeometry(.3), new THREE.MeshBasicMaterial({ color }));
+  else { gem = Items.model(what.item); const box = new THREE.Box3().setFromObject(gem), size = box.getSize(new THREE.Vector3()), k = .8/Math.max(size.x, size.y, size.z);
+    gem.scale.setScalar(k); gem.position.copy(box.getCenter(new THREE.Vector3())).multiplyScalar(-k); }
+  obj.add(gem, glow(color, 1.8)); obj.position.set(x, ground(x,z)+.7, z); scene.add(obj);
   drops.push({ obj, x, z, what, t:0 });
+}
+function feed(n){
+  const before = stageOf(data.xp), was = lvl(); data.xp += n; float(P.pos.x, 2.6, P.pos.z, `🐍 +${n}`, '#d8a8ff'); play('essence', .5);
+  if (lvl() > was){ P.maxHp = maxHp(); P.hp = P.maxHp; float(P.pos.x, 3.1, P.pos.z, `⬆️ Nível ${lvl()}`, '#ffe45a'); play('levelup', .7); quest('level'); }
+  if (stageOf(data.xp) > before){ newSnake(); shake(.4); toast(`Sua cobrinha evoluiu: ${STAGES[stageOf(data.xp)].nome}!`); play('evolve', .9, 1, .25); }
 }
 function collect(d){
   if (d.what.essence){
-    const before = stageOf(data.xp), was = lvl(); data.xp += d.what.essence; float(P.pos.x, 2.6, P.pos.z, `🐍 +${d.what.essence}`, '#d8a8ff'); play('essence', .5);
-    if (lvl() > was){ P.maxHp = maxHp(); P.hp = P.maxHp; float(P.pos.x, 3.1, P.pos.z, `⬆️ Nível ${lvl()}`, '#ffe45a'); play('levelup', .7); }
-    if (stageOf(data.xp) > before){ newSnake(); shake(.4); toast(`Sua cobrinha evoluiu: ${STAGES[stageOf(data.xp)].nome}!`); play('evolve', .9, 1, .25); }
+    feed(d.what.essence);
   } else {
     if (data.bag.length >= 20){ return false; }
-    data.bag.push(d.what.item); toast(`Você pegou: ${LOOT[d.what.item].nome}`); play('pickup', .6);
+    data.bag.push(d.what.item); toast(`Você pegou: ${Items.info(d.what.item).nome}`); play('pickup', .6);
   }
   save(); return true;
 }
@@ -274,11 +318,12 @@ function hurtPlayer(dmg, from){
     dmg *= .25; kb *= .35; float(P.pos.x, 2.7, P.pos.z, '🛡️ Defendeu', '#9fe8ff'); hero.act('Block_Hit', .25, 1.4); play('block', .8);
   }
   if (from?.x !== undefined){ const a = Math.atan2(P.pos.x-from.x, P.pos.z-from.z); P.kx = Math.sin(a)*kb; P.kz = Math.cos(a)*kb; }
+  dmg *= 60/(60 + gear('def'));
   shake(from?.boss ? .6 : .32);
   P.hp -= dmg; float(P.pos.x, 2.2, P.pos.z, '-' + Math.round(dmg), '#ff5d6e'); play('hurt', .8);
   $('hurt').style.opacity = .7; setTimeout(() => $('hurt').style.opacity = 0, 180); P.invul = .25;
   if (P.hp > 0) return;
-  P.hp = 0;
+  P.hp = 0; P.heal = 0;
   if (duel){ endDuel(false); return; }
   hero.die();
   const lost = biomeAt(P.pos.x, P.pos.z) === 'cidade' ? 0 : data.bag.length; if (lost) data.bag = [];
@@ -307,16 +352,29 @@ const el = (tag, text, cls) => { const n = document.createElement(tag); if (text
 const btn = (text, fn, cls) => { const b = el('button', text, cls); b.onclick = () => { play('click', .4); fn(); }; return b; };
 function openModal(title, fill, locked){
   keys.clear(); resetJoy(); blockHold = false; waiting = null; social_open = false; if (document.pointerLockElement) document.exitPointerLock();
-  $('m-title').textContent = title; $('m-body').replaceChildren(); fill($('m-body'));
+  const same = $('m-title').textContent === title && !$('modal').classList.contains('hidden'), at0 = same ? $('m-body').scrollTop : 0;
+  $('m-title').textContent = title; $('m-body').replaceChildren(); fill($('m-body')); $('m-body').scrollTop = at0;
   $('m-close').classList.toggle('hidden', !!locked); $('modal').classList.remove('hidden');
 }
 function closeModal(){ waiting = null; social_open = false; $('modal').classList.add('hidden'); }
 $('m-close').onclick = closeModal;
-function itemRow(i, action){ const r = el('div', undefined, 'item ' + LOOT[i].r); r.append(el('span', `${LOOT[i].nome} · ${LOOT[i].v} 🪙`)); if (action) r.append(action); return r; }
+function itemRow(id, ...actions){
+  const it = id === 'potion' ? { nome:'Poção de vida', rarity:'comum' } : Items.info(id), r = el('div', undefined, 'item ' + it.rarity), img = el('img'), tx = el('span');
+  img.src = Items.icon(id); img.alt = ''; tx.append(el('b', it.nome), el('small', id === 'potion' ? 'Cura 35% em 3s' : [Items.stats(it), it.lv > 1 ? `Nv ${it.lv}` : '', `${it.value} 🪙`].filter(Boolean).join(' · ')));
+  r.append(img, tx, ...actions.filter(Boolean)); return r;
+}
+function refit(){ const hp = P.maxHp; P.maxHp = maxHp(); P.hp = Math.max(1, Math.min(P.maxHp, P.hp + Math.max(0, P.maxHp - hp))); newHero(); hero.group.position.set(P.pos.x, ground(P.pos.x,P.pos.z), P.pos.z); save(); }
+function equip(k){
+  const id = data.bag[k], it = Items.info(id); if (it.lv > lvl()) return toast(`Precisa de nível ${it.lv}`);
+  const old = data.equip[it.slot]; data.bag.splice(k, 1); if (old) data.bag.push(old); data.equip[it.slot] = id; refit(); play('pickup', .6); openBag();
+}
+function unequip(slot){ if (data.bag.length >= 20) return toast('Mochila cheia'); data.bag.push(data.equip[slot]); delete data.equip[slot]; refit(); openBag(); }
 function openBag(){
   openModal('Mochila', b => {
-    b.append(el('p', `${data.bag.length}/20 itens. Fora da cidade, se morrer, você perde tudo daqui.`, 'note'));
-    data.bag.forEach(i => b.append(itemRow(i)));
+    b.append(el('h3', 'Equipado'), el('p', `⚔️ +${gear('atk')}  🛡️ +${gear('def')}  ❤️ +${gear('hp')}`, 'note'));
+    for (const slot in Items.SLOTS) if (data.equip[slot]) b.append(itemRow(data.equip[slot], btn('Tirar', () => unequip(slot))));
+    b.append(el('h3', `Guardado com você (${data.bag.length}/20)`), el('p', 'Se morrer fora da cidade, perde o que não estiver equipado.', 'note'));
+    data.bag.forEach((id, k) => b.append(itemRow(id, Items.SLOTS[Items.info(id).slot] ? btn('Usar', () => equip(k), 'primary') : null)));
     if (!data.bag.length) b.append(el('p', 'Vazia. Cace monstros para achar itens.'));
   });
 }
@@ -325,16 +383,31 @@ function openBank(){
   openModal('Baú seguro', b => {
     b.append(btn(`Guardar tudo (${data.bag.length})`, () => { data.bank.push(...data.bag); data.bag = []; save(); openBank(); }, 'primary'));
     b.append(el('p', `Guardado: ${data.bank.length} item(ns)`, 'note'));
-    data.bank.forEach((i, k) => b.append(itemRow(i, btn('Pegar', () => { if (data.bag.length >= 20) return toast('Mochila cheia'); data.bank.splice(k,1); data.bag.push(i); save(); openBank(); }))));
+    data.bank.slice(0, 60).forEach((id, k) => b.append(itemRow(id, btn('Pegar', () => { if (data.bag.length >= 20) return toast('Mochila cheia'); data.bank.splice(k,1); data.bag.push(id); save(); openBank(); }))));
   });
 }
+const shop = { tab:'buy', base:'espada', rar:0 };
 function openMarket(){
   openModal('Mercado', b => {
-    b.append(el('p', `Seu saldo: ${data.coins} 🪙 (moeda do jogo)`, 'note'));
-    b.append(btn('Comprar poção · 15 🪙', () => { if (data.coins < 15) return toast('Moedas insuficientes'); data.coins -= 15; data.potions++; save(); openMarket(); }, 'primary'));
-    if (!data.adult){ b.append(el('p', '🔒 Vender é liberado só para maiores de 18 anos.')); return; }
-    data.bag.forEach((i, k) => b.append(itemRow(i, btn('Vender', () => { data.bag.splice(k,1); data.coins += LOOT[i].v; save(); openMarket(); }))));
-    if (!data.bag.length) b.append(el('p', 'Nada na mochila para vender.'));
+    const tabs = el('div', undefined, 'chips'), go = (k, v) => { shop[k] = v; openMarket(); };
+    chips(tabs, [['buy','Comprar'],['sell','Vender']], shop.tab, k => go('tab', k));
+    b.append(el('p', `Seu saldo: ${data.coins} 🪙 (moeda do jogo) · ${Items.TOTAL} itens no jogo`, 'note'), tabs);
+    if (shop.tab === 'sell'){
+      if (!data.adult) return b.append(el('p', '🔒 Vender é liberado só para maiores de 18 anos.'));
+      data.bag.forEach((id, k) => b.append(itemRow(id, btn('Vender', () => { data.bag.splice(k,1); data.coins += Items.info(id).value; save(); openMarket(); }))));
+      if (!data.bag.length) b.append(el('p', 'Nada na mochila para vender.'));
+      return;
+    }
+    const price = potPrice();
+    b.append(itemRow('potion', btn(`${price} 🪙`, () => { if (data.potions >= POT_MAX) return toast(`Você só carrega ${POT_MAX} poções`); if (data.coins < price) return toast('Moedas insuficientes'); data.coins -= price; data.potions++; save(); openMarket(); }, 'primary')));
+    const bases = el('div', undefined, 'chips'), rars = el('div', undefined, 'chips');
+    chips(bases, Object.entries(Items.BASES).filter(([, v]) => Items.SLOTS[v.slot]).map(([id, v]) => [id, v.nome]), shop.base, k => go('base', k));
+    chips(rars, [[0,'Comum'],[1,'Incomum'],[2,'Raro']], shop.rar, k => go('rar', k));
+    b.append(bases, rars, el('p', 'Épicos e lendários só caindo de monstro.', 'note'));
+    Items.MATS.forEach((m, i) => { const id = Items.key(shop.base, i, shop.rar), it = Items.info(id), locked = it.lv > lvl() + 4;
+      b.append(itemRow(id, btn(locked ? `🔒 Nv ${it.lv}` : `${it.price} 🪙`, () => {
+        if (locked) return toast(`Libera perto do nível ${it.lv}`); if (data.coins < it.price) return toast('Moedas insuficientes');
+        if (data.bag.length >= 20) return toast('Mochila cheia'); data.coins -= it.price; data.bag.push(id); save(); play('coin', .6); toast('Comprado! Equipe na mochila.'); openMarket(); }))); });
   });
 }
 function chips(box, list, current, onPick){
@@ -359,7 +432,7 @@ function closeEditor(){
   done?.();
 }
 function change(fn){
-  const dead = hero.dead; fn(data.look); const pos = hero.group.position.clone(); newHero(); hero.group.position.copy(pos); if (dead) hero.die(); play('click', .4); drawEditor();
+  const dead = hero.dead; fn(data.look); if (edit.tab === 'weapon') delete data.equip.weapon; if (edit.tab === 'shield') delete data.equip.shield; const pos = hero.group.position.clone(); newHero(); hero.group.position.copy(pos); if (dead) hero.die(); play('click', .4); drawEditor();
 }
 function swatches(box, colors, current, onPick){
   box.replaceChildren(...colors.map((c, i) => { const b = btn('', () => onPick(i), 'sw'); b.style.background = c; b.setAttribute('aria-label', 'Cor ' + (i+1)); b.classList.toggle('on', i === current); return b; }));
@@ -475,7 +548,7 @@ const press = (id, fn) => $(id).addEventListener('pointerdown', e => { e.prevent
 press('b-atk', attack); press('b-skill', skill); press('b-dodge', dodge); press('b-jump', jump); press('b-pot', potion);
 const tap = (id, fn) => $(id).addEventListener('click', () => { if (!isEditing()) fn(); });
 // pointerup: funciona mesmo com o outro dedo segurando o analógico
-$('b-use').addEventListener('pointerup', () => { if (!isEditing()) use(); }); tap('b-bag', openBag); $('mini').addEventListener('pointerup', () => { if (!isEditing() && canAct()) openMap(); }); tap('b-cfg', openSettings);
+$('b-use').addEventListener('pointerup', () => { if (!isEditing()) use(); }); tap('b-bag', openBag); tap('b-quest', openQuests); tap('b-track', openQuests); $('mini').addEventListener('pointerup', () => { if (!isEditing() && canAct()) openMap(); }); tap('b-cfg', openSettings);
 tap('b-full', () => { try { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())?.catch(() => toast('Tela cheia não disponível aqui')); } catch (e) { toast('Tela cheia não disponível aqui'); } });
 $('b-block').addEventListener('pointerdown', e => { e.preventDefault(); if (isEditing()) return; try { e.target.setPointerCapture(e.pointerId); } catch (x) {} blockHold = true; });
 for (const t of ['pointerup','pointercancel','lostpointercapture']) $('b-block').addEventListener(t, () => blockHold = false);
@@ -544,12 +617,18 @@ function walk(p, dx, dz, r, pes){
   const n = Math.max(1, Math.ceil(Math.hypot(dx,dz)/.25));
   for (let i = 0; i < n; i++){ p.x += dx/n; p.z += dz/n; unstick(p, r, pes); }
 }
+// longe demais, ou atrás da câmera: não precisa desenhar
+function hidden(x, z, r){
+  const dx = x-P.pos.x, dz = z-P.pos.z, d = Math.hypot(dx,dz);
+  return d > 46 + r*6 || d > 11 + r*2 && (dx*Math.sin(yaw) + dz*Math.cos(yaw))/d < -.25;
+}
 const turn = (a, b, k) => a + Math.atan2(Math.sin(b-a), Math.cos(b-a))*Math.min(1,k);
 
 function updatePlay(dt, t){
   const paused = isEditing() || !$('modal').classList.contains('hidden');
   social.update(dt, t, { x:P.pos.x, z:P.pos.z, y:P.y, face:P.face, speed:paused || hero.dead ? 0 : Math.hypot(P.vx,P.vz), guard:!!P.blocking && !paused, dead:hero.dead, lv:lvl(), stage:stageOf(data.xp) });
   if (paused){ hero.update(hero.dead ? dt : dt*.4); npcActors.forEach(n => n.hero?.update(dt)); return; }
+  P.potCd -= dt; if (P.heal > 0 && !hero.dead){ const h = Math.min(P.heal, P.healRate*dt); P.heal -= h; P.hp = Math.min(P.maxHp, P.hp + h); }
   P.atkCd -= dt; P.skillCd -= dt; P.dodgeCd -= dt; P.invul -= dt;
   let mx = joy.x, mz = joy.y;
   if (keys.has('left')) mx -= 1; if (keys.has('right')) mx += 1;
@@ -596,28 +675,31 @@ function updatePlay(dt, t){
   snake.update(dt, t, P.pos, P.face);
 
   for (const e of enemies.slice()){
-    if (Math.hypot(e.x-P.pos.x, e.z-P.pos.z) > 70 && !e.gone){ e.group.visible = false; continue; }
-    if (!e.gone) e.group.visible = true;
+    const off = !e.gone && hidden(e.x, e.z, e.r);
+    if (off && Math.hypot(e.x-P.pos.x, e.z-P.pos.z) > 45 && e.aggro <= 0){ e.group.visible = false; continue; }
+    if (!e.gone) e.group.visible = !off;
     // corpo não atravessa corpo
     if (!e.gone && P.y < e.h*.45){ const dx = P.pos.x-e.x, dz = P.pos.z-e.z, m = e.r + .4, d = Math.hypot(dx,dz); if (d < m && d > .001){ walk(P.pos, dx/d*(m-d), dz/d*(m-d), .45, feet()); } }
     if (e.gone){ e.gone -= dt; e.hero?.update(dt);
       if (!e.hero){ if (e.dying > 0){ e.dying -= dt; const k = Math.max(.01, e.dying/.35); e.group.scale.set(e.base*(2-k)*.8, e.base*k, e.base*(2-k)*.8); walk(e, e.kx*dt, e.kz*dt, .4); e.group.position.set(e.x, ground(e.x,e.z), e.z); } else e.group.visible = false; }
       else if (e.gone < (e.type === 'chefe' ? 87 : 15.5)) e.group.visible = false;
-      if (e.gone <= 0){ e.gone = 0; e.dying = 0; e.hit = 0; e.kx = e.kz = 0; e.group.scale.setScalar(e.base); e.hp = e.max; e.x = e.hx; e.z = e.hz; e.group.visible = true; e.hero?.revive(); e.label.style.display = ''; }
+      if (e.gone <= 0){ e.gone = 0; e.dying = 0; e.hit = 0; e.kx = e.kz = 0; e.group.scale.setScalar(e.base); e.hp = e.max; e.aggro = 0; e.x = e.hx; e.z = e.hz; e.group.visible = true; e.hero?.revive(); e.label.style.display = ''; }
       continue; }
     const dx = P.pos.x-e.x, dz = P.pos.z-e.z, d = Math.hypot(dx,dz);
-    const chase = !hero.dead && (e.type === 'rival' || (d < 10 + e.r*3 && Math.hypot(e.x-e.hx, e.z-e.hz) < 20));
+    e.aggro -= dt; const leash = Math.hypot(e.x-e.hx, e.z-e.hz);
+    const chase = !hero.dead && biomeAt(P.pos.x, P.pos.z) !== 'cidade' && (d < 10 + e.r*3 && leash < 22 || e.aggro > 0 && leash < 34) || !hero.dead && e.type === 'rival';
     let moving = false;
-    e.cd -= dt; e.stun -= dt;
+    e.cd -= dt; e.stun -= dt; e.stunCd -= dt;
     if (e.kx || e.kz){ walk(e, e.kx*dt, e.kz*dt, Math.min(1.2, e.r*.8)); const f = Math.exp(-dt*10); e.kx *= f; e.kz *= f; if (Math.abs(e.kx) + Math.abs(e.kz) < .05) e.kx = e.kz = 0; }
     for (const o of enemies){ if (o === e || o.gone) continue; const ax = e.x-o.x, az = e.z-o.z, m = (e.r+o.r)*.8, q = ax*ax + az*az; if (q < m*m && q > 1e-6){ const d = Math.sqrt(q), k = (m-d)*(e.boss ? .1 : .5)/d; e.x += ax*k; e.z += az*k; } }
-    if (e.wind > 0){ e.wind -= dt; if (e.wind <= 0){ e.wind = 0; if (d < e.range + .7 + e.r*.3) hurtPlayer(e.dmg, e); if (!enemies.includes(e)) continue; } }
-    else if (chase && d > e.range && e.stun <= 0){ walk(e, dx/d*e.sp*dt, dz/d*e.sp*dt, Math.min(1.2, e.r*.8)); e.face = Math.atan2(dx,dz); moving = true; }
+    if (e.wind > 0){ e.wind -= dt; if (e.wind <= 0){ e.wind = 0; if (d < e.range + .7 + e.r*.3) hurtPlayer(e.dmg*strong(e.lv - lvl()), e); if (!enemies.includes(e)) continue; } }
+    else if (chase && d > e.range && e.stun <= 0){ const run = e.aggro > 0 && d > 6 ? Math.max(e.sp*1.5, 4.6) : e.sp; walk(e, dx/d*run*dt, dz/d*run*dt, Math.min(1.2, e.r*.8)); e.face = Math.atan2(dx,dz); moving = true; }
     else if (chase){ e.face = Math.atan2(dx,dz); if (e.cd <= 0){ e.cd = 1.7; e.wind = .5; play(e.boss ? 'roar' : e.type.startsWith('lobo') || e.type.startsWith('golem') || e.type === 'brejo' ? 'growl' : e.type === 'aranha' || e.type === 'escorp' || e.type === 'verme' ? 'snake' : 'swing2', at(e.x, e.z, e.boss ? .8 : .3), e.boss ? .9 : 1.6);
         e.hero?.act(e.type === 'esq' ? 'Unarmed_Melee_Attack_Punch_A' : '2H_Melee_Attack_Chop', .9, 1.2); float(e.x, e.h, e.z, '❗', '#ffd23e'); } }
-    else { const hx = e.hx-e.x, hz = e.hz-e.z, hd = Math.hypot(hx,hz); if (hd > .5){ walk(e, hx/hd*2*dt, hz/hd*2*dt, .4); e.face = Math.atan2(hx,hz); moving = true; } else e.hp = Math.min(e.max, e.hp + dt*20); }
+    else { const hx = e.hx-e.x, hz = e.hz-e.z, hd = Math.hypot(hx,hz); if (hd > .5){ walk(e, hx/hd*2*dt, hz/hd*2*dt, .4); e.face = Math.atan2(hx,hz); moving = true; } else e.hp = Math.min(e.max, e.hp + dt*e.max*.2); }
     e.hit = Math.max(0, e.hit - dt*6); const q = Math.sin(e.hit*Math.PI)*.16; e.group.scale.set(e.base*(1+q), e.base*(1-q), e.base*(1+q));
     e.group.position.set(e.x, ground(e.x,e.z), e.z); e.group.rotation.y = turn(e.group.rotation.y, e.face, dt*10);
+    if (off) continue;
     if (e.hero){ e.hero.move(moving); e.hero.update(dt); } else { e.anim.update(t + e.hx, moving, e.wind); if (e.wind > 0 && e.type === 'slime') e.group.position.y += Math.sin((.5-e.wind)*6.3)*.5; }
   }
 
@@ -633,7 +715,7 @@ function updatePlay(dt, t){
   const here = biomeAt(P.pos.x, P.pos.z); if (here !== area.id) enterBiome(here);
   if (here === 'cidade' && !hero.dead) P.hp = Math.min(P.maxHp, P.hp + dt*8);
 
-  npcActors.forEach(n => n.hero?.update(dt));
+  npcActors.forEach(n => { n.group.visible = !hidden(n.x, n.z, 1); if (n.group.visible) n.hero?.update(dt); });
   nearUse = null; let best = 3.2;
   for (const n of npcActors){ const d = Math.hypot(n.x-P.pos.x, n.z-P.pos.z); if (d < best && !(n.id === 'rival' && duel)){ best = d; nearUse = n; } }
   let close = 2.4;
@@ -657,7 +739,7 @@ function updateSky(dt){
   scene.fog.color.copy(scene.background);
   sun.color.copy(ca.set(a[2])).lerp(cb.set(b[2]), k); sun.intensity = a[3] + (b[3]-a[3])*k; hemi.intensity = a[4] + (b[4]-a[4])*k;
   const night = THREE.MathUtils.clamp((1.6 - sun.intensity)/1.1, 0, 1);
-  stars.material.opacity = night; area?.glows.forEach(g => g.material.opacity = .08 + night*.9);
+  stars.material.opacity = night; Items.daylight(1 - night); area?.glows.forEach(g => g.material.opacity = .08 + night*.9);
   const c = mode === 'play' || mode === 'edit' ? hero.group.position : showroom.position, ang = (h - .5)*2.2;
   sun.position.set(c.x + Math.sin(ang)*22, c.y + 28, c.z + 12); sun.target.position.copy(c); stars.position.set(c.x, c.y, c.z);
 }
@@ -694,12 +776,15 @@ function updateHud(dt){
   const v = new THREE.Vector3();
   const put = (node, x, y, z) => { v.set(x, y + ground(x,z), z).project(camera); const vis = Math.hypot(x-P.pos.x, z-P.pos.z) < 45 && v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
     node.style.visibility = vis ? '' : 'hidden'; if (vis){ node.style.left = (v.x+1)/2*innerWidth + 'px'; node.style.top = (1-v.y)/2*innerHeight + 'px'; } };
-  for (const e of enemies){ if (e.gone) continue; put(e.label, e.x, e.h, e.z); e.label.lastChild.firstChild.style.width = Math.max(0, e.hp/e.max*100) + '%'; }
+  for (const e of enemies){ if (e.gone) continue; put(e.label, e.x, e.h, e.z); const gap = e.lv - lvl(); e.label.style.color = gap >= 6 ? '#ff5468' : gap >= 3 ? '#ffb02e' : ''; e.label.lastChild.firstChild.style.width = Math.max(0, e.hp/e.max*100) + '%'; }
   for (const n of npcActors) put(n.label, n.x, 2.8, n.z);
   for (const p of social.players.values()) put(p.label, p.x, 2.8 + p.y, p.z);
-  for (const [id, cd, max] of [['b-skill',P.skillCd,5],['b-dodge',P.dodgeCd,1.4]]) $(id).querySelector('u').style.setProperty('--cd', Math.max(0, cd/max*100) + '%');
+  for (const [id, cd, max] of [['b-atk',P.atkCd,P.atkMax||1],['b-pot',P.potCd,POT_CD],['b-skill',P.skillCd,5],['b-dodge',P.dodgeCd,1.4]]) $(id).querySelector('u').style.setProperty('--cd', Math.max(0, cd/max*100) + '%');
   if ((hudT -= dt) > 0) return; hudT = .1;
   const st = stageOf(data.xp), L = levelOf(data.xp);
+  const m = Quests.pinned(), track = $('b-track'); track.classList.toggle('hidden', !m && !isEditing());
+  track.firstElementChild.textContent = m ? m.title : 'Missão'; track.lastElementChild.textContent = m ? (Quests.isReady(m) ? '✅ Toque para receber' : `${Math.min(m.have, m.need)}/${m.need}`) : 'aparece aqui';
+  $('s-quest').classList.toggle('hidden', !(Quests.active().some(Quests.isReady) || !Quests.active().length));
   $('s-name').textContent = data.name; $('s-coins').textContent = data.coins; $('s-points').textContent = data.points;
   $('s-hp').style.width = P.hp/P.maxHp*100 + '%'; $('s-hptx').textContent = `${Math.ceil(P.hp)} / ${P.maxHp}`;
   $('s-pet').textContent = `🐍 ${STAGES[st].nome} · Nv ${L.lv}`; $('s-xp').style.width = L.need ? L.cur/L.need*100 + '%' : '100%';
@@ -709,9 +794,15 @@ function updateHud(dt){
   drawMini(mini, mapInfo());
 }
 
-let last = performance.now(), saveT = 0;
+let last = performance.now(), saveT = 0, slow = { t:0, n:0, done:false };
+function watchFps(ms){
+  if (slow.done || data.quality !== 'auto' || mode !== 'play' || document.hidden || ms > 500) return;
+  slow.t += ms; if (++slow.n < 180) return;
+  if (slow.t/slow.n > 36){ slow.done = true; renderer.setPixelRatio(1); renderer.shadowMap.enabled = false; scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); resize(); toast('Gráficos ajustados para rodar mais leve'); }
+  slow.t = slow.n = 0;
+}
 function frame(now){
-  const dt = Math.min(.05, Math.max(0, (now-last)/1000)); last = now; clockT += dt;
+  watchFps(now - last); const dt = Math.min(.05, Math.max(0, (now-last)/1000)); last = now; clockT += dt;
   area?.update(clockT, dt); updateSky(dt); dust.update(dt);
   if (mode === 'play'){ const sdt = freeze > 0 ? dt*.08 : dt; freeze -= dt; updatePlay(sdt, clockT); updateCamera(dt); updateHud(dt); if ((saveT += dt) > 5){ saveT = 0; save(); } }
   else { updateCamera(dt);
@@ -744,7 +835,7 @@ function updateEgg(dt){
 }
 function beginPlay(){
   mode = 'play'; $('start').classList.add('hidden'); $('eggs').classList.add('hidden'); $('hud').classList.remove('hidden');
-  hero.group.visible = true; P.maxHp = maxHp(); P.hp = P.maxHp;
+  hero.group.visible = true; newHero(); P.maxHp = maxHp(); P.hp = P.maxHp;
   area.group.position.set(0,0,0); npcActors.forEach(n => n.group.visible = true); newSnake(); place(0, 5); applyHud(); requestAnimationFrame(applyHud); goOnline();
 }
 $('b-egg').onclick = () => { $('b-egg').classList.add('hidden'); egg.hatch = true; play('egg', .9); };
@@ -766,13 +857,14 @@ requestAnimationFrame(frame);
 const TIPS = ['Morreu fora da cidade? Perde a mochila. Guarde no baú!', 'Deite o celular pra ver mais do mapa.', 'Os monstros dropam essência: sua cobrinha come e evolui.', 'Em ⚙️ você muda os botões de lugar e de tamanho.', 'À noite os postes acendem.'];
 let tipN = 0; const tipTimer = setInterval(() => $('tip').textContent = TIPS[++tipN % TIPS.length], 2400);
 const bornAt = performance.now();
-loadAll(p => { $('load-bar').style.width = p*100 + '%'; $('load-pc').textContent = Math.round(p*100) + '%'; $('splash').style.setProperty('--p', p); }).then(async () => {
+Promise.all([loadAll(p => { $('load-bar').style.width = p*100 + '%'; $('load-pc').textContent = Math.round(p*100) + '%'; $('splash').style.setProperty('--p', p); }), Items.loadItems()]).then(async () => {
+  data.bag = data.bag.map(Items.fromOld).filter(Items.info); data.bank = data.bank.map(Items.fromOld).filter(Items.info);
   $('splash').classList.add('ready');
   await new Promise(r => setTimeout(r, Math.max(700, 2200 - (performance.now() - bornAt))));
-  loadWorld(); place(0, 5); $('banner').classList.remove('on'); area.group.position.set(0,0,-12);
+  loadWorld(); place(0, 5); $('pot-img').src = Items.icon('potion'); $('b-pot').classList.add('has-img'); $('banner').classList.remove('on'); area.group.position.set(0,0,-12);
   preview(); clearInterval(tipTimer); $('start').classList.remove('hidden'); $('create').classList.remove('hidden');
   $('splash').classList.add('out'); setTimeout(() => $('splash').remove(), 800);
   $('in-name').value = data.name; $('in-adult').checked = data.adult;
   startLabels();
-  window.__game = { P, data, get area(){ return area; }, get enemies(){ return enemies; }, get hero(){ return hero; }, get mode(){ return mode; }, social, travel, hurtPlayer, damageEnemy, newSnake, get snake(){ return snake; } };
+  window.__game = { renderer, scene, camera, P, data, get area(){ return area; }, get enemies(){ return enemies; }, get hero(){ return hero; }, get mode(){ return mode; }, social, travel, hurtPlayer, damageEnemy, newSnake, get snake(){ return snake; } };
 }).catch(err => { console.error(err); clearInterval(tipTimer); $('load-tx').textContent = 'Não consegui carregar os modelos. Recarregue a página.'; });

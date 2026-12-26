@@ -123,3 +123,32 @@ body{font-family:"Nunito",ui-rounded,system-ui,sans-serif}
 #b-online{position:absolute;left:50%;top:6px;transform:translateX(-50%);pointer-events:auto;padding:5px 12px;font-size:13px;border-radius:20px;white-space:nowrap}
 #in-clan{font:inherit;padding:9px 11px;border-radius:10px;border:0;width:100%;box-sizing:border-box}
 @media (pointer:coarse) and (orientation:portrait){#b-online{top:104px;left:8px;transform:none}}
+
+/* itens com imagem */
+.item img{width:52px;height:52px;flex:none;background:radial-gradient(#ffffff26,#0004);border-radius:10px}
+.item span b{display:block;font-size:14px}.item span small{display:block;font-size:12px;opacity:.8}
+.item.incomum{border-color:#5ee07a}.item button{flex:none;padding:8px 11px;font-size:13px}
+#m-body h3{font-size:15px;margin-top:4px}
+
+#b-pot.has-img{font-size:0}#b-pot img{display:none}#b-pot.has-img img{display:block;width:78%;height:78%;margin:auto;pointer-events:none}
+/* celular: botões menores e painéis mais compactos */
+@media (pointer:coarse){
+  .act{width:54px;height:54px;font-size:22px;border-width:2px;background:#1d183899}
+  .act.big{width:72px;height:72px;font-size:30px;background:#c0392bb3}
+  #b-atk svg{width:36px;height:36px}
+  .joy{width:108px;height:108px;border-width:2px}.joy i{left:32px;top:32px;width:40px;height:40px}
+  [data-hud="status"]{width:204px;padding:6px 9px;font-size:12px;background:#1d1838b3}
+  [data-hud="status"] .small{font-size:10.5px;margin-top:2px}.bar.hp{height:12px}.bar.hp em{line-height:12px;font-size:9px}.bar{height:6px;margin-top:3px}
+  .map{width:82px;height:98px}.map canvas{width:82px;height:82px;border-width:2px}.map span{font-size:10.5px}
+  .menu{gap:5px}.menu button{width:36px;height:36px;font-size:16px;border-radius:11px}
+  .use{min-width:116px;height:38px;font-size:13px;padding:6px 10px}
+  #b-online{font-size:11px;padding:3px 9px}
+  sup{min-width:16px;height:16px;font-size:10px;line-height:16px}
+}
+
+/* missões */
+#b-track{width:168px;text-align:left;padding:6px 10px;border-radius:12px;background:#1d1838b3;border-left:4px solid #ffc94a;font-size:12px}
+#b-track b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#b-track span{opacity:.85}
+.item.quest{align-items:center}
+@media (pointer:coarse){#b-track{width:148px;font-size:11px;padding:4px 8px}}
+@media (pointer:coarse) and (orientation:portrait){#b-online{top:134px}}

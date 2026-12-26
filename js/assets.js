@@ -98,13 +98,21 @@ function makeLook(look, height){
     const o = models[src].scene.getObjectByName(name); if (!o) return;
     const c = o.clone(true); bones[o.parent.name]?.add(c); dress(c, mat);
   }
+  // item do jogo na mão: entra no lugar da arma/escudo do modelo, no mesmo osso
+  function attach(like, obj, y){
+    const ref = models.knight.scene.getObjectByName(like); if (!ref) return;
+    const holder = new THREE.Group(); holder.position.copy(ref.position); holder.quaternion.copy(ref.quaternion); holder.scale.copy(ref.scale);
+    obj.position.y = y; obj.traverse(m => { m.frustumCulled = false; }); holder.add(obj); bones[ref.parent.name]?.add(holder);
+  }
   const color = slot => look.colors[slot] || 0;
   const head = part('head', look.head); skinned(head.src, head.mesh, material(head.src, color('head'), look.hair));
   const torso = part('torso', look.torso); skinned(torso.src, torso.mesh, material(torso.src, color('torso'), -1));
   for (const slot of ['arms','legs']){ const p = part(slot, look[slot]); for (const s of ['Left','Right']) skinned(p.src, p.mesh + s, material(p.src, color(slot), -1)); }
   for (const slot of ['hat','cape']){ const p = part(slot, look[slot]); if (p.src) held(p.src, p.mesh, material(p.src, color(slot), -1)); }
-  const w = part('weapon', look.weapon); held(w.src, w.right, material(w.src, 0, -1)); if (w.left) held(w.src, w.left, material(w.src, 0, -1));
-  const sh = part('shield', look.shield); if (sh.src && !w.left) held(sh.src, sh.mesh, material(sh.src, 0, -1));
+  const w = part('weapon', look.weapon), own = look.item?.weapon, ownShield = look.item?.shield;
+  if (own) attach('1H_Sword', own.obj, own.y);
+  else { held(w.src, w.right, material(w.src, 0, -1)); if (w.left) held(w.src, w.left, material(w.src, 0, -1)); }
+  const sh = part('shield', look.shield); if (ownShield) attach('Round_Shield', ownShield.obj, 0); else if (sh.src && !(w.left && !own)) held(sh.src, sh.mesh, material(sh.src, 0, -1));
   const g = new THREE.Group(); root.scale.setScalar(height / base.userData.height); g.add(root);
   const mixer = new THREE.AnimationMixer(root), actions = {};
   for (const a of base.animations) actions[a.name] = mixer.clipAction(a);
