@@ -5,7 +5,7 @@ import { Hero } from './actors.js';
 import { STAGES } from './snake.js';
 import { makePet, PETS } from './pet.js';
 import { ground } from './world.js';
-import { PARTS, SKINS, HAIRS, copy } from './look.js';
+import { PARTS, SKINS, HAIRS, copy, part } from './look.js';
 import { data, save } from './save.js';
 
 const num = (v, a, b, d = 0) => Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d;
@@ -114,7 +114,7 @@ function state(id, m){
     p = { id, x:num(m.x,-210,210), z:num(m.z,-210,210), seq:0, label:ctx.makeLabel('', false, '#9fe8ff'), snake:null, hero:null };
     players.set(id, p);
   }
-  if (p.key !== key){ p.hero?.dispose(); p.hero = new Hero(look, 0, 1.75); p.hero.group.position.set(p.x, ground(p.x,p.z), p.z); ctx.scene.add(p.hero.group); p.key = key; }
+  if (p.key !== key){ p.hero?.dispose(); p.hero = new Hero(look, 0, 1.75); p.hero.setWeapon(part('weapon', look.weapon).style === 'heavy'); p.hero.group.position.set(p.x, ground(p.x,p.z), p.z); ctx.scene.add(p.hero.group); p.key = key; }
   const kind = PETS[m.pk] ? m.pk : 'cobra';
   if (p.st !== stage + kind){ p.snake?.dispose(); p.snake = makePet(kind, stage); p.snake.solid = ctx.solid(); p.snake.place(p.x+1.4, p.z+1); ctx.scene.add(p.snake.group); p.st = stage + kind; }
   const isNew = !p.name;

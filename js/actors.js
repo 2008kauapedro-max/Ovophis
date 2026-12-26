@@ -1,3 +1,5 @@
+import { applyPose } from './poses.js';
+import { bladeAxis } from './assets.js';
 import * as THREE from 'three';
 import { makeCharacter } from './assets.js';
 import { glow, ground } from './world.js';
@@ -25,6 +27,10 @@ export class Hero {
     this.stand = ['hips','upperlegl','upperlegr','lowerlegl','lowerlegr','footl','footr'].map(n => this.body.getObjectByName(n)).filter(Boolean).map(b => [b, b.quaternion.clone(), b.position.clone()]);
     this.play('Idle', 0);
   }
+  // espada grande: maior na mão, com postura, corrida e golpes próprios
+  setWeapon(heavy){ this.bladeAxis = bladeAxis(); const slot = this.body.getObjectByName('handslotr'); if (heavy && !this.heavy) slot?.children.forEach(c => c.scale.multiplyScalar(1.35)); this.heavy = heavy; }
+  slash(i, time){ if (this.dead) return; this.atk = { i, t:0, time }; this.act('Idle', time, 1); }
+  dodge(kind, time){ if (!this.dead) this.dash = { kind, t:0, time }; }
   play(name, fade = .15, once = false, speed = 1){
     const a = this.actions[name]; if (!a) return 0;
     a.reset(); a.timeScale = speed; a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity); a.clampWhenFinished = once;
@@ -93,6 +99,7 @@ export class Hero {
     this.saved = null;
     this.mixer.update(dt);
     this.motion(dt);
+    if (this.bladeAxis) applyPose(this, dt);
     if (this.sp){ const s = this.sp; s.t += dt; const k = Math.min(1, s.t/s.time); this.body.rotation.y = (1 - Math.pow(1-k, 2))*Math.PI*2*s.turns; if (k >= 1 || this.dead){ this.sp = null; this.body.rotation.y = 0; } }
     this.gait = (this.gait || 0) + dt*(this.pace || 0)*3.4;
     if (this.low > .01) this.squat(this.low);

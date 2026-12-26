@@ -15,6 +15,9 @@ import { svg } from './icons.js';
 import { drawCompass, whereText, heading } from './compass.js';
 import { initPanel, openSocial, refreshSocial, setupChat, incoming, openChat, closeChat } from './panel.js';
 import { partImage, petImage, heroImage } from './thumbs.js';
+import { sentir } from './passagens.js';
+import { initFx, burst, streak, impact, updateFx } from './fx.js';
+import { COMBO_TIME, HIT_AT } from './poses.js';
 import { initSkills, useSkill, updateSkills, skillHud, resetSkills, arc as slashArc, SKILLS } from './skills.js';
 import { initInv, openBag, openBank, openMarket, attrBonus } from './invui.js';
 import { data, save, wipe } from './save.js';
@@ -104,7 +107,7 @@ const weaponStyle = () => equipped('weapon')?.style || part('weapon', data.look.
 function newHero(){
   data.look = data.look ? copy(data.look) : fromOld(data.skin, data.color);
   const worn = {}; for (const slot of ['weapon','shield']){ const it = equipped(slot); if (it) worn[slot] = { obj:Items.model(it.id), y:slot === 'weapon' ? -.12 : 0 }; }
-  const old = hero; hero = new Hero(Object.assign({}, data.look, { item:worn }), 0, 1.75);
+  const old = hero; hero = new Hero(Object.assign({}, data.look, { item:worn }), 0, 1.75); hero.setWeapon(weaponStyle() === 'heavy');
   if (old){ hero.group.position.copy(old.group.position); hero.group.rotation.y = old.group.rotation.y; old.dispose(); }
   scene.add(hero.group);
 }
@@ -143,6 +146,7 @@ function updatePet(dt, t){
     else { pet.a += dt*1.6; const r = e.r + .9 + snake.size; goal = { x:e.x + Math.sin(pet.a)*r, z:e.z + Math.cos(pet.a)*r };
       if ((pet.cd -= dt) <= 0 && Math.hypot(e.x-snake.pos.x, e.z-snake.pos.z) < e.r + 2.4 + snake.size*3){ pet.cd = 1.4; snake.attack({ x:e.x, z:e.z }); P.hitQueue.push({ t:.2, dmg:petStats(lvl(), stageOf(petXp())).dmg, target:e, pet:true }); } }
   } else if (petAlive()) pet.hp = Math.min(pet.max, pet.hp + dt*pet.max*(enemies.some(e => !e.gone && e.aggro > 0) ? .02 : .12));
+  goal = petDashStep(dt, goal);
   snake.update(dt, t, P.pos, P.face, goal);
   snake.group.rotation.z = petAlive() ? 0 : .12;
 }
@@ -224,6 +228,7 @@ function enterBiome(id){
   area.id = id; if (mode === 'play') quest('reach', id); const A = AREAS[id]; $('ban-t').textContent = A.nome; $('ban-s').textContent = A.sub; $('banner').classList.add('on'); setTimeout(() => $('banner').classList.remove('on'), 2300);
 }
 function loadWorld(){
+  initFx(scene);
   area = buildWorld(); scene.add(area.group);
   for (const n of area.npcs){ const h = new Hero(n.kind, n.color, 1.75); h.group.position.set(n.x,0,n.z); h.group.rotation.y = Math.atan2(-n.x,-n.z); scene.add(h.group);
     npcActors.push({ ...n, use:n.label, hero:h, group:h.group, label:makeLabel(n.nome, false, '#ffd666') }); }
@@ -350,8 +355,9 @@ function attack(){
   const e = mage ? aimed(15) : nearest(3.6 + reach);
   if (e) P.face = Math.atan2(e.x-P.pos.x, e.z-P.pos.z); else if (!touch) P.face = yaw;
   if (P.y > .25){ P.slam = true; P.atkCd = .9; P.atkMax = .9; P.vy = Math.min(P.vy, -6); hero.act('1H_Melee_Attack_Chop', .55, 1.7); hero.swing(.5, 1, 1.3); play('swing3', .7); return; }
+  if (style === 'heavy') return heavyAttack(e, dmg, fast, reach);
   const wait = mage ? (staff() ? 2.2 : 1.5)/fast : 0;
-  P.combo = P.comboT > 0 ? (P.combo + 1) % 3 : 0; P.comboT = wait + .9; const last = P.combo === 2;
+  P.combo = P.comboT > 0 && !P.heavyCombo ? (P.combo + 1) % 3 : 0; P.heavyCombo = false; P.comboT = wait + .9; const last = P.combo === 2;
   P.atkCd = wait || (last ? .7 : .45)/fast; P.atkMax = P.atkCd;
   hero.act(COMBOS[style][P.combo], last ? .55 : .42, last ? 1.6 : 1.9); play(mage ? 'click' : ['swing1','swing2','swing3'][P.combo], .55);
   const side = P.combo === 1 ? -1 : 1; hero.swing(last ? .55 : .42, side, last ? 1.3 : 1); if (last && !mage) hero.spin(.45, 1);
@@ -360,6 +366,18 @@ function attack(){
   if (mage){ P.hitQueue.push({ t:.18, spell:{ face:P.face, dmg: dmg*power*(last ? 1.4 : 1), big:last } }); return; }
   if (!e || Math.hypot(e.x-P.pos.x, e.z-P.pos.z) > 1.4){ const v = last ? 7 : 4; P.vx = Math.sin(P.face)*v; P.vz = Math.cos(P.face)*v; }
   P.hitQueue.push({ t:.2, dmg: last ? dmg*1.6 : dmg, range:(last ? 3 : 2.7) + reach, big:last });
+}
+// espada pesada: combo de 5 golpes, o último joga o inimigo longe
+function heavyAttack(e, dmg, fast, reach){
+  const i = P.combo = P.comboT > 0 && P.heavyCombo ? (P.combo + 1) % 5 : 0; P.heavyCombo = true;
+  const time = COMBO_TIME[i]/Math.min(1.25, fast), last = i === 4; P.comboT = time + .75; P.atkCd = P.atkMax = time*.86;
+  hero.slash(i, time); if (i === 3) hero.spin(time*.8, 1); if (i === 1) hero.sp = null;
+  const at = time*HIT_AT[i];
+  setTimeout(() => { if (hero.dead || mode !== 'play') return; play(['swing1','swing2','swing3','swing2','swing3'][i], .65, last ? .75 : .9);
+    slashArc({ x:P.pos.x, y:P.y, z:P.pos.z }, P.face, 0xffffff, { r:(last ? 3.4 : 2.9) + reach, sweep:[3.2, 3.2, 3, 6, 2.6][i], side:i === 1 ? -1 : 1, tilt:[0, .12, .7, 0, 1.5][i], y:1.05, life:.26 });
+    if (last){ dust.puff(P.pos.x + Math.sin(P.face)*2, P.pos.z + Math.cos(P.face)*2, 16, 1.4, .24); shake(.45); } }, at*1000 - 40);
+  if (!e || Math.hypot(e.x-P.pos.x, e.z-P.pos.z) > 1.4){ const v = last ? 8 : 4.5; setTimeout(() => { if (!hero.dead){ P.vx = Math.sin(P.face)*v; P.vz = Math.cos(P.face)*v; } }, Math.max(0, at*1000 - 90)); }
+  P.hitQueue.push({ t:at, dmg:dmg*[1.05, 1.1, 1.2, 1.3, 2][i], range:(last ? 3.6 : 3.1) + reach, big:last, heavy:true, launch:last, around:i === 3 });
 }
 // inimigo mais perto de onde a câmera está olhando
 function aimed(range){
@@ -388,7 +406,30 @@ function jump(){
   if (!canAct() || P.y > 0 || P.dodge > 0) return;
   setCrouch(false); setProne(false); P.vy = 8.4; P.y = .01; hero.jump(); dust.puff(P.pos.x, P.pos.z, 4, .35); play('jump', .4);
 }
-function dodge(){ if (!canAct() || P.dodgeCd > 0) return; setProne(false); P.dodgeCd = 1.4; P.dodge = .28; P.invul = .45; hero.act('Dodge_Forward', .35, 1.4); dust.puff(P.pos.x, P.pos.z, 5, .45); play('dodge', .6); }
+// dash para a frente, para os lados ou para trás, conforme o que estiver apertando
+const DASH_CD = .75, DASH_TIME = .32;
+function dodge(){
+  if (!canAct() || P.dodgeCd > 0) return; setProne(false); setCrouch(false);
+  const moving = Math.hypot(P.mx || 0, P.mz || 0) > .12, dir = moving ? Math.atan2(P.mx, P.mz) : P.face;
+  const rel = moving ? Math.atan2(Math.sin(dir - yaw), Math.cos(dir - yaw)) : 0;
+  const kind = !moving || Math.abs(rel) < 1.05 ? 'f' : Math.abs(rel) > 2.1 ? 'b' : 's';
+  P.face = kind === 'f' ? dir : yaw; P.dashDir = dir; P.dashKind = kind; P.dashSide = kind === 's' ? (rel < 0 ? 1 : -1) : 0;
+  P.dodgeCd = DASH_CD; P.dodge = DASH_TIME; P.invul = .45; P.atkCd = Math.min(P.atkCd, .15);
+  hero.atk = null; hero.act(kind === 'b' ? 'Jump_Idle' : 'Running_A', DASH_TIME, 1); hero.dodge(kind, DASH_TIME);
+  burst(P.pos.x, ground(P.pos.x,P.pos.z) + P.y + .9, P.pos.z, dir, 1.5); dust.puff(P.pos.x, P.pos.z, 6, .5); play('dodge', .7);
+  petDash = { t:0, done:false };
+}
+// o pet se encolhe, e dispara atrás do dono
+let petDash = null;
+function petDashStep(dt, goal){
+  snake.boost = 0; if (!petDash || pet.fight) return goal;
+  petDash.t += dt; const back = { x:snake.pos.x - Math.sin(P.dashDir)*.8, z:snake.pos.z - Math.cos(P.dashDir)*.8 };
+  if (petDash.t < .13){ snake.boost = 7; return back; }
+  if (!petDash.done){ petDash.done = true; burst(snake.pos.x, ground(snake.pos.x,snake.pos.z) + .6, snake.pos.z, P.dashDir, 1); dust.puff(snake.pos.x, snake.pos.z, 4, .4); }
+  snake.boost = 30; for (const y of [.3, .7]) streak(snake.pos.x, ground(snake.pos.x,snake.pos.z) + y, snake.pos.z, P.dashDir, 1.6);
+  if (petDash.t > .45) petDash = null;
+  return goal;
+}
 const POT_CD = 14, POT_MAX = 5, potPrice = () => 80 + (lvl()-1)*8;
 const POTS = { heal:{ nome:'Poção de vida', desc:'Cura 35% em 3s', filter:'none', k:1 }, speed:{ nome:'Poção de velocidade', desc:'Corre 30% mais por 20s', filter:'hue-rotate(195deg)', k:1.2 },
   power:{ nome:'Poção de força', desc:'+30% de dano por 20s', filter:'hue-rotate(40deg) saturate(1.6)', k:1.6 }, shield:{ nome:'Poção de proteção', desc:'Toma 40% menos dano por 20s', filter:'hue-rotate(285deg)', k:1.4 } };
@@ -946,6 +987,14 @@ function unstick(p, r, pes){
   }
   const d = Math.hypot(p.x,p.z); if (d > area.radius){ p.x *= area.radius/d; p.z *= area.radius/d; }
 }
+// passo do monstro: se travar numa árvore ou pedra, contorna por um lado em vez de ficar tremendo
+function stride(e, dir, speed, dt){
+  if (e.around > 0){ e.around -= dt; dir += 1.35*e.hand; }
+  const x = e.x, z = e.z; walk(e, Math.sin(dir)*speed*dt, Math.cos(dir)*speed*dt, Math.min(1.2, e.r*.8));
+  const went = Math.hypot(e.x-x, e.z-z); e.stuck = went < speed*dt*.45 ? (e.stuck || 0) + dt : 0;
+  if (e.stuck > .25){ e.stuck = 0; e.hand = e.around > 0 ? -e.hand : e.hand || (Math.random() < .5 ? 1 : -1); e.around = .9; }
+  e.face = dir;
+}
 function walk(p, dx, dz, r, pes){
   const n = Math.max(1, Math.ceil(Math.hypot(dx,dz)/.25));
   for (let i = 0; i < n; i++){ p.x += dx/n; p.z += dz/n; unstick(p, r, pes); }
@@ -973,19 +1022,24 @@ function updatePlay(dt, t){
   [mx, mz] = [-Math.cos(yaw)*mx - Math.sin(yaw)*mz, Math.sin(yaw)*mx - Math.cos(yaw)*mz];
   P.blocking = blockHold && !hero.dead && P.y === 0 && P.dodge <= 0; hero.guard(P.blocking);
   const moving = !hero.dead && len > .12;
+  P.mx = moving ? mx : 0; P.mz = moving ? mz : 0;
   // embalo: arranca e para aos poucos; analógico pela metade = andar
-  const busy = hero.busy > 0 && P.y === 0, max = (P.prone ? 1.5 : busy || P.blocking || P.crouch ? 2.4 : 6.2)*(1 + (Math.min(45, gear('spd')) + (buff('speed') ? 30 : 0))/100);
+  const near = hero.dead || P.prone ? {} : sentir(area.obstacles, P.pos.x, P.pos.z, moving ? Math.atan2(mx,mz) : P.face, P.y);
+  P.narrow = !!near.narrow; P.duck = !!near.duck; hero.narrow = P.narrow; hero.duck = P.duck; hero.touch = moving ? near.touch : null;
+  const busy = hero.busy > 0 && P.y === 0, max = P.narrow ? 2.4 : P.duck ? 3 : (P.prone ? 1.5 : busy || P.blocking || P.crouch ? 2.4 : 6.2)*(1 + (Math.min(45, gear('spd')) + (buff('speed') ? 30 : 0))/100);
   const k = 1 - Math.exp(-dt*(moving ? 11 : 14));
   P.vx += ((moving ? mx*max : 0) - P.vx)*k; P.vz += ((moving ? mz*max : 0) - P.vz)*k;
   if (hero.dead) P.vx = P.vz = 0;
   const speed = Math.hypot(P.vx, P.vz), bx = P.pos.x, bz = P.pos.z;
   const feet = () => ground(P.pos.x,P.pos.z) + P.y;
-  walk(P.pos, (P.vx + P.kx)*dt, (P.vz + P.kz)*dt, .45, feet());
+  walk(P.pos, (P.vx + P.kx)*dt, (P.vz + P.kz)*dt, P.narrow ? .27 : .45, feet());
   const fade = Math.exp(-dt*9); P.kx *= fade; P.kz *= fade;
   const real = dt ? Math.hypot(P.pos.x-bx, P.pos.z-bz)/dt : 0;
   soundscape(dt, hero.dead ? 0 : real);
-  if (P.blocking) P.face = yaw; else if (moving && !busy) P.face = Math.atan2(mx,mz);
-  if (P.dodge > 0 && !hero.dead){ P.dodge -= dt; walk(P.pos, Math.sin(P.face)*13*dt, Math.cos(P.face)*13*dt, .45, feet()); }
+  if (P.blocking) P.face = yaw; else if (moving && !busy && P.dodge <= 0) P.face = Math.atan2(mx,mz);
+  if (P.dodge > 0 && !hero.dead){ P.dodge -= dt; const d = P.dashDir ?? P.face, v = 9 + 16*Math.max(0, P.dodge/DASH_TIME); walk(P.pos, Math.sin(d)*v*dt, Math.cos(d)*v*dt, P.narrow ? .27 : .45, feet());
+    // riscos saindo dos pés e dos ombros
+    for (const [side, y] of [[-.28,.15],[.28,.15],[-.4,1.35],[.4,1.35]]) streak(P.pos.x + Math.cos(d)*side, feet() + y, P.pos.z - Math.sin(d)*side, d); }
   P.comboT -= dt;
   if (P.y > 0){
     P.vy -= 25*dt; P.y += P.vy*dt;
@@ -996,18 +1050,21 @@ function updatePlay(dt, t){
   if (real > 4 && P.y === 0 && (P.step -= dt) <= 0){ P.step = .17; dust.puff(P.pos.x - Math.sin(P.face)*.3, P.pos.z - Math.cos(P.face)*.3, 1, .15); }
   const before = hero.group.rotation.y, ang = turn(before, P.face, dt*12);
   const curve = dt ? Math.atan2(Math.sin(ang-before), Math.cos(ang-before))/dt : 0;
-  hero.pace = P.prone || P.crouch ? real : 0; hero.move(P.prone || P.crouch ? 0 : real); hero.lean(P.prone ? 1.53 : P.crouch ? 0 : P.y > 0 ? .08 : speed/6.2*.2, THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
-  hero.group.position.set(P.pos.x, ground(P.pos.x,P.pos.z) + P.y, P.pos.z); hero.group.rotation.y = ang; hero.update(dt);
+  hero.pace = P.prone || P.crouch ? real : 0; hero.move(P.prone || P.crouch ? 0 : real); const dashing = P.dodge > 0 ? P.dashKind : null;
+  hero.lean(P.prone ? 1.53 : P.crouch ? 0 : dashing === 'f' ? .75 : dashing === 'b' ? -.3 : dashing ? 0 : P.y > 0 ? .08 : speed/6.2*(hero.heavy ? .34 : .2), dashing === 's' ? P.dashSide*.95 : THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
+  const hop = dashing === 'b' ? Math.sin(Math.PI*(1 - P.dodge/DASH_TIME))*.9 : 0;
+  hero.group.position.set(P.pos.x, ground(P.pos.x,P.pos.z) + P.y + hop, P.pos.z); hero.group.rotation.y = dashing && dashing !== 'f' ? P.face : ang; hero.update(dt);
   for (const h of P.hitQueue) h.t -= dt;
   for (const h of P.hitQueue.filter(h => h.t <= 0)){
     if (hero.dead) break;
     if (h.spell) cast(h.spell);
     else if (h.target){ if (enemies.includes(h.target)) damageEnemy(h.target, h.dmg, h.pet); }
     else enemies.slice().forEach(e => { if (h.big) e.bigHit = true; const dx = e.x-P.pos.x, dz = e.z-P.pos.z, d = Math.hypot(dx,dz);
-      if (d < h.range + e.r && (h.around || d < 1.2 + e.r || Math.cos(Math.atan2(dx,dz) - P.face) > .2)) damageEnemy(e, h.dmg); });
+      if (d < h.range + e.r && (h.around || d < 1.2 + e.r || Math.cos(Math.atan2(dx,dz) - P.face) > .2)){ damageEnemy(e, h.dmg);
+        if (h.heavy) impact(e.x, ground(e.x,e.z) + Math.min(1.4, e.h*.5), e.z); if (h.launch && !e.boss){ e.kx = dx/(d || 1)*17; e.kz = dz/(d || 1)*17; e.stun = .5; } } });
   }
   P.hitQueue = P.hitQueue.filter(h => h.t > 0);
-  updateShots(dt); updateSkills(dt);
+  updateShots(dt); updateSkills(dt); updateFx(dt);
   updatePet(dt, t); updateDungeon(dt);
 
   for (const e of enemies.slice()){
@@ -1030,16 +1087,21 @@ function updatePlay(dt, t){
     if (onPet){ dx = snake.pos.x-e.x; dz = snake.pos.z-e.z; d = dp; }
     if (hid && !onPet && e.type !== 'rival') e.aggro = 0;
     e.aggro -= dt; const leash = Math.hypot(e.x-e.hx, e.z-e.hz);
-    const chase = !hero.dead && biomeAt(P.pos.x, P.pos.z) !== 'cidade' && (onPet || !hid && d < (10 + e.r*3)*(P.prone ? .3 : P.crouch ? .45 : 1) && leash < 22 || e.aggro > 0 && leash < 34) || !hero.dead && e.type === 'rival';
+    // longe de casa ele desiste e volta até o fim, sem ficar indo e voltando na borda
+    if (leash > 32 || leash > 22 && e.aggro <= 0){ e.back = true; e.aggro = 0; } else if (leash < 8) e.back = false;
+    const want = !hero.dead && biomeAt(P.pos.x, P.pos.z) !== 'cidade' && (onPet || !hid && d < (10 + e.r*3)*(P.prone ? .3 : P.crouch ? .45 : 1) && leash < 22 || e.aggro > 0 && leash < 34) || !hero.dead && e.type === 'rival';
+    // só muda de ideia depois de um instante (atrás de árvore ficava piscando)
+    if (want && !e.back){ e.keep = .6; } else e.keep = e.back || hero.dead ? 0 : (e.keep || 0) - dt;
+    const chase = e.keep > 0;
     let moving = false;
     e.cd -= dt; e.stun -= dt; e.stunCd -= dt;
     if (e.kx || e.kz){ walk(e, e.kx*dt, e.kz*dt, Math.min(1.2, e.r*.8)); const f = Math.exp(-dt*10); e.kx *= f; e.kz *= f; if (Math.abs(e.kx) + Math.abs(e.kz) < .05) e.kx = e.kz = 0; }
     for (const o of enemies){ if (o === e || o.gone) continue; const ax = e.x-o.x, az = e.z-o.z, m = (e.r+o.r)*.8, q = ax*ax + az*az; if (q < m*m && q > 1e-6){ const d = Math.sqrt(q), k = (m-d)*(e.boss ? .1 : .5)/d; e.x += ax*k; e.z += az*k; } }
     if (e.wind > 0){ e.wind -= dt; if (e.wind <= 0){ e.wind = 0; if (d < e.range + .7 + e.r*.3){ if (onPet) petHurt(e.dmg*strong(e.lv - lvl()), e); else if (!hid) hurtPlayer(e.dmg*strong(e.lv - lvl()), e); else float(P.pos.x, 2.2, P.pos.z, 'Escondido!', '#9fe8ff'); } if (!enemies.includes(e)) continue; } }
-    else if (chase && d > e.range && e.stun <= 0){ const run = e.aggro > 0 && d > 6 ? Math.max(e.sp*1.5, 4.6) : e.sp; walk(e, dx/d*run*dt, dz/d*run*dt, Math.min(1.2, e.r*.8)); e.face = Math.atan2(dx,dz); moving = true; }
-    else if (chase){ e.face = Math.atan2(dx,dz); if (e.cd <= 0){ e.cd = 1.7; e.wind = .5; play(e.boss ? 'roar' : e.type.startsWith('lobo') || e.type.startsWith('golem') || e.type === 'brejo' ? 'growl' : e.type === 'aranha' || e.type === 'escorp' || e.type === 'verme' ? 'snake' : 'swing2', at(e.x, e.z, e.boss ? .8 : .3), e.boss ? .9 : 1.6);
+    else if (chase && d > e.range + (e.near ? .45 : 0) && e.stun <= 0){ e.near = false; const run = e.aggro > 0 && d > 6 ? Math.max(e.sp*1.5, 4.6) : e.sp; stride(e, Math.atan2(dx,dz), run, dt); moving = true; }
+    else if (chase){ e.near = true; if (d > .35) e.face = Math.atan2(dx,dz); if (e.cd <= 0){ e.cd = 1.7; e.wind = .5; play(e.boss ? 'roar' : e.type.startsWith('lobo') || e.type.startsWith('golem') || e.type === 'brejo' ? 'growl' : e.type === 'aranha' || e.type === 'escorp' || e.type === 'verme' ? 'snake' : 'swing2', at(e.x, e.z, e.boss ? .8 : .3), e.boss ? .9 : 1.6);
         e.hero?.act(e.type === 'esq' ? 'Unarmed_Melee_Attack_Punch_A' : '2H_Melee_Attack_Chop', .9, 1.2); float(e.x, e.h, e.z, '❗', '#ffd23e'); } }
-    else { const hx = e.hx-e.x, hz = e.hz-e.z, hd = Math.hypot(hx,hz); if (hd > .5){ walk(e, hx/hd*2*dt, hz/hd*2*dt, .4); e.face = Math.atan2(hx,hz); moving = true; } else e.hp = Math.min(e.max, e.hp + dt*e.max*.2); }
+    else { const hx = e.hx-e.x, hz = e.hz-e.z, hd = Math.hypot(hx,hz); if (hd > .8){ stride(e, Math.atan2(hx,hz), 2, dt); moving = true; } else e.hp = Math.min(e.max, e.hp + dt*e.max*.2); }
     e.hit = Math.max(0, e.hit - dt*6); const q = Math.sin(e.hit*Math.PI)*.16; e.group.scale.set(e.base*(1+q), e.base*(1-q), e.base*(1+q));
     e.group.position.set(e.x, ground(e.x,e.z), e.z); e.group.rotation.y = turn(e.group.rotation.y, e.face, dt*10);
     if (off) continue;
@@ -1108,9 +1170,9 @@ function updateCamera(dt){
   const dist = 6.4*zoom*video().camDist/100*(portrait ? 1.35 : 1), k = 1 - Math.pow(.00002, dt);
   if (look_at.distanceTo(P.pos) > 8) look_at.copy(P.pos);
   look_at.lerp(P.pos, k);
-  const base = ground(look_at.x, look_at.z), ty = base + 1.65 + P.y*.5, fx = Math.sin(yaw)*Math.cos(pitch), fz = Math.cos(yaw)*Math.cos(pitch), fy = Math.sin(pitch);
+  const base = ground(look_at.x, look_at.z), ty = base + 1.65 + P.y*.5 - (look_at.low = (look_at.low || 0) + ((P.duck ? .7 : 0) - (look_at.low || 0))*Math.min(1, dt*5)), fx = Math.sin(yaw)*Math.cos(pitch), fz = Math.cos(yaw)*Math.cos(pitch), fy = Math.sin(pitch);
   // não deixa a câmera entrar nas casas
-  let d = dist;
+  let d = P.duck || P.narrow ? Math.min(dist, 4) : dist;
   for (let r = 1.5; r <= dist; r += .4){ const x = look_at.x - fx*r, z = look_at.z - fz*r;
     if (ty - base + fy*r < 9 && area.obstacles.some(o => !o.ghost && o.r > .55 && Math.hypot(o.x-x, o.z-z) < o.r + .25)){ d = Math.max(2.2, r - .4); break; } }
   const cx = look_at.x - fx*d, cz = look_at.z - fz*d;
@@ -1130,7 +1192,7 @@ function updateHud(dt){
   for (const e of enemies){ if (e.gone) continue; put(e.label, e.x, e.h, e.z); const gap = e.lv - lvl(); e.label.style.color = gap >= 6 ? '#ff5468' : gap >= 3 ? '#ffb02e' : ''; e.label.lastChild.firstChild.style.width = Math.max(0, e.hp/e.max*100) + '%'; }
   for (const n of npcActors) put(n.label, n.x, n.top || 2.8, n.z);
   for (const p of social.players.values()) put(p.label, p.x, 2.8 + p.y, p.z);
-  for (const [id, cd, max] of [['b-atk',P.atkCd,P.atkMax||1],['b-pot',P.potCd,POT_CD],['b-skill',pet.down > 0 ? pet.down : P.skillCd, pet.down > 0 ? 20 : 5],['b-dodge',P.dodgeCd,1.4]]){
+  for (const [id, cd, max] of [['b-atk',P.atkCd,P.atkMax||1],['b-pot',P.potCd,POT_CD],['b-skill',pet.down > 0 ? pet.down : P.skillCd, pet.down > 0 ? 20 : 5],['b-dodge',P.dodgeCd,.75]]){
     const u = $(id).querySelector('u'), n = cd > .95 ? String(Math.ceil(cd)) : ''; u.style.setProperty('--cd', Math.max(0, Math.min(100, cd/max*100)) + '%'); if (u.textContent !== n) u.textContent = n; }
   skillHud();
   $('b-block').classList.toggle('on', !!P.blocking); $('b-crouch').classList.toggle('on', !!P.crouch); $('b-prone').classList.toggle('on', !!P.prone);
@@ -1244,5 +1306,5 @@ Promise.all([loadAll(p => { $('load-bar').style.width = p*100 + '%'; $('load-pc'
   $('splash').classList.add('out'); setTimeout(() => $('splash').remove(), 800);
   $('in-name').value = data.name; $('in-adult').checked = data.adult;
   startLabels();
-  window.__game = { dungeons:DUNGEONS, pet, petCommand, startDungeon, get run(){ return run; }, party, renderer, scene, camera, P, data, get area(){ return area; }, get enemies(){ return enemies; }, get hero(){ return hero; }, get mode(){ return mode; }, social, travel, hurtPlayer, damageEnemy, newSnake, get snake(){ return snake; } };
+  window.__game = { dungeons:DUNGEONS, pet, petCommand, startDungeon, get run(){ return run; }, party, renderer, scene, camera, P, data, get area(){ return area; }, get enemies(){ return enemies; }, get hero(){ return hero; }, get mode(){ return mode; }, view(y, z){ yaw = y; if (z) zoom = z; }, social, travel, hurtPlayer, damageEnemy, newSnake, get snake(){ return snake; } };
 }).catch(err => { console.error(err); clearInterval(tipTimer); $('load-tx').textContent = 'Não consegui carregar os modelos. Recarregue a página.'; });

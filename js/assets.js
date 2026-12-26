@@ -95,6 +95,8 @@ function shave(geo){
   }
   g.setAttribute('uv', uv); g.setAttribute('position', p); g.userData.keep = true; bald.set(geo, g); return g;
 }
+// direção da lâmina no espaço da mão
+export const bladeAxis = () => new THREE.Vector3(0,1,0).applyQuaternion(models.knight.scene.getObjectByName('1H_Sword').quaternion);
 // monta o boneco pegando cada peça de um modelo diferente; todos usam o mesmo esqueleto
 function makeLook(look, height){
   const base = models.knight, root = SkeletonUtils.clone(base.scene), bones = {}, old = [];

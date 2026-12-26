@@ -1,3 +1,4 @@
+import { brecha, troncoBaixo, barraca } from './passagens.js';
 import * as THREE from 'three';
 import { propParts } from './assets.js';
 
@@ -170,6 +171,12 @@ export function buildWorld(){
     const by = {}; for (const p of plan.props){ (by[p.name] ||= []).push(p); if (p.name.startsWith('rock')){ const m = propParts(p.name); solid.push({ x:p.x, z:p.z, r:p.h*m.width/m.height*.4, top:ground(p.x,p.z) + p.h - .12 }); }
       else if (p.block) solid.push({ x:p.x, z:p.z, r:p.block }); }
     for (const n in by) many(g, n, by[n]);
+    // passagens da mata: brechas entre árvores e troncos caídos
+    if (plan.biome === 'floresta' || plan.biome === 'pantano') for (let i = 0; i < 3; i++){
+      const px = cx*CHUNK + 6 + plan.rand()*(CHUNK-12), pz = cz*CHUNK + 6 + plan.rand()*(CHUNK-12), a = plan.rand()*6.28;
+      if (Math.hypot(px,pz) < 70 || plan.lavas.some(l => Math.hypot(l.x-px,l.z-pz) < l.r+4) || solid.some(q => Math.hypot(q.x-px,q.z-pz) < q.r+3.2)) continue;
+      (i < 2 ? brecha : troncoBaixo)(g, solid, px, pz, a, ground);
+    }
     for (const l of plan.lavas){ const y = ground(l.x,l.z) + .25;
       for (const [geo2, mat, dy] of [[new THREE.CircleGeometry(l.r,32), lavaMat, 0],[new THREE.RingGeometry(l.r,l.r+.6,32), rimMat, .02]]){ const m = new THREE.Mesh(geo2, mat); m.rotation.x = -Math.PI/2; m.position.set(l.x, y+dy, l.z); g.add(m); }
       const fire = glow(0xff8a30, l.r*1.6); fire.position.set(l.x, y+.5, l.z); g.add(fire); }
@@ -230,6 +237,8 @@ export function buildWorld(){
     const mill = one('building_windmill_red', -23, -8, 7, 1);
     one('building_tower_A_red', 23, -9, 5, -1);
     one('building_well_blue', -5, -5, 1.6);
+    // ali na praça, para experimentar o desvio e o abaixar
+    brecha(staticGroup, city, -11, 15, 0, ground, .75); barraca(staticGroup, city, 11, 15, 0, ground);
     one('building_market_yellow', 8.5, -6.5, 5, -.8);
     one('tent', -8.5, 7, 3.6, 2.2); one('crate_A_big', 7, 7.2, 1.5, .4); one('barrel', 8.6, 8, 1.1); one('barrel', 6, 8.8, 1.1);
     one('weaponrack', -10.5, 3.6, 2, 1.6); one('wheelbarrow', 11, -3.5, 1.8, .9); one('flag_blue', -3.5, -11, 1, 0, false); one('flag_blue', 3.5, -11, 1, 0, false);

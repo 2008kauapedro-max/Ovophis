@@ -1,0 +1,111 @@
+// Poses feitas em código: espada pesada (parado, correndo e combo de 5 golpes) e o dash nas quatro direções.
+// Cada direção é [volta, altura] em graus: volta 0 é para a frente e positiva vai para o lado da mão da arma.
+import * as THREE from 'three';
+
+const D = Math.PI/180, V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion();
+const UP = new THREE.Vector3(0,1,0);
+// [braço, antebraço, lâmina, giro do tronco, inclinação, afundar]
+const K = (a, f, b, twist = 0, bend = 0, drop = 0) => ({ a, f, b, twist, bend, drop });
+const HITS = [
+  // 1: corte deitado da direita para a esquerda
+  [[0, K([70,-50],[60,-30],[105,0])], [.24, K([125,5],[115,0],[165,5], -.9, .1, .6)], [.42, K([5,-8],[-15,0],[-25,0], .5, .3, 1)], [.55, K([-45,-20],[-70,-10],[-110,-8], .9, .32, 1)], [.82, K([-48,-25],[-72,-15],[-115,-12], .8, .3, .9)], [1, K([20,-50],[10,-30],[30,-10], .1, .1, .2)]],
+  // 2: volta de revés
+  [[0, K([-48,-22],[-72,-12],[-112,-10], .8, .3, .8)], [.22, K([-65,5],[-95,5],[-150,0], 1, .2, .7)], [.42, K([20,-5],[10,0],[15,0], -.3, .3, 1)], [.56, K([80,-12],[90,0],[110,5], -.85, .3, 1)], [.82, K([85,-20],[95,-8],[118,0], -.8, .25, .9)], [1, K([70,-45],[60,-30],[100,-5], -.1, .1, .2)]],
+  // 3: diagonal de baixo para cima
+  [[0, K([80,-20],[90,-5],[110,0], -.7, .2, .7)], [.26, K([105,-60],[95,-55],[140,-35], -1, .45, 1)], [.44, K([10,0],[0,15],[5,30], .2, .15, .7)], [.58, K([-35,55],[-45,65],[-70,60], .8, -.15, .4)], [.82, K([-40,60],[-50,70],[-80,55], .85, -.15, .4)], [1, K([-10,-20],[-20,0],[-40,10], .2, .05, .2)]],
+  // 4: giro completo com a lâmina aberta
+  [[0, K([-30,0],[-40,10],[-60,20], .6, .1, .5)], [.2, K([95,-5],[100,0],[130,0], -.8, .2, .9)], [.7, K([60,-5],[70,0],[75,0], .2, .25, 1)], [1, K([30,-30],[30,-15],[40,0], 0, .15, .4)]],
+  // 5: por cima da cabeça, finalizador
+  [[0, K([40,-20],[30,0],[60,20], -.2, 0, .3)], [.34, K([15,80],[10,115],[170,30], -.15, -.35, .2)], [.5, K([8,10],[0,-5],[0,0], .1, .45, 1)], [.6, K([8,-35],[0,-35],[0,-30], .1, .7, 1.3)], [.86, K([10,-38],[0,-36],[0,-32], .1, .65, 1.2)], [1, K([60,-50],[55,-30],[90,-10], 0, .1, .2)]],
+];
+export const COMBO_TIME = [.5, .48, .52, .6, .78];
+export const HIT_AT = [.4, .4, .42, .5, .52];
+const IDLE = { a:[58,-62], f:[50,-38], b:[100,-12] }, RUN = { a:[72,-52], f:[55,-30], b:[108,6] };
+const DASH = {
+  f:{ a:[105,0], f:[75,35], b:[150,38], l:[-140,-25], lf:[-130,-10], legs:[.75,.25], knee:[.35,.9] },
+  s:{ a:[60,15], f:[40,35], b:[55,55], l:[-95,-35], lf:[-60,-20], legs:[.25,-.2], knee:[.5,1.1] },
+  b:{ a:[92,8], f:[88,18], b:[80,70], l:[-92,8], lf:[-88,25], legs:[-.9,-.35], knee:[1.4,.8] },
+};
+const lerp = THREE.MathUtils.lerp, mix = (p, q, k) => [lerp(p[0], q[0], k), lerp(p[1], q[1], k)];
+function sample(keys, t){
+  let i = 0; while (i < keys.length-2 && t > keys[i+1][0]) i++;
+  const [t0, p] = keys[i], [t1, q] = keys[i+1]; let k = THREE.MathUtils.clamp((t - t0)/(t1 - t0), 0, 1); k = k*k*(3 - 2*k);
+  return { a:mix(p.a, q.a, k), f:mix(p.f, q.f, k), b:mix(p.b, q.b, k), twist:lerp(p.twist, q.twist, k), bend:lerp(p.bend, q.bend, k), drop:lerp(p.drop, q.drop, k) };
+}
+const toward = (v, [az, el], frame) => v.set(-Math.sin(az*D)*Math.cos(el*D), Math.sin(el*D), Math.cos(az*D)*Math.cos(el*D)).applyQuaternion(frame);
+
+export function applyPose(h, dt){
+  const atk = h.atk, dash = h.dash, running = h.heavy && !h.air && h.base === 'Running_A' && h.busy <= 0 && !h.dead;
+  if (atk){ atk.t += dt; if (atk.t >= atk.time || h.dead) h.atk = null; }
+  if (dash){ dash.t += dt; if (dash.t >= dash.time || h.dead) h.dash = null; }
+  const still = h.heavy && !h.air && h.base === 'Idle' && h.busy <= 0 && !h.dead && !h.crouching && !h.prone;
+  const ease = (key, on, speed) => h[key] = (h[key] || 0) + ((on ? 1 : 0) - (h[key] || 0))*Math.min(1, dt*speed);
+  const tight = !h.dead && !h.atk && !h.dash && !h.prone && !h.air;
+  ease('wSq', tight && h.narrow, 9); ease('wTouch', tight && h.touch, 7); ease('wDuck', tight && h.duck, 9);
+  if (h.touch) h.lastTouch = h.touch;
+  const squeezed = h.wSq > .02 || h.wDuck > .02;
+  if (!h.sp && (h.wSq > .001 || h.turned)){ h.turned = h.wSq > .001; h.body.rotation.y = h.turned ? -1.2*h.wSq : 0; }
+  ease('wRun', running && !h.crouching && !h.prone && !h.narrow, 10); ease('wIdle', still && !h.narrow, 8); ease('wAtk', !!h.atk, 22); ease('wDash', !!h.dash, 24);
+  if (h.atk) h.lastPose = sample(HITS[h.atk.i], h.atk.t/h.atk.time);
+  if (h.dash) h.lastDash = DASH[h.dash.kind];
+  if (Math.max(h.wRun, h.wIdle, h.wAtk, h.wDash, h.wSq, h.wTouch, h.wDuck) < .02) return;
+
+  const find = n => h.body.getObjectByName(n);
+  h.rig ||= { up:find('upperarmr'), low:find('lowerarmr'), wrist:find('wristr'), slot:find('handslotr'), upL:find('upperarml'), lowL:find('lowerarml'), wristL:find('wristl') };
+  h.bones(); const r = h.rig; if (!r.up || !r.slot) return;
+  const saved = h.saved ||= [], keep = v => saved.push([v, v.clone()]);
+  h.group.updateMatrixWorld(true);
+  const frame = h.body.getWorldQuaternion(Q()), side = V().set(1,0,0).applyQuaternion(frame), want = V(), cur = V();
+  const rotate = (bone, from, to, w) => { keep(bone.quaternion); const turn = Q().setFromUnitVectors(from, to), P = bone.parent.getWorldQuaternion(Q());
+    turn.slerp(Q(), 1 - w); bone.quaternion.premultiply(P).premultiply(turn).premultiply(P.invert()); bone.updateMatrixWorld(true); };
+  const aim = (bone, child, dir, w) => { if (!bone || !child || w < .02) return; child.getWorldPosition(cur).sub(bone.getWorldPosition(V())).normalize(); rotate(bone, cur.clone(), toward(want, dir, frame), w); };
+  const blade = (dir, w) => { if (w < .02) return; cur.copy(h.bladeAxis).applyQuaternion(r.slot.getWorldQuaternion(Q())).normalize(); rotate(r.wrist, cur.clone(), toward(want, dir, frame), w); };
+  const twist = (bone, axis, angle) => h.turnBone(bone, axis, angle);
+  const arm = (a, f, b, w) => { aim(r.up, r.low, a, w); aim(r.low, r.wrist, f, w); blade(b, w); };
+  const free = (a, f, w) => { aim(r.upL, r.lowL, a, w); aim(r.lowL, r.wristL, f, w); };
+
+  // passagens: corpo de lado, arma em pé rente ao corpo, mão apoiando na frente
+  const ahead = h.group.getWorldQuaternion(Q());
+  const reach = (dir, fore, w) => { if (w < .02 || !r.upL) return; for (const [bone, child, d] of [[r.upL, r.lowL, dir], [r.lowL, r.wristL, fore]]){
+    child.getWorldPosition(cur).sub(bone.getWorldPosition(V())).normalize(); rotate(bone, cur.clone(), toward(want, d, ahead), w); } };
+  if (h.wSq > .02){
+    twist(h.neck, UP, .95*h.wSq);
+    arm([25,-72], [18,35], [0,88], h.wSq);
+    reach([-12,-8], [4,22], h.wSq);
+  }
+  if (h.wTouch > .02 && h.wSq < .3){
+    if (h.lastTouch === 'left') reach([-78,-12], [-55,20], h.wTouch);
+    else { arm([35,-70], [25,10], [10,82], h.wTouch); twist(h.spine, UP, .35*h.wTouch); twist(h.neck, UP, -.3*h.wTouch); }
+  }
+  if (h.wDuck > .02 && h.wSq < .5){
+    if (h.heavy) arm([40,-75], [8,-18], [4,-4], h.wDuck);
+    reach([-25,-30], [-5,5], h.wDuck);
+    twist(h.neck, side, -.2*h.wDuck);
+  }
+  if (squeezed && h.wSq > .3) return;
+  if (h.wIdle > .02 && h.heavy) arm(IDLE.a, IDLE.f, IDLE.b, h.wIdle);
+  if (h.wRun > .02 && h.heavy){
+    // a espada fica de lado, quase parada; o braço livre balança junto com a passada
+    const run = h.actions.Running_A, s = Math.sin((run.time/run.getClip().duration)*Math.PI*2);
+    arm(RUN.a, RUN.f, [RUN.b[0], RUN.b[1] + s*3], h.wRun);
+    free([-28 - s*8, -48 + s*52], [-5, -5 + s*62], h.wRun);
+  }
+  const legs = (front, back, drop, w) => {
+    const feet = () => Math.min(...h.legs.map(l => h.body.worldToLocal(l[2].getWorldPosition(V())).y)), floor = feet();
+    h.legs.forEach(([thigh, shin], i) => { const c = i ? back : front; keep(thigh.quaternion); keep(shin.quaternion); h.turnBone(thigh, side, c[0]*w); h.turnBone(shin, side, c[1]*w); });
+    if (drop){ const rise = feet() - floor, at = h.hips.getWorldPosition(V()); keep(h.hips.position); at.y -= rise*h.body.getWorldScale(V()).y; h.hips.position.copy(h.hips.parent.worldToLocal(at)); h.hips.updateMatrixWorld(true); }
+  };
+  if (h.wAtk > .02){
+    const p = h.lastPose, w = h.wAtk;
+    twist(h.spine, UP, p.twist*.75*w); twist(h.hips, UP, p.twist*.25*w); twist(h.spine, side, p.bend*w); twist(h.neck, UP, -p.twist*.6*w);
+    legs([-.62*p.drop, .78*p.drop], [.34*p.drop, .42*p.drop], true, w);
+    arm(p.a, p.f, p.b, w);
+    free([-60 - p.twist*40, -35], [-30 - p.twist*40, -5], w);
+  }
+  if (h.wDash > .02){
+    const p = h.lastDash, w = h.wDash;
+    legs([p.legs[0], p.knee[0]], [p.legs[1], p.knee[1]], false, w);
+    if (h.heavy){ arm(p.a, p.f, p.b, w); free(p.l, p.lf, w); }
+    else { aim(r.up, r.low, [130,-30], w); aim(r.low, r.wrist, [140,-10], w); free(p.l, p.lf, w); }
+  }
+}

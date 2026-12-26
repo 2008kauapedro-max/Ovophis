@@ -30,7 +30,7 @@ class Beast {
     const dx = tx - this.pos.x, dz = tz - this.pos.z, d = Math.hypot(dx,dz);
     if (d > 16){ this.place(tx,tz); return; }
     let moving = false;
-    if (d > .3){ const v = Math.min(d, dt*(this.lunge > 0 ? 18 : Math.min(11, d*4))); this.pos.x += dx/d*v; this.pos.z += dz/d*v; this.push(this.pos, this.size*1.5); moving = v/(dt || 1) > .6;
+    if (d > .3){ const v = Math.min(d, dt*(this.boost || (this.lunge > 0 ? 18 : Math.min(11, d*4)))); this.pos.x += dx/d*v; this.pos.z += dz/d*v; this.push(this.pos, this.size*1.5); moving = v/(dt || 1) > .6;
       this.dir += Math.atan2(Math.sin(Math.atan2(dx,dz)-this.dir), Math.cos(Math.atan2(dx,dz)-this.dir))*Math.min(1, dt*12); }
     this.group.position.set(this.pos.x, ground(this.pos.x,this.pos.z) + (this.lunge > 0 ? Math.sin(this.lunge*7)*.4 : 0), this.pos.z); this.group.rotation.y = this.dir;
     this.wind = Math.max(0, (this.wind || 0) - dt);

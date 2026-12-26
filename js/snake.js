@@ -101,7 +101,7 @@ export class Snake {
     if (this.lunge > 0){ this.lunge -= dt; tx = this.target.x; tz = this.target.z; }
     const dx = tx - this.pos.x, dz = tz - this.pos.z, d = Math.hypot(dx,dz);
     if (d > 14){ this.place(tx,tz); return; }
-    if (d > .25){ const v = Math.min(d, dt*(this.lunge > 0 ? 18 : Math.min(11, d*4))); this.pos.x += dx/d*v; this.pos.z += dz/d*v;
+    if (d > .25){ const v = Math.min(d, dt*(this.boost || (this.lunge > 0 ? 18 : Math.min(11, d*4)))); this.pos.x += dx/d*v; this.pos.z += dz/d*v;
       this.push(this.pos, this.size*1.2);
       this.dir += Math.atan2(Math.sin(Math.atan2(dx,dz)-this.dir), Math.cos(Math.atan2(dx,dz)-this.dir))*Math.min(1, dt*12); }
     const first = this.trail[0];
