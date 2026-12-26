@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { humanize } from './body.js';
 import { flora, rock } from './flora.js';
@@ -29,7 +30,7 @@ const CHARS = ['knight','barbarian','mage','rogue','rogue_hooded','sk_minion','s
 const models = {}, textures = {}, tinted = new Map();
 
 export async function loadAll(progress){
-  const gl = new GLTFLoader(), tl = new THREE.TextureLoader();
+  const gl = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), tl = new THREE.TextureLoader();
   const texNames = ['knight','barbarian','mage','rogue','skeleton','hex','halloween'];
   const total = texNames.length + CHARS.length + PROPS.length; let done = 0;
   const tick = () => progress(++done / total);
@@ -169,10 +170,11 @@ export function makeCharacter(kind, colorIndex = 0, height = 2.1){
 
 const propCache = new Map();
 // Devolve as malhas do cenário já na altura pedida e apoiadas no chão.
-export function propParts(name){
-  if (propCache.has(name)) return propCache.get(name);
-  if (name.startsWith('rock_single')){ const made = rock(name); propCache.set(name, made); return made; }
-  if (/^trees?_(single|snow|giant|tall|A|B)/.test(name)){ const made = flora(name); propCache.set(name, made); return made; }
+export function propParts(name, low = false){
+  const natural = /^(rock_single|trees?_(single|snow|giant|tall|A|B))/.test(name), key = natural && low ? name + '|low' : name;
+  if (propCache.has(key)) return propCache.get(key);
+  if (name.startsWith('rock_single')){ const made = rock(name, false, low); propCache.set(key, made); return made; }
+  if (natural){ const made = flora(name, low); propCache.set(key, made); return made; }
   const scene = models[name].scene; scene.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(scene), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
   const mat = new THREE.MeshLambertMaterial({ map: textures[HALLOWEEN.test(name) ? 'halloween' : 'hex'] });

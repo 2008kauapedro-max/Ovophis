@@ -152,17 +152,25 @@ export function buildWorld(){
   const blade = tuft(); const bladeMat = lam(0xffffff, { vertexColors:true, side:THREE.DoubleSide }), flower = flowerGeo();
 
   // nível de detalhe: quanta grama aparece e se pedras e árvores fazem sombra
-  const detail = { grass:1, vegShadow:true };
-  function apply(g){ g.traverse(o => { if (o.userData.full !== undefined) o.count = Math.round(o.userData.full*detail.grass); else if (o.userData.veg) o.castShadow = detail.vegShadow; }); }
-  function setDetail(d){ detail.grass = d.grass; detail.vegShadow = d.vegShadow; for (const c of chunks.values()) apply(c.g); }
+  const detail = { grass:1, vegShadow:true, lod:45, grassDist:75 };
+  // dist = distância do jogador até a borda do pedaço: perto usa o modelo completo, longe o simplificado e sem mato
+  function apply(c){
+    const hi = c.dist < detail.lod, shade = detail.vegShadow && c.dist < 28, grass = c.dist < detail.grassDist ? detail.grass : 0;
+    const key = hi + ',' + shade + ',' + grass; if (c.key === key) return; c.key = key;
+    c.g.traverse(o => {
+      if (o.userData.full !== undefined){ o.count = Math.round(o.userData.full*grass); o.visible = o.count > 0; }
+      else if (o.userData.hi){ const geo = hi ? o.userData.hi : o.userData.lo; if (o.geometry !== geo) o.geometry = geo; o.castShadow = o.userData.veg && shade; } });
+  }
+  const reach = (c, x, z) => Math.hypot(Math.max(c.cx*CHUNK - x, 0, x - (c.cx+1)*CHUNK), Math.max(c.cz*CHUNK - z, 0, z - (c.cz+1)*CHUNK));
+  function setDetail(d){ for (const k in detail) detail[k] = d[k]; for (const c of chunks.values()){ c.key = ''; apply(c); } }
 
   function many(parent, name, list, shadow = true){
-    const p = propParts(name), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0,1,0);
-    for (const part of p.parts){
+    const p = propParts(name), far = propParts(name, true), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0,1,0);
+    for (const [n, part] of p.parts.entries()){
       const im = new THREE.InstancedMesh(part.geo, part.mat, list.length);
       list.forEach((it, i) => { const s = it.h / p.height; q.setFromAxisAngle(up, it.rot || 0);
         m.compose(new THREE.Vector3(it.x, it.y ?? ground(it.x,it.z) - .12, it.z), q, new THREE.Vector3(s,s,s)); im.setMatrixAt(i, m); });
-      im.userData.veg = shadow; im.castShadow = shadow && detail.vegShadow; im.receiveShadow = true; im.computeBoundingSphere(); parent.add(im);
+      im.userData.veg = shadow; im.userData.hi = part.geo; im.userData.lo = far.parts[n].geo; im.castShadow = shadow && detail.vegShadow; im.receiveShadow = true; im.computeBoundingSphere(); parent.add(im);
     }
   }
 
@@ -195,7 +203,7 @@ export function buildWorld(){
           made.push([dummy.matrix.clone(), tone, (made.length*.6180339887) % 1]); }
         // embaralha a ordem: cortando o final, a grama rareia por igual no pedaço todo
         made.sort((a, b) => a[2] - b[2]).forEach(([mx, t], n) => { im.setMatrixAt(n, mx); im.setColorAt(n, c.set(t)); });
-        im.count = made.length; im.userData.full = made.length; im.computeBoundingSphere(); im.receiveShadow = true; im.count = Math.round(made.length*detail.grass); g.add(im); };
+        im.count = made.length; im.userData.full = made.length; im.computeBoundingSphere(); im.receiveShadow = true; g.add(im); };
       const swamp = plan.biome === 'pantano';
       scatter(blade, 620, 6, 2.6, swamp ? [0x6f7f4a,0x56683a] : [0x8fd24a,0xa9e05c,0x74b93c,0xc3dc62], 1);
       scatter(flower, swamp ? 30 : 130, 7, 2, swamp ? [0xb9a7d8] : [0xff4757,0xffd32a,0xffffff,0xc56cf0,0xff7eb3,0xff6b35], 1.15);
@@ -210,6 +218,7 @@ export function buildWorld(){
 
   // carrega o que está perto e, mais longe, só para onde a câmera olha
   function stream(x, z, yaw, budget, onLoad, onUnload, view = 1){
+    for (const c of chunks.values()){ c.dist = reach(c, x, z); apply(c); }
     const want = [], fx = Math.sin(yaw), fz = Math.cos(yaw);
     const R = Math.ceil(140*view/CHUNK) + 1, ox = Math.floor(x/CHUNK), oz = Math.floor(z/CHUNK), edge = WORLD/CHUNK + 1;
     sky.position.set(x, 0, z);
@@ -222,7 +231,7 @@ export function buildWorld(){
       else if (!keep && chunks.has(key)){ const c = chunks.get(key); unload(c); chunks.delete(key); onUnload(key); refresh(); }
     }
     want.sort((a,b) => a[0]-b[0]);
-    for (const [, cx, cz, key] of want.slice(0, budget)){ const c = load(cx,cz); chunks.set(key, c); refresh(); onLoad(key, c); }
+    for (const [, cx, cz, key] of want.slice(0, budget)){ const c = load(cx,cz); c.dist = reach(c, x, z); apply(c); chunks.set(key, c); refresh(); onLoad(key, c); }
   }
 
   // ---------- cidade ----------

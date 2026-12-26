@@ -31,6 +31,9 @@ const newId = () => [...crypto.getRandomValues(new Uint8Array(9))].map(b => b.to
 
 export const players = new Map();   // id -> jogador na tela
 export const status = { s:'ligando' };
+let full = 0, lastFull = '', lastMove = '', idle = 0;
+export const hosting = () => status.s !== 'junto';   // sozinho ou segurando a sala: eu decido os monstros
+export const stats = () => Object.assign({ role:status.s === 'sala' ? 'anfitrião' : status.s === 'junto' ? 'convidado' : status.s, up:0, down:0 }, net?.stats());
 let net = null, ctx = null, sendT = 0, actSeq = 0, lastAct = null, clanT = 0;
 
 export const myClan = () => data.clan;
@@ -46,7 +49,7 @@ export function toggleBlock(id, name){ data.blocked ||= {}; if (data.blocked[id]
 export function start(c){
   ctx = c; data.id ||= newId(); if (data.clan) data.clan = cleanClan(data.clan); save();
   const code = text(new URLSearchParams(location.search).get('sala'), 20).replace(/[^\w-]/g, '');
-  net = connect({ room:'ovophis-jogo-7f3a-' + (code || 'geral'), id:data.id, onMessage:receive, onLeave:remove, onStatus:s => { status.s = s; ctx.changed(); } });
+  net = connect({ room:'ovophis-jogo-7f3a-v2-' + (code || 'geral'), id:data.id, onMessage:receive, onLeave:remove, onStatus:s => { status.s = s; ctx.changed(); } });
   // o boneco repete nos outros aparelhos o golpe que você deu
   const act = ctx.hero().constructor.prototype.act;
   ctx.hero().constructor.prototype.act = function(name, time, speed){ if (this === ctx.hero()){ lastAct = [++actSeq, name, time, speed]; sendT = 0; } return act.call(this, name, time, speed); };
@@ -55,7 +58,7 @@ export function start(c){
 function remove(id){
   if (id === null){ for (const k of [...players.keys()]) remove(k); return; }
   const p = players.get(id); if (!p) return;
-  p.hero.dispose(); p.snake.dispose(); p.label.remove(); players.delete(id); ctx.changed();
+  p.hero?.dispose(); p.snake?.dispose(); p.label.remove(); players.delete(id); ctx.gone?.(id); ctx.changed();
 }
 
 /* ---------- conversa ---------- */
@@ -88,6 +91,8 @@ function heard(from, m){
 function receive(m){
   const from = text(m.from, 24); if (!from || from === data.id) return;
   if (m.t === 'eu') return state(from, m);
+  if (m.t === 'hit') return hosting() && ctx.hit?.(players.get(from), m);
+  if (m.t === 'mob' || m.t === 'mobs') return !hosting() && (!m.to || m.to === data.id) && ctx.mob?.(m);
   if (m.t === 'tchau') return remove(from);
   const clan = data.clan, p = players.get(from);
   if (m.to && m.to !== data.id) return;
@@ -108,30 +113,35 @@ function receive(m){
 
 function state(id, m){
   let p = players.get(id);
-  const look = cleanLook(m.look), key = JSON.stringify(look), stage = int(m.st, STAGES.length-1);
   if (!p){
-    if (players.size >= 15) return;
+    if (!m.look || players.size >= 15) return;   // espera a primeira ficha completa
     p = { id, x:num(m.x,-210,210), z:num(m.z,-210,210), seq:0, label:ctx.makeLabel('', false, '#9fe8ff'), snake:null, hero:null };
     players.set(id, p);
   }
-  if (p.key !== key){ p.hero?.dispose(); p.hero = new Hero(look, 0, 1.75); p.hero.setWeapon(part('weapon', look.weapon).style === 'heavy'); p.hero.group.position.set(p.x, ground(p.x,p.z), p.z); ctx.scene.add(p.hero.group); p.key = key; }
-  const kind = PETS[m.pk] ? m.pk : 'cobra';
-  if (p.st !== stage + kind){ p.snake?.dispose(); p.snake = makePet(kind, stage); p.snake.solid = ctx.solid(); p.snake.place(p.x+1.4, p.z+1); ctx.scene.add(p.snake.group); p.st = stage + kind; }
   const isNew = !p.name;
-  Object.assign(p, { name:text(m.name, 14) || 'Jogador', lv:int(m.lv, 100), tx:num(m.x,-210,210), tz:num(m.z,-210,210), y:num(m.y,0,5), face:num(m.f,-1e4,1e4),
-    speed:num(m.v,0,20), guard:!!m.g, dead:!!m.d, afk:!!m.afk, pose:int(m.po, 2), clanId:text(m.cid, 24), clanName:text(m.cn, 18), clanColor:m.cc ? color(m.cc) : '', seen:performance.now() });
-  p.label.textContent = `${tag(p.clanName)}${p.name} · Nv ${p.lv}${p.afk ? ' · AFK' : ''}`; p.label.style.color = p.clanColor || '#9fe8ff';
+  if (m.look){
+    const look = cleanLook(m.look), key = JSON.stringify(look), stage = int(m.st, STAGES.length-1);
+    if (p.key !== key){ p.hero?.dispose(); p.hero = new Hero(look, 0, 1.75); p.hero.setWeapon(part('weapon', look.weapon).style === 'heavy'); p.hero.group.position.set(p.x, ground(p.x,p.z), p.z); ctx.scene.add(p.hero.group); p.key = key; }
+    const kind = PETS[m.pk] ? m.pk : 'cobra';
+    if (p.st !== stage + kind){ p.snake?.dispose(); p.snake = makePet(kind, stage); p.snake.solid = ctx.solid(); p.snake.place(p.x+1.4, p.z+1); ctx.scene.add(p.snake.group); p.st = stage + kind; }
+    Object.assign(p, { name:text(m.name, 14) || 'Jogador', lv:int(m.lv, 100), clanId:text(m.cid, 24), clanName:text(m.cn, 18), clanColor:m.cc ? color(m.cc) : '' });
+    p.label.textContent = `${tag(p.clanName)}${p.name} · Nv ${p.lv}${p.afk ? ' · AFK' : ''}`; p.label.style.color = p.clanColor || '#9fe8ff';
+  }
+  Object.assign(p, { tx:num(m.x,-210,210), tz:num(m.z,-210,210), y:num(m.y,0,5), face:num(m.f,-1e4,1e4),
+    speed:num(m.v,0,20), guard:!!m.g, dead:!!m.d, afk:!!m.afk, pose:int(m.po, 2), seen:performance.now() });
+  if (Array.isArray(m.mp)) ctx.mobPos?.(id, m.mp.slice(0, 8));
   if (p.dead && !p.hero.dead) p.hero.die(); else if (!p.dead && p.hero.dead) p.hero.revive();
   const a = m.act;
   if (Array.isArray(a) && a[0] !== p.seq){ if (!isNew && p.hero.actions[a[1]]) p.hero.act(a[1], num(a[2],0,2,.4), num(a[3],.2,3,1)); p.seq = a[0]; }
   const clan = data.clan;
+  if (!m.look) return;
   if (clan && isStaff() && clan.members[id] !== undefined){
     if (p.clanId && p.clanId !== clan.id){ delete clan.members[id]; delete clan.admins[id]; publish(); }   // entrou em outro
     else clan.members[id] = p.name;
   }
   // quem foi expulso enquanto estava fora recebe a ficha nova ao voltar
   if (clan && isStaff() && p.clanId === clan.id && clan.members[id] === undefined) net.send({ t:'clan', from:data.id, to:id, clan });
-  if (isNew){ ctx.toast(`${p.name} entrou no jogo`); if (isStaff() && players.size) net.send({ t:'clan', from:data.id, clan:data.clan }); sendT = 0; ctx.changed(); }
+  if (isNew){ ctx.toast(`${p.name} entrou no jogo`); if (isStaff() && players.size) net.send({ t:'clan', from:data.id, clan:data.clan }); sendT = 0; full = 0; ctx.joined?.(id); ctx.changed(); }
 }
 
 function publish(){ if (isStaff()){ data.clan.v++; save(); net.send({ t:'clan', from:data.id, clan:data.clan }); } ctx.changed(); }
@@ -161,17 +171,27 @@ export function leaveClan(){
   data.clan = null; save(); ctx.changed();
 }
 
+export const broadcast = m => net?.send(Object.assign({ from:data.id }, m));
 export const send = (to, t, extra) => net?.send(Object.assign({}, extra, { t, from:data.id, to }));
 export function update(dt, t, me){
   if (!net) return;
+  full -= dt;
   if ((sendT -= dt) <= 0){ sendT = .1;
-    net.send({ t:'eu', from:data.id, name:data.name, x:+me.x.toFixed(2), z:+me.z.toFixed(2), y:+me.y.toFixed(2), f:+me.face.toFixed(2), v:+me.speed.toFixed(1),
-      g:me.guard, d:me.dead, afk:me.afk, po:me.pose, lv:me.lv, st:me.stage, pk:data.petKind, look:data.look, act:lastAct, cid:data.clan?.id || '', cn:data.clan?.name || '', cc:data.clan?.color || '' }); }
+    const move = { t:'eu', from:data.id, x:+me.x.toFixed(2), z:+me.z.toFixed(2), y:+me.y.toFixed(2), f:+me.face.toFixed(2), v:+me.speed.toFixed(1),
+      g:me.guard, d:me.dead, afk:me.afk, po:me.pose, act:lastAct };
+    const mp = ctx.mine?.(); if (mp?.length) move.mp = mp;
+    // a ficha (visual, nome, clã) só vai quando muda ou a cada 2 s; o resto a cada 0,1 s andando e 0,5 s parado
+    const card = { name:data.name, lv:me.lv, st:me.stage, pk:data.petKind, look:data.look, cid:data.clan?.id || '', cn:data.clan?.name || '', cc:data.clan?.color || '' };
+    const cardKey = JSON.stringify(card), moveKey = JSON.stringify(move), send = full <= 0 || cardKey !== lastFull;
+    idle = moveKey === lastMove ? idle + .1 : 0; lastMove = moveKey;
+    if (send){ full = 2; lastFull = cardKey; net.send(Object.assign(move, card)); idle = 0; }
+    else if (idle === 0 || idle >= .5){ if (idle >= .5) idle = .0001; net.send(move); } }
   if ((clanT -= dt) <= 0){ clanT = 3; if (isStaff() && players.size) net.send({ t:'clan', from:data.id, clan:data.clan }); }
   for (const p of players.values()){
+    if (!p.hero) continue;
     const k = Math.min(1, dt*10), far = Math.hypot(p.tx-p.x, p.tz-p.z) > 12;
     if (far){ p.x = p.tx; p.z = p.tz; p.snake.place(p.x+1.4, p.z+1); } else { p.x += (p.tx-p.x)*k; p.z += (p.tz-p.z)*k; }
-    const near = Math.hypot(p.x-me.x, p.z-me.z) < 70; p.hero.group.visible = p.snake.group.visible = near; if (!near) continue;
+    const near = Math.hypot(p.x-me.x, p.z-me.z) < 70 && (!ctx.inView || Math.hypot(p.x-me.x, p.z-me.z) < 10 || ctx.inView(p.x, p.z, 2.4)); p.hero.group.visible = p.snake.group.visible = near; if (!near) continue;
     const g = p.hero.group, turn = Math.atan2(Math.sin(p.face-g.rotation.y), Math.cos(p.face-g.rotation.y));
     g.rotation.y += turn*Math.min(1, dt*12); g.position.set(p.x, ground(p.x,p.z) + p.y, p.z);
     p.hero.guard(p.guard); p.hero.crouching = p.pose === 1; p.hero.prone = p.pose === 2; p.hero.pace = p.speed; p.hero.lean(p.pose === 2 ? 1.53 : 0, 0, dt); p.hero.move(p.pose ? 0 : p.speed); p.hero.update(dt);

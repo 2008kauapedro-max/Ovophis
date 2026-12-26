@@ -6,6 +6,9 @@ let scene = null; const live = [];
 const ringGeo = new THREE.TorusGeometry(1, .035, 6, 40), haloGeo = new THREE.TorusGeometry(1, .012, 5, 40), lineGeo = new THREE.BoxGeometry(.035, .035, 1);
 const flat = o => new THREE.MeshBasicMaterial({ color:0xffffff, transparent:true, depthWrite:false, opacity:o, blending:THREE.AdditiveBlending });
 export const initFx = s => { scene = s; };
+let amount = 1;   // quantos efeitos pequenos aparecem (cai no gráfico Baixa e Média)
+export const setFxAmount = k => { amount = k; };
+export const fxCount = () => live.length;
 function add(obj, life, tick){ scene.add(obj); live.push({ obj, life, max:life, tick }); }
 // anel aberto de frente para a direção do movimento
 export function burst(x, y, z, angle, size = 1.6){
@@ -13,6 +16,7 @@ export function burst(x, y, z, angle, size = 1.6){
     add(m, .28, t => { m.scale.setScalar(size*k*(.35 + .9*(1 - (1-t)*(1-t)))); m.material.opacity = o*(1-t); }); }
 }
 export function streak(x, y, z, angle, length = 2.2){
+  if (Math.random() > amount) return;
   const m = new THREE.Mesh(lineGeo, flat(.75)); m.rotation.y = angle; if (Math.random() < .6) m.material.color.set(0x9fd8ff); length *= .6 + Math.random()*.8; y += (Math.random()-.5)*.2;
   add(m, .24, t => { const l = length*(1 - t*.7); m.scale.set(1 - t, 1 - t, l); m.position.set(x - Math.sin(angle)*l/2, y, z - Math.cos(angle)*l/2); m.material.opacity = .75*(1-t); });
 }
@@ -30,6 +34,7 @@ export function updateFx(dt){
 const bit = new THREE.BoxGeometry(.04, .04, .22), domeGeo = new THREE.SphereGeometry(1, 24, 14, 0, Math.PI*2, 0, Math.PI/2), starGeo = new THREE.OctahedronGeometry(1, 0);
 const tone = (color, o) => { const m = flat(o); m.color.set(color); m.side = THREE.DoubleSide; return m; };
 export function sparks(x, y, z, n = 10, color = 0xffc44a){
+  n = Math.ceil(n*amount);
   for (let i = 0; i < n; i++){ const m = new THREE.Mesh(bit, tone(color, 1)), v = new THREE.Vector3(Math.random()-.5, Math.random()*.7, Math.random()-.5).normalize().multiplyScalar(3 + Math.random()*5);
     add(m, .2 + Math.random()*.25, t => { m.position.set(x + v.x*t*.45, y + v.y*t*.45 - t*t*.7, z + v.z*t*.45); m.lookAt(x + v.x, y + v.y - t*3, z + v.z); m.material.opacity = 1 - t*t; }); }
 }

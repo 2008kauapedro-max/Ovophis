@@ -1,6 +1,7 @@
 // Itens: cada peça tem vários formatos (forge.js) x materiais x raridades. Só tralhas e poção usam modelos prontos.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SHAPES, forge } from './forge.js';
@@ -101,7 +102,7 @@ export function loot(lv, boss){
 /* ---------- 3D ---------- */
 const geos = {};
 export async function loadItems(){
-  const gl = new GLTFLoader();
+  const gl = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   await Promise.all([textures(), ...[...Object.keys(BASES).filter(b => !SHAPES[b]), 'pocao'].map(async n => {
     const g = await gl.loadAsync(`assets/i/${n}.glb`); g.scene.updateMatrixWorld(true); const parts = [];
     g.scene.traverse(o => { if (!o.isMesh) return; const geo = toCreasedNormals(o.geometry.clone().applyMatrix4(o.matrixWorld), .7); uvs(geo); parts.push({ geo, role:o.material.name }); });

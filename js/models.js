@@ -1,12 +1,13 @@
 // Monstros 3D animados (modelos da Quaternius, licença CC0).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 const NAMES = ['greenblob','pinkblob','yeti','demon_s','mushroomking','orc','orc_skull','frog','dino','dragon','dragon_evolved','demon','goleling','goleling_evolved','squidle','ghost'];
 const lib = {};
 export async function loadMonsters(){
-  const gl = new GLTFLoader();
+  const gl = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   await Promise.all(NAMES.map(async n => {
     const g = await gl.loadAsync(`assets/m/q/${n}.glb`);
     // mede o bicho uma vez, parado
