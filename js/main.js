@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { loadAll, HEROES, COLORS } from './assets.js';
 import { buildArea, AREAS, glow } from './world.js';
-import { Hero, makeDust, Snake, STAGES, stageOf, makeSlime, makeWolf, makeEgg } from './actors.js';
+import { Hero, makeDust, makeSlime, makeWolf, makeEgg } from './actors.js';
+import { Snake, STAGES, stageOf } from './snake.js';
 import { data, save, wipe } from './save.js';
 import { initHud, apply as applyHud, startEdit, isEditing } from './hud.js';
 
@@ -10,7 +11,7 @@ const touch = matchMedia('(pointer:coarse)').matches;
 
 /* ---------- cena ---------- */
 const renderer = new THREE.WebGLRenderer({ canvas:$('game'), antialias:true, powerPreference:'high-performance' });
-const scene = new THREE.Scene(); scene.background = new THREE.Color(0x87ceeb); scene.fog = new THREE.Fog(0x87ceeb, 30, 70);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x87ceeb); scene.fog = new THREE.Fog(0x87ceeb, 38, 95);
 const dust = makeDust(scene);
 const camera = new THREE.PerspectiveCamera(45, 1, .5, 200);
 const hemi = new THREE.HemisphereLight(0xdfefff, 0x6a5a3a, 1.6); scene.add(hemi);
@@ -21,7 +22,7 @@ const stars = (() => { const p = []; for (let i = 0; i < 350; i++){ const a = i*
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
   const s = new THREE.Points(g, new THREE.PointsMaterial({ color:0xffffff, size:1.6, sizeAttenuation:false, transparent:true, fog:false })); scene.add(s); return s; })();
 
-let zoom = 1;
+let zoom = 1, yaw = Math.PI, pitch = .34, blockHold = false, shots = [];
 function resize(){
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
@@ -100,6 +101,7 @@ function spawnAll(){
 
 function enterArea(id, at){
   P.vx = P.vz = P.y = P.vy = 0; P.slam = false; P.comboT = 0; P.hitQueue = [];
+  blockHold = false; shots.forEach(o => o.obj.removeFromParent()); shots = [];
   duel = null;
   enemies.forEach(removeEnemy); enemies = [];
   npcActors.forEach(n => { n.label.remove(); n.hero?.dispose(); if (!n.hero){ n.group.removeFromParent(); n.group.traverse(o => o.material?.dispose()); } }); npcActors = [];
@@ -113,6 +115,7 @@ function enterArea(id, at){
   for (const p of area.portals) npcActors.push({ id:'portal', portal:p, x:p.x, z:p.z, group:new THREE.Group(), label:makeLabel('➜ ' + p.label, false, '#8ee8ff') });
   spawnAll();
   P.pos.set(at ? at.x : 0, 0, at ? at.z : 5); P.hitQueue = []; snake && snake.place(P.pos.x+1.4, P.pos.z+1);
+  yaw = P.face;
   const A = AREAS[id]; $('ban-t').textContent = A.nome; $('ban-s').textContent = A.sub; $('banner').classList.add('on'); setTimeout(() => $('banner').classList.remove('on'), 2300);
 }
 function travel(to){
@@ -121,7 +124,7 @@ function travel(to){
   setTimeout(() => {
     const order = ['cidade','floresta','vulcao'], forward = order.indexOf(to) > order.indexOf(from);
     const z = to === 'cidade' ? 21 : to === 'vulcao' ? -20 : forward ? -23 : 23;
-    enterArea(to, { x:0, z }); P.face = z < 0 ? 0 : Math.PI;
+    enterArea(to, { x:0, z }); P.face = yaw = z < 0 ? 0 : Math.PI;
     $('fade').style.opacity = 0; traveling = false; save();
   }, 320);
 }
@@ -141,14 +144,37 @@ const COMBOS = {
 };
 function attack(){
   if (!canAct() || P.atkCd > 0 || P.slam) return;
-  const e = nearest(3.6); if (e) P.face = Math.atan2(e.x-P.pos.x, e.z-P.pos.z);
-  const dmg = 18 + stageOf(data.xp)*4;
+  const dmg = 18 + stageOf(data.xp)*4, mage = data.skin === 'mage';
+  const e = mage ? aimed(15) : nearest(3.6);
+  if (e) P.face = Math.atan2(e.x-P.pos.x, e.z-P.pos.z); else if (!touch) P.face = yaw;
   if (P.y > .25){ P.slam = true; P.atkCd = .6; P.vy = Math.min(P.vy, -6); hero.act('1H_Melee_Attack_Chop', .55, 1.7); beep(200,.12,'sawtooth'); return; }
   P.combo = P.comboT > 0 ? (P.combo + 1) % 3 : 0; P.comboT = .9; const last = P.combo === 2;
   P.atkCd = last ? .65 : .38;
   hero.act((COMBOS[data.skin] || COMBOS.other)[P.combo], last ? .55 : .42, last ? 1.6 : 1.9); beep(220 + P.combo*70,.07,'sawtooth');
+  if (mage){ P.hitQueue.push({ t:.18, spell:{ face:P.face, dmg: last ? dmg*1.7 : dmg, big:last } }); return; }
   if (!e || Math.hypot(e.x-P.pos.x, e.z-P.pos.z) > 1.4){ const v = last ? 7 : 4; P.vx = Math.sin(P.face)*v; P.vz = Math.cos(P.face)*v; }
   P.hitQueue.push({ t:.2, dmg: last ? dmg*1.6 : dmg, range: last ? 3 : 2.7 });
+}
+// inimigo mais perto de onde a câmera está olhando
+function aimed(range){
+  const cone = e => Math.cos(Math.atan2(e.x-P.pos.x, e.z-P.pos.z) - yaw) > (touch ? -1 : .8);
+  return enemies.filter(e => !e.gone && cone(e)).map(e => [Math.hypot(e.x-P.pos.x, e.z-P.pos.z), e]).filter(a => a[0] < range).sort((a,b) => a[0]-b[0])[0]?.[1];
+}
+function cast({ face, dmg, big }){
+  const color = big ? 0xff7ae0 : 0x7ad8ff, obj = new THREE.Group();
+  obj.add(new THREE.Mesh(new THREE.IcosahedronGeometry(big ? .34 : .2, 1), new THREE.MeshBasicMaterial({ color })), glow(color, big ? 2.6 : 1.6));
+  obj.position.set(P.pos.x + Math.sin(face)*.8, 1.3, P.pos.z + Math.cos(face)*.8); scene.add(obj);
+  shots.push({ obj, vx:Math.sin(face)*19, vz:Math.cos(face)*19, life:.85, dmg, big }); beep(big ? 520 : 760, .12, 'triangle', .06);
+}
+function updateShots(dt){
+  for (const o of shots.slice()){
+    o.life -= dt; const p = o.obj.position; p.x += o.vx*dt; p.z += o.vz*dt; o.obj.rotation.y += dt*9;
+    const hit = enemies.find(e => !e.gone && Math.hypot(e.x-p.x, e.z-p.z) < (e.type === 'chefe' ? 1.9 : 1));
+    if (!hit && o.life > 0) continue;
+    if (hit){ dust.puff(p.x, p.z, o.big ? 10 : 4, o.big ? 1 : .4, .18);
+      if (o.big) enemies.slice().forEach(e => Math.hypot(e.x-p.x, e.z-p.z) < 2.6 && damageEnemy(e, o.dmg)); else damageEnemy(hit, o.dmg); }
+    o.obj.removeFromParent(); shots.splice(shots.indexOf(o), 1);
+  }
 }
 function skill(){
   if (!canAct() || P.skillCd > 0) return;
@@ -200,9 +226,13 @@ function collect(d){
   }
   save(); return true;
 }
+function take(d){ if (!drops.includes(d)) return; if (!collect(d)) return toast('Mochila cheia'); d.obj.removeFromParent(); drops.splice(drops.indexOf(d),1); }
 function hurtPlayer(dmg, from){
   if (hero.dead || P.invul > 0) return;
   if (from && P.y > .7){ float(P.pos.x, 2.6, P.pos.z, 'Pulou!', '#9fe8ff'); P.invul = .2; return; }
+  if (P.blocking && from && from.x !== undefined && Math.cos(Math.atan2(from.x-P.pos.x, from.z-P.pos.z) - P.face) > 0){
+    dmg *= .25; float(P.pos.x, 2.7, P.pos.z, '🛡️ Defendeu', '#9fe8ff'); hero.act('Block_Hit', .25, 1.4); beep(900,.06,'square');
+  }
   P.hp -= dmg; float(P.pos.x, 2.2, P.pos.z, '-' + Math.round(dmg), '#ff5d6e'); beep(110,.15,'sawtooth',.07);
   $('hurt').style.opacity = .7; setTimeout(() => $('hurt').style.opacity = 0, 180); P.invul = .25;
   if (P.hp > 0) return;
@@ -234,11 +264,11 @@ function endDuel(win){
 const el = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
 const btn = (text, fn, cls) => { const b = el('button', text, cls); b.onclick = () => { beep(600,.04,'sine'); fn(); }; return b; };
 function openModal(title, fill, locked){
-  keys.clear(); resetJoy();
+  keys.clear(); resetJoy(); blockHold = false; waiting = null; if (document.pointerLockElement) document.exitPointerLock();
   $('m-title').textContent = title; $('m-body').replaceChildren(); fill($('m-body'));
   $('m-close').classList.toggle('hidden', !!locked); $('modal').classList.remove('hidden');
 }
-function closeModal(){ $('modal').classList.add('hidden'); }
+function closeModal(){ waiting = null; $('modal').classList.add('hidden'); }
 $('m-close').onclick = closeModal;
 function itemRow(i, action){ const r = el('div', undefined, 'item ' + LOOT[i].r); r.append(el('span', `${LOOT[i].nome} · ${LOOT[i].v} 🪙`)); if (action) r.append(action); return r; }
 function openBag(){
@@ -287,7 +317,13 @@ function openSettings(){
     b.append(el('p','Gráficos (se travar, use Leve)','note'), q);
     b.append(btn(data.sound ? '🔊 Som ligado' : '🔇 Som desligado', () => { data.sound = !data.sound; save(); openSettings(); }));
     b.append(btn('🌗 Adiantar o horário', () => { data.time = (data.time + .25) % 1; save(); closeModal(); }));
-    b.append(el('p','PC: WASD anda · J ou clique ataca · K cobra · Espaço pula (atacar no ar dá um golpe forte) · Shift esquiva · Q poção · E interage · rodinha dá zoom','note'));
+    if (!touch){
+      b.append(el('p','Controles — clique e aperte a tecla nova (Tab abre e fecha as opções; Esc solta o mouse)','note'));
+      for (const [id, nome] of ACTIONS){ const r = el('div', undefined, 'item'), k = btn(waiting === id ? 'Aperte…' : keyName(KEYS[id]), () => { setTimeout(() => { waiting = id; k.textContent = 'Aperte…'; }, 0); }); r.append(el('span', nome), k); b.append(r); }
+      b.append(btn('Voltar controles ao padrão', () => { for (const x of ACTIONS) KEYS[x[0]] = x[2]; data.keys = KEYS; save(); openSettings(); }));
+    }
+    const sens = el('input'); sens.type = 'range'; sens.min = .4; sens.max = 2.2; sens.step = .1; sens.value = data.sens || 1; sens.oninput = () => { data.sens = +sens.value; save(); };
+    b.append(el('p', touch ? 'Sensibilidade da câmera (arraste na tela para girar)' : 'Sensibilidade do mouse', 'note'), sens);
     let armed = false; const r = btn('Apagar progresso', () => { if (!armed){ armed = true; r.textContent = 'Toque de novo para apagar tudo'; return; } wipe(); location.reload(); });
     b.append(r);
   });
@@ -295,7 +331,8 @@ function openSettings(){
 function use(){
   if (!canAct() || !nearUse) return;
   const n = nearUse;
-  if (n.id === 'portal') travel(n.portal.to);
+  if (n.id === 'drop') take(n.d);
+  else if (n.id === 'portal') travel(n.portal.to);
   else if (n.id === 'mercado') openMarket();
   else if (n.id === 'bau') openBank();
   else if (n.id === 'roupa') openWardrobe();
@@ -305,18 +342,57 @@ function use(){
 /* ---------- controles ---------- */
 const keys = new Set(), joy = { x:0, y:0, id:null };
 function resetJoy(){ joy.x = joy.y = 0; joy.id = null; $('knob').style.transform = ''; }
+// cada ação tem uma tecla (ou botão do mouse) que dá para trocar nas opções
+const ACTIONS = [['up','Andar para frente','KeyW'], ['down','Andar para trás','KeyS'], ['left','Andar para a esquerda','KeyA'], ['right','Andar para a direita','KeyD'],
+  ['attack','Atacar','Mouse0'], ['block','Defender / coletar','Mouse2'], ['jump','Pular','Space'], ['dodge','Esquivar','ShiftLeft'],
+  ['skill','Ataque da cobra','KeyF'], ['potion','Usar poção','KeyQ'], ['use','Interagir / coletar','KeyE'], ['bag','Mochila','KeyI']];
+const KEYS = Object.assign(Object.fromEntries(ACTIONS.map(a => [a[0], a[2]])), data.keys);
+const ALT = { ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right', KeyJ:'attack', KeyK:'skill' };
+const actionOf = code => ACTIONS.find(a => KEYS[a[0]] === code)?.[0] || ALT[code];
+const NAMES = { Mouse0:'Botão esquerdo', Mouse1:'Botão do meio', Mouse2:'Botão direito', Space:'Espaço', ShiftLeft:'Shift', ControlLeft:'Ctrl', AltLeft:'Alt' };
+function keyName(c){ return NAMES[c] || c.replace(/^(Key|Digit)/, '').replace('Arrow', 'Seta '); }
+const code = e => e.code.replace(/^(Shift|Control|Alt)Right$/, '$1Left');
+let waiting = null;   // ação esperando uma tecla nova
+function bind(c){
+  const act = waiting; waiting = null;
+  if (c !== 'Escape' && c !== 'Tab'){ const other = ACTIONS.find(a => KEYS[a[0]] === c)?.[0]; if (other) KEYS[other] = KEYS[act]; KEYS[act] = c; data.keys = KEYS; save(); }
+  openSettings();
+}
+function start(a){
+  if (a === 'up' || a === 'down' || a === 'left' || a === 'right') return keys.add(a);
+  if (a === 'block'){ if (nearUse && canAct()) return use(); blockHold = true; return; }
+  ({ attack, jump, dodge, skill, potion, use, bag:() => mode === 'play' && canAct() && openBag() })[a]?.();
+}
+function stop(a){ keys.delete(a); if (a === 'block') blockHold = false; }
 addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT' || isEditing()) return;
-  const k = e.code;
-  if (k === 'Escape'){ if (!hero?.dead) closeModal(); return; }
-  if (/^(Key[WASD]|Arrow)/.test(k)) keys.add(k);
-  if (k === 'Space'){ e.preventDefault(); if (!e.repeat) jump(); }
-  if (/^(Shift|KeyL)/.test(k) && !e.repeat) dodge();
-  if (e.repeat) return;
-  if (k === 'KeyJ') attack(); if (k === 'KeyK') skill(); if (k === 'KeyQ') potion(); if (k === 'KeyE') use(); if (k === 'KeyI' && mode === 'play') openBag();
+  if (waiting){ e.preventDefault(); if (!e.repeat) bind(code(e)); return; }
+  if (e.target.tagName === 'INPUT' && e.target.type !== 'range' || isEditing()) return;
+  if (e.code === 'Tab'){ e.preventDefault(); if (mode === 'play' && !hero.dead && !e.repeat) $('modal').classList.contains('hidden') ? openSettings() : closeModal(); return; }
+  if (e.code === 'Escape'){ if (!hero?.dead) closeModal(); return; }
+  const a = actionOf(code(e)); if (!a) return;
+  e.preventDefault(); if (!e.repeat) start(a);
 });
-addEventListener('keyup', e => keys.delete(e.code));
-addEventListener('blur', () => { keys.clear(); resetJoy(); });
+addEventListener('mousedown', e => {
+  if (waiting){ e.preventDefault(); e.stopPropagation(); bind('Mouse' + e.button); return; }
+  if (e.target !== $('game') || isEditing() || mode !== 'play' || touch) return;
+  e.preventDefault(); if (!canAct()) return;
+  if (document.pointerLockElement !== $('game')){ try { $('game').requestPointerLock()?.catch?.(() => {}); } catch (x) {} }
+  const a = actionOf('Mouse' + e.button); if (a) start(a);
+}, true);
+addEventListener('mouseup', e => { const a = actionOf('Mouse' + e.button); if (a) stop(a); });
+function turnCamera(dx, dy, k){ const v = k*(data.sens || 1); yaw -= dx*v; pitch = THREE.MathUtils.clamp(pitch + dy*v*.8, .06, 1.15); }
+addEventListener('mousemove', e => {
+  if (mode !== 'play' || touch || !$('modal').classList.contains('hidden')) return;
+  if (document.pointerLockElement === $('game')) turnCamera(e.movementX, e.movementY, .0026);
+  else if (e.buttons && e.target === $('game')) turnCamera(e.movementX, e.movementY, .006);
+});
+// no celular: arrastar o dedo na tela (fora dos botões) gira a câmera
+let look = null;
+$('game').addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse' && !look) look = { id:e.pointerId, x:e.clientX, y:e.clientY }; });
+addEventListener('pointermove', e => { if (!look || e.pointerId !== look.id || mode !== 'play' || isEditing()) return; turnCamera(e.clientX - look.x, e.clientY - look.y, .008); look.x = e.clientX; look.y = e.clientY; });
+for (const t of ['pointerup','pointercancel']) addEventListener(t, e => { if (look && e.pointerId === look.id) look = null; });
+addEventListener('keyup', e => { const a = actionOf(code(e)); if (a) stop(a); });
+addEventListener('blur', () => { keys.clear(); blockHold = false; look = null; resetJoy(); });
 const jel = document.querySelector('.joy');
 function joyMove(e){
   const r = jel.getBoundingClientRect(), max = r.width*.36;
@@ -333,8 +409,9 @@ const tap = (id, fn) => $(id).addEventListener('click', () => { if (!isEditing()
 // pointerup: funciona mesmo com o outro dedo segurando o analógico
 $('b-use').addEventListener('pointerup', () => { if (!isEditing()) use(); }); tap('b-bag', openBag); tap('b-cfg', openSettings);
 tap('b-full', () => { try { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())?.catch(() => toast('Tela cheia não disponível aqui')); } catch (e) { toast('Tela cheia não disponível aqui'); } });
-$('game').addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button === 0) attack(); });
-addEventListener('wheel', e => { if ($('modal').classList.contains('hidden')) zoom = THREE.MathUtils.clamp(zoom + Math.sign(e.deltaY)*.08, .7, 1.35); }, { passive:true });
+$('b-block').addEventListener('pointerdown', e => { e.preventDefault(); if (isEditing()) return; try { e.target.setPointerCapture(e.pointerId); } catch (x) {} blockHold = true; });
+for (const t of ['pointerup','pointercancel','lostpointercapture']) $('b-block').addEventListener(t, () => blockHold = false);
+addEventListener('wheel', e => { if ($('modal').classList.contains('hidden')) zoom = THREE.MathUtils.clamp(zoom + Math.sign(e.deltaY)*.08, .7, 1.5); }, { passive:true });
 addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'play') save(); });
 
@@ -356,19 +433,22 @@ function updatePlay(dt, t){
   if (paused){ hero.update(hero.dead ? dt : dt*.4); npcActors.forEach(n => n.hero?.update(dt)); return; }
   P.atkCd -= dt; P.skillCd -= dt; P.dodgeCd -= dt; P.invul -= dt;
   let mx = joy.x, mz = joy.y;
-  if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1; if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
-  if (keys.has('KeyW') || keys.has('ArrowUp')) mz -= 1; if (keys.has('KeyS') || keys.has('ArrowDown')) mz += 1;
+  if (keys.has('left')) mx -= 1; if (keys.has('right')) mx += 1;
+  if (keys.has('up')) mz -= 1; if (keys.has('down')) mz += 1;
   const len = Math.hypot(mx,mz); if (len > 1){ mx /= len; mz /= len; }
+  // "frente" é para onde a câmera olha
+  [mx, mz] = [-Math.cos(yaw)*mx - Math.sin(yaw)*mz, Math.sin(yaw)*mx - Math.cos(yaw)*mz];
+  P.blocking = blockHold && !hero.dead && P.y === 0 && P.dodge <= 0; hero.guard(P.blocking);
   const moving = !hero.dead && len > .12;
   // embalo: arranca e para aos poucos; analógico pela metade = andar
-  const busy = hero.busy > 0 && P.y === 0, max = busy ? 2 : 6.2;
+  const busy = hero.busy > 0 && P.y === 0, max = busy || P.blocking ? 2.2 : 6.2;
   const k = 1 - Math.exp(-dt*(moving ? 11 : 14));
   P.vx += ((moving ? mx*max : 0) - P.vx)*k; P.vz += ((moving ? mz*max : 0) - P.vz)*k;
   if (hero.dead) P.vx = P.vz = 0;
   const speed = Math.hypot(P.vx, P.vz), bx = P.pos.x, bz = P.pos.z;
   if (speed > .05) walk(P.pos, P.vx*dt, P.vz*dt, .5);
   const real = dt ? Math.hypot(P.pos.x-bx, P.pos.z-bz)/dt : 0;
-  if (moving && !busy) P.face = Math.atan2(mx,mz);
+  if (P.blocking) P.face = yaw; else if (moving && !busy) P.face = Math.atan2(mx,mz);
   if (P.dodge > 0 && !hero.dead){ P.dodge -= dt; walk(P.pos, Math.sin(P.face)*13*dt, Math.cos(P.face)*13*dt, .5); }
   P.comboT -= dt;
   if (P.y > 0){
@@ -377,18 +457,20 @@ function updatePlay(dt, t){
       if (P.slam){ P.slam = false; if (!hero.dead){ dust.puff(P.pos.x, P.pos.z, 14, 1.3, .22); beep(90,.2,'sawtooth',.08); P.hitQueue.push({ t:0, dmg:32 + stageOf(data.xp)*7, range:3, around:true }); } } }
   }
   if (real > 4 && P.y === 0 && (P.step -= dt) <= 0){ P.step = .17; dust.puff(P.pos.x - Math.sin(P.face)*.3, P.pos.z - Math.cos(P.face)*.3, 1, .15); }
-  const before = hero.group.rotation.y, yaw = turn(before, P.face, dt*12);
-  const curve = dt ? Math.atan2(Math.sin(yaw-before), Math.cos(yaw-before))/dt : 0;
+  const before = hero.group.rotation.y, ang = turn(before, P.face, dt*12);
+  const curve = dt ? Math.atan2(Math.sin(ang-before), Math.cos(ang-before))/dt : 0;
   hero.move(real); hero.lean(P.y > 0 ? .08 : speed/6.2*.13, THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
-  hero.group.position.set(P.pos.x, P.y, P.pos.z); hero.group.rotation.y = yaw; hero.update(dt);
+  hero.group.position.set(P.pos.x, P.y, P.pos.z); hero.group.rotation.y = ang; hero.update(dt);
   for (const h of P.hitQueue) h.t -= dt;
   for (const h of P.hitQueue.filter(h => h.t <= 0)){
     if (hero.dead) break;
-    if (h.target){ if (enemies.includes(h.target)) damageEnemy(h.target, h.dmg); }
+    if (h.spell) cast(h.spell);
+    else if (h.target){ if (enemies.includes(h.target)) damageEnemy(h.target, h.dmg); }
     else enemies.slice().forEach(e => { const dx = e.x-P.pos.x, dz = e.z-P.pos.z, d = Math.hypot(dx,dz);
       if (d < h.range + (e.type === 'chefe' ? 1 : 0) && (h.around || d < 1.2 || Math.cos(Math.atan2(dx,dz) - P.face) > .2)) damageEnemy(e, h.dmg); });
   }
   P.hitQueue = P.hitQueue.filter(h => h.t > 0);
+  updateShots(dt);
   snake.update(dt, t, P.pos, P.face);
 
   for (const e of enemies.slice()){
@@ -412,8 +494,9 @@ function updatePlay(dt, t){
   for (const d of drops.slice()){
     d.t += dt; d.obj.rotation.y += dt*2; d.obj.position.y = .7 + Math.sin(d.t*3)*.15;
     const dist = Math.hypot(d.x-P.pos.x, d.z-P.pos.z);
-    if (!hero.dead && d.t > .4 && dist < 3){ d.x += (P.pos.x-d.x)*dt*6; d.z += (P.pos.z-d.z)*dt*6; d.obj.position.x = d.x; d.obj.position.z = d.z; }
-    if (!hero.dead && d.t > .4 && dist < 1 && collect(d)){ d.obj.removeFromParent(); drops.splice(drops.indexOf(d),1); }
+    const auto = d.what.essence;
+    if (auto && !hero.dead && d.t > .4 && dist < 3){ d.x += (P.pos.x-d.x)*dt*6; d.z += (P.pos.z-d.z)*dt*6; d.obj.position.x = d.x; d.obj.position.z = d.z; }
+    if (auto && !hero.dead && d.t > .4 && dist < 1) take(d);
   }
   if (area.lavas.some(l => Math.hypot(l.x-P.pos.x, l.z-P.pos.z) < l.r - .2) && P.invul <= 0 && P.y < .2){ hurtPlayer(9); P.invul = .5; }
   if (area.id === 'cidade' && !hero.dead) P.hp = Math.min(P.maxHp, P.hp + dt*8);
@@ -421,8 +504,10 @@ function updatePlay(dt, t){
   npcActors.forEach(n => n.hero?.update(dt));
   nearUse = null; let best = 3.2;
   for (const n of npcActors){ const d = Math.hypot(n.x-P.pos.x, n.z-P.pos.z); if (d < best && !(n.id === 'rival' && duel)){ best = d; nearUse = n; } }
+  let close = 2.4;
+  for (const d of drops){ if (d.what.essence) continue; const k = Math.hypot(d.x-P.pos.x, d.z-P.pos.z); if (k < close){ close = k; nearUse = { id:'drop', d, use:'Coletar' }; } }
   const u = $('b-use'); u.classList.toggle('off', !nearUse || hero.dead);
-  if (nearUse) u.textContent = (nearUse.id === 'portal' ? 'Ir: ' + nearUse.portal.label : nearUse.label && typeof nearUse.label === 'string' ? nearUse.label : nearUse.use) + (touch ? '' : ' (E)');
+  if (nearUse) u.textContent = (nearUse.id === 'portal' ? 'Ir: ' + nearUse.portal.label : nearUse.label && typeof nearUse.label === 'string' ? nearUse.label : nearUse.use) + (touch ? '' : ` (${keyName(KEYS.use)})`);
 }
 
 const DAY = [ // hora, céu, sol, luz do sol, luz do ambiente
@@ -450,13 +535,19 @@ function updateCamera(dt){
     camera.position.set(0, 2.6, portrait ? 10.5 : 6.4); camera.lookAt(0, 1.2, 0); camera.setViewOffset(innerWidth, innerHeight, side ? innerWidth*.22 : 0, portrait ? innerHeight*.3 : side ? (innerHeight < 520 ? 0 : -innerHeight*.06) : innerHeight*.18, innerWidth, innerHeight); return; }
   camera.clearViewOffset();
   if (mode === 'egg'){ camera.position.set(0, 3.4, portrait ? 10 : 7); camera.lookAt(0,.8,0); return; }
-  const z = zoom*(portrait ? 1.15 : .82);
-  ca.set(0); const tx = P.pos.x, ty = 9.6*z, tz = P.pos.z + 9*z, k = 1 - Math.pow(.0015, dt);
-  if (camera.position.distanceTo(new THREE.Vector3(tx,ty,tz)) > 15) camera.position.set(tx,ty,tz);
-  camera.position.lerp(new THREE.Vector3(tx,ty,tz), k);
-  camera.lookAt(camera.position.x, 1, camera.position.z - 9*z);
+  const dist = 7.2*zoom*(portrait ? 1.35 : 1), k = 1 - Math.pow(.00002, dt);
+  if (look_at.distanceTo(P.pos) > 8) look_at.copy(P.pos);
+  look_at.lerp(P.pos, k);
+  const ty = 1.9 + P.y*.5, fx = Math.sin(yaw)*Math.cos(pitch), fz = Math.cos(yaw)*Math.cos(pitch), fy = Math.sin(pitch);
+  // não deixa a câmera entrar nas casas
+  let d = dist;
+  for (let r = 1.5; r <= dist; r += .4){ const x = look_at.x - fx*r, z = look_at.z - fz*r;
+    if (ty + fy*r < 5 && area.obstacles.some(o => !o.ghost && o.r > 1.2 && Math.hypot(o.x-x, o.z-z) < o.r*.9)){ d = Math.max(2.2, r - .4); break; } }
+  camera.position.set(look_at.x - fx*d, ty + fy*d, look_at.z - fz*d);
+  camera.lookAt(look_at.x + fx*2, ty - fy*2 + .2, look_at.z + fz*2);
 }
 
+const look_at = new THREE.Vector3();
 const mini = $('mini').getContext('2d');
 let hudT = 0;
 function updateHud(dt){
@@ -479,7 +570,7 @@ function updateHud(dt){
   const dot = (x,z,r,c) => { mini.fillStyle = c; mini.beginPath(); mini.arc(110 + x*s, 110 + z*s, r, 0, 7); mini.fill(); };
   area.lavas.forEach(l => dot(l.x, l.z, l.r*s, '#ff6b1a88'));
   area.portals.forEach(p => dot(p.x,p.z,9,'#5ac8ff')); npcActors.forEach(n => n.id !== 'portal' && dot(n.x,n.z,7,'#ffd666'));
-  enemies.forEach(e => !e.gone && dot(e.x,e.z,e.type === 'chefe' ? 10 : 5,'#ff5468')); dot(P.pos.x,P.pos.z,8,'#fff');
+  enemies.forEach(e => !e.gone && dot(e.x,e.z,e.type === 'chefe' ? 10 : 5,'#ff5468')); dot(P.pos.x,P.pos.z,8,'#fff'); dot(P.pos.x + Math.sin(yaw)*11/s, P.pos.z + Math.cos(yaw)*11/s, 4, '#fff');
 }
 
 let last = performance.now(), saveT = 0;
@@ -549,5 +640,5 @@ loadAll(p => { $('load-bar').style.width = p*100 + '%'; $('load-pc').textContent
   $('in-name').value = data.name; $('in-adult').checked = data.adult;
   if (data.started) $('b-start').textContent = 'Continuar';
   refreshCreate();
-  window.__game = { P, data, get area(){ return area; }, get enemies(){ return enemies; }, get hero(){ return hero; }, get mode(){ return mode; }, travel, hurtPlayer, damageEnemy };
+  window.__game = { P, data, get area(){ return area; }, get enemies(){ return enemies; }, get hero(){ return hero; }, get mode(){ return mode; }, travel, hurtPlayer, damageEnemy, newSnake };
 }).catch(err => { console.error(err); clearInterval(tipTimer); $('load-tx').textContent = 'Não consegui carregar os modelos. Recarregue a página.'; });
