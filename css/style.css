@@ -302,3 +302,12 @@ body.no-names .lb{font-size:0}
 .where-tx{color:#9fe8ff;font-weight:800}
 .item.quest{flex-wrap:wrap}
 #b-prone{background:#3a3264}#b-prone.on{animation:blink .55s ease-in-out infinite alternate}
+
+.merged{display:none!important}
+.combo{display:flex;align-items:center;justify-content:center;gap:1px;box-shadow:0 0 0 2px #ffd666aa}.combo .duo{width:42%;height:42%}.combo.on{animation:pisca .5s infinite alternate}
+@keyframes pisca{to{filter:brightness(1.8)}}
+#editbar div{flex-wrap:wrap}
+.merge{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}.merge label{display:flex;align-items:center;gap:8px;padding:10px;border-radius:12px;background:#3a3264;cursor:pointer}
+.merge input{width:20px;height:20px;accent-color:#8b7ad8}.merge input:disabled+span{opacity:.4}
+.pic{position:relative}.pic em{position:absolute;left:2px;right:2px;bottom:2px;font:800 11px Nunito,sans-serif;font-style:normal;text-shadow:0 1px 3px #000,0 0 3px #000}
+.pic.locked img{filter:brightness(.35) saturate(.4)}.pic .lk{position:absolute;top:6px;right:6px;width:18px;height:18px;color:#ffd666}

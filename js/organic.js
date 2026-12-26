@@ -46,7 +46,7 @@ export function limb(parent, pts, r0, r1, top, bottom = top, { bulge = 0, mottle
     const g = new THREE.TubeGeometry(curve, T, 1, R, false), p = g.attributes.position, v = new THREE.Vector3(), c = new THREE.Vector3();
     for (let i = 0; i <= T; i++){ const t = i/T; curve.getPointAt(t, c);
       // pontas fechadas e arredondadas
-      const cap = Math.min(1, Math.sqrt(Math.min(t, 1-t)*14 + .02)), r = (r0 + (r1-r0)*t + bulge*Math.sin(t*Math.PI))*cap*(ridges ? 1 + .09*Math.abs(Math.sin(t*Math.PI*ridges)) : 1);
+      const d = Math.min(1, Math.min(t, 1-t)/.13), cap = Math.max(.04, Math.sqrt(1 - (1-d)*(1-d))), r = (r0 + (r1-r0)*t + bulge*Math.sin(t*Math.PI))*cap*(ridges ? 1 + .09*Math.abs(Math.sin(t*Math.PI*ridges)) : 1);
       for (let j = 0; j <= R; j++){ const n = i*(R+1) + j; v.fromBufferAttribute(p, n).sub(c).multiplyScalar(r*(1 + rough*noise(c.x*5 + Math.cos(j/R*6.283)*2, c.y*5, c.z*5 + Math.sin(j/R*6.283)*2))).add(c); p.setXYZ(n, v.x, v.y, v.z); } }
     g.computeVertexNormals(); weld(g); return paint(g, top, bottom, mottle);
   });

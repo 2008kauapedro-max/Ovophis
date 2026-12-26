@@ -6,9 +6,10 @@ import { PARTS, SKINS, HAIRS, part, copy, fromOld, random } from './look.js';
 import { buildWorld, AREAS, glow, ground, biomeAt } from './world.js';
 import { makeSpider, makeScorpion, makeGolem, makeYeti, makeBat, makeWorm, makeEnt } from './monsters.js';
 import { reveal, drawMini, drawFull } from './map.js';
-import { Hero, makeDust, makeSlime, makeWolf, makeEgg } from './actors.js';
+import { Hero, makeDust, makeSlime, makeEgg } from './actors.js';
+import { makeWolf, makeBear, makeLion, makeDragon } from './beasts.js';
 import { Snake, STAGES, stageOf, levelOf } from './snake.js';
-import { makePet, petStats, PETS } from './pet.js';
+import { makePet, petStats, PETS, PRICE, PET_OF } from './pet.js';
 import { DUNGEONS, buildPortals, buildChests } from './dungeons.js';
 import './noemoji.js';
 import { svg } from './icons.js';
@@ -18,7 +19,7 @@ import { partImage, petImage } from './thumbs.js';
 import { data, save, wipe } from './save.js';
 import * as social from './social.js';
 import { play, ambient, step } from './sound.js';
-import { initHud, apply as applyHud, startEdit, isEditing } from './hud.js';
+import { initHud, draggable, apply as applyHud, startEdit, isEditing } from './hud.js';
 
 const $ = id => document.getElementById(id);
 const touch = matchMedia('(pointer:coarse)').matches;
@@ -48,6 +49,9 @@ const stars = (() => { const p = []; for (let i = 0; i < 350; i++){ const a = i*
   const s = new THREE.Points(g, new THREE.PointsMaterial({ color:0xffffff, size:1.6, sizeAttenuation:false, transparent:true, fog:false })); scene.add(s); return s; })();
 
 let trauma = 0, freeze = 0;   // tremor da tela e pausa de impacto
+// cada pet tem a própria experiência
+data.pets ||= { cobra:true, [data.petKind]:true }; data.petXp ||= { [data.petKind]:data.xp }; data.hunted ||= {};
+const petXp = () => data.petXp[data.petKind] || 0, gainXp = n => { data.xp += n; data.petXp[data.petKind] = petXp() + n; };
 const lvl = () => levelOf(data.xp).lv, maxHp = () => 100 + (lvl()-1)*7 + gear('hp');
 const shake = v => { if (data.shake) trauma = Math.min(1, trauma + v); };
 let zoom = 1, yaw = Math.PI, pitch = .34, blockHold = false, shots = [];
@@ -103,20 +107,23 @@ function newHero(){
   if (old){ hero.group.position.copy(old.group.position); hero.group.rotation.y = old.group.rotation.y; old.dispose(); }
   scene.add(hero.group);
 }
-function newSnake(){ snake?.dispose(); snake = makePet(data.petKind, stageOf(data.xp)); snake.solid = area?.obstacles; scene.add(snake.group); snake.place(P.pos.x + 1.4, P.pos.z + 1); petIcons(); }
-function petIcons(){ const k = PETS[data.petKind] ? data.petKind : 'cobra', face = k === 'cobra' && stageOf(data.xp) >= 8 ? 'dragao' : k;
+function newSnake(){ snake?.dispose(); snake = makePet(data.petKind, stageOf(petXp())); snake.solid = area?.obstacles; scene.add(snake.group); snake.place(P.pos.x + 1.4, P.pos.z + 1); petIcons(); }
+function petIcons(){ const k = PETS[data.petKind] ? data.petKind : 'cobra', face = k === 'cobra' && stageOf(petXp()) >= 8 ? 'dragao' : k;
   $('b-skill').querySelector('.ico')?.remove(); $('b-skill').insertAdjacentHTML('afterbegin', svg(face)); $('s-ico').innerHTML = svg(face, 'mini-ico'); }
 // vida do pet e o que ele está fazendo
 const pet = { hp:100, max:100, down:0, fight:false, target:null, cd:0, a:0 };
 const petAlive = () => pet.down <= 0;
-function petReset(){ pet.max = petStats(lvl(), stageOf(data.xp)).hp; pet.hp = pet.max; pet.down = 0; pet.fight = false; pet.target = null; }
+function petReset(){ pet.max = petStats(lvl(), stageOf(petXp())).hp; pet.hp = pet.max; pet.down = 0; pet.fight = false; pet.target = null; }
 function petCommand(){
   if (!canAct()) return;
   if (pet.fight){ pet.fight = false; pet.target = null; toast('Seu pet voltou pra perto de você'); return play('click', .5); }
   if (!petAlive()) return toast(`Pet desmaiado: volta em ${Math.ceil(pet.down)}s`);
   const e = nearest(12); if (!e) return toast('Nenhum monstro por perto');
   pet.fight = true; pet.target = e; play('snake', .8);
-  if (P.skillCd <= 0){ P.skillCd = 5; snake.attack({ x:e.x, z:e.z }); play('skill', .4, 1.2); P.hitQueue.push({ t:.3, dmg:25 + lvl()*3 + stageOf(data.xp)*6, target:e, pet:true }); }
+  if (P.skillCd <= 0){ P.skillCd = 5; snake.attack({ x:e.x, z:e.z }); play('skill', .4, 1.2);
+    const ult = (P.uses = (P.uses || 0) + 1) % 3 === 0;
+    if (ult){ shake(.6); play('boom', .7); dust.puff(e.x, e.z, 14, 1.2, .3); float(e.x, 3.2, e.z, 'Golpe especial!', '#ffd23e'); }
+    P.hitQueue.push({ t:.3, dmg:(25 + lvl()*3 + stageOf(petXp())*6)*(ult ? 2.5 : 1), target:e, pet:true }); }
 }
 function petHurt(dmg, from){
   if (!petAlive()) return;
@@ -125,7 +132,7 @@ function petHurt(dmg, from){
   pet.hp = 0; pet.down = 20; pet.fight = false; pet.target = null; toast('Seu pet desmaiou! Volta em 20 segundos.'); play('lose', .4);
 }
 function updatePet(dt, t){
-  pet.max = petStats(lvl(), stageOf(data.xp)).hp;
+  pet.max = petStats(lvl(), stageOf(petXp())).hp;
   if (pet.down > 0){ pet.down -= dt; if (pet.down <= 0){ pet.hp = pet.max*.6; toast('Seu pet acordou'); } }
   let goal = null;
   if (pet.fight){
@@ -133,12 +140,13 @@ function updatePet(dt, t){
     if (!e || e.gone || !enemies.includes(e) || Math.hypot(e.x-P.pos.x, e.z-P.pos.z) > 22) e = pet.target = nearest(12) || null;
     if (!e) pet.fight = false;
     else { pet.a += dt*1.6; const r = e.r + .9 + snake.size; goal = { x:e.x + Math.sin(pet.a)*r, z:e.z + Math.cos(pet.a)*r };
-      if ((pet.cd -= dt) <= 0 && Math.hypot(e.x-snake.pos.x, e.z-snake.pos.z) < e.r + 2.4 + snake.size*3){ pet.cd = 1.4; snake.attack({ x:e.x, z:e.z }); P.hitQueue.push({ t:.2, dmg:petStats(lvl(), stageOf(data.xp)).dmg, target:e, pet:true }); } }
+      if ((pet.cd -= dt) <= 0 && Math.hypot(e.x-snake.pos.x, e.z-snake.pos.z) < e.r + 2.4 + snake.size*3){ pet.cd = 1.4; snake.attack({ x:e.x, z:e.z }); P.hitQueue.push({ t:.2, dmg:petStats(lvl(), stageOf(petXp())).dmg, target:e, pet:true }); } }
   } else if (petAlive()) pet.hp = Math.min(pet.max, pet.hp + dt*pet.max*(enemies.some(e => !e.gone && e.aggro > 0) ? .02 : .12));
   snake.update(dt, t, P.pos, P.face, goal);
   snake.group.rotation.z = petAlive() ? 0 : .12;
 }
 
+const beastEnemy = make => { const m = make(), up = m.update; m.update = (t, moving, wind) => up(t, moving, wind > 0 ? Math.min(1, wind*2) : 0); return m; };
 // r = tamanho do corpo, h = altura da barra de vida
 const TYPES = {
   slime:   { nome:'Gosminha', hp:45, dmg:7, sp:2.6, xp:8, coin:4, range:1.4, r:.3, h:1.8 },
@@ -157,10 +165,13 @@ const TYPES = {
   golemlava:{ nome:'Golem de Lava', hp:300, dmg:25, sp:2.1, xp:65, coin:48, range:2.6, r:1.2, h:4.4, make:() => makeGolem(0x33262a, 0xff6a14), s:1.1 },
   brejo:   { nome:'Monstro do Brejo', hp:230, dmg:19, sp:2.3, xp:50, coin:34, range:2.3, r:1, h:3.8, make:() => makeGolem(0x46583a, 0xc6ff3a), s:.9 },
   colosso: { nome:'⛰️ Colosso da Montanha', hp:1200, dmg:38, sp:1.9, xp:320, coin:300, range:4.6, r:2.8, h:10.5, make:() => makeGolem(0x8a7f6e, 0xffd23e), s:2.6, boss:true },
+  urso:    { nome:'Urso Pardo', hp:240, dmg:21, sp:3.0, xp:55, coin:34, range:2.3, r:1, h:3, make:() => beastEnemy(makeBear), s:1.45 },
+  leao:    { nome:'Leão do Deserto', hp:200, dmg:22, sp:4.3, xp:58, coin:36, range:2.1, r:.9, h:2.8, make:() => beastEnemy(makeLion), s:1.3 },
+  dragao:  { nome:'Dragão Selvagem', hp:520, dmg:30, sp:3.2, xp:140, coin:110, range:3.2, r:1.3, h:3.8, make:() => beastEnemy(makeDragon), s:1.7 },
   rival:   { nome:'Caio (ovo dourado)', hp:170, dmg:13, sp:3.8, xp:30, coin:20, range:1.8, r:.5, h:2.2, make:() => makeWolf(0xc99a3a), s:1.1 },
 };
-const POOL = { floresta:['slime','slime','lobo','aranha'], deserto:['escorp','escorp','esq'], neve:['lobogelo','lobogelo','golemgelo'],
-  vulcao:['guer','morcego','golemlava','esq'], pantano:['slime','aranha','brejo','morcego'] };
+const POOL = { floresta:['slime','slime','lobo','aranha','lobo','aranha','urso'], deserto:['escorp','escorp','esq','leao'], neve:['lobogelo','lobogelo','golemgelo'],
+  vulcao:['guer','morcego','golemlava','esq','morcego','guer','dragao'], pantano:['slime','aranha','brejo','morcego'] };
 const BOSSES = [['ent',-22,128], ['verme',140,26], ['yeti',-30,-140], ['chefe',-135,-10], ['colosso',68,-70]];
 const slain = new Map();   // chefões e monstros mortos não voltam na hora
 // monstros ficam mais fortes (e dão mais essência) quanto mais longe e perigoso o lugar
@@ -214,7 +225,7 @@ function enterBiome(id){
 function loadWorld(){
   area = buildWorld(); scene.add(area.group);
   for (const n of area.npcs){ const h = new Hero(n.kind, n.color, 2.1); h.group.position.set(n.x,0,n.z); h.group.rotation.y = Math.atan2(-n.x,-n.z); scene.add(h.group);
-    npcActors.push({ ...n, hero:h, group:h.group, label:makeLabel(n.nome, false, '#ffd666') }); }
+    npcActors.push({ ...n, use:n.label, hero:h, group:h.group, label:makeLabel(n.nome, false, '#ffd666') }); }
   const h = new Hero('barbarian', 5, 2.1); h.group.position.set(-4.5, ground(-4.5,70), 70); h.group.rotation.y = 1.2; scene.add(h.group);
   npcActors.push({ id:'rival', x:-4.5, z:70, hero:h, group:h.group, label:makeLabel('Caio · ovo dourado', false, '#ff9d5c'), use:'Desafiar (PvP)' });
   buildPortals(area.group, area.obstacles); chests = buildChests(area.group);
@@ -333,7 +344,7 @@ const staff = () => equipped('weapon') ? equipped('weapon').base === 'cajado' : 
 function attack(){
   if (!canAct() || P.atkCd > 0 || P.slam) return;
   if (P.crouch) setCrouch(false); if (P.prone) setProne(false);
-  const dmg = (16 + lvl()*1.6 + stageOf(data.xp)*2 + gear('atk'))*(buff('power') ? 1.3 : 1), style = weaponStyle(), mage = style === 'magic';
+  const dmg = (16 + lvl()*1.6 + stageOf(petXp())*2 + gear('atk'))*(buff('power') ? 1.3 : 1), style = weaponStyle(), mage = style === 'magic';
   const w = equipped('weapon'), fast = w?.speed || 1, reach = w?.range || 0;
   const e = mage ? aimed(15) : nearest(3.6 + reach);
   if (e) P.face = Math.atan2(e.x-P.pos.x, e.z-P.pos.z); else if (!touch) P.face = yaw;
@@ -434,7 +445,8 @@ function damageEnemy(e, dmg, byPet, big){
   dust.puff(e.x - Math.sin(a)*e.r, e.z - Math.cos(a)*e.r, crit ? 8 : 4, .35, .12);
   if (!byPet){ shake(crit ? .34 : .2); freeze = Math.max(freeze, crit ? .09 : .045); }
   if (e.hp > 0){ if (e.hero && !e.wind) e.hero.act('Hit_A', .3, 1.5); return; }
-  shake(e.boss ? .7 : .15); freeze = Math.max(freeze, e.boss ? .16 : .06); e.dying = .35; e.gone = e.dg ? 998 : e.boss ? 90 : 18; if (e.id) slain.set(e.id, clockT + e.gone); e.wind = 0; e.label.style.display = 'none'; data.kills++; quest('kill', e.type); for (const id of party) social.send(id, 'abate', { k:e.type });
+  shake(e.boss ? .7 : .15); freeze = Math.max(freeze, e.boss ? .16 : .06); e.dying = .35; e.gone = e.dg ? 998 : e.boss ? 90 : 18; if (e.id) slain.set(e.id, clockT + e.gone); e.wind = 0; e.label.style.display = 'none'; data.kills++; quest('kill', e.type);
+  const bicho = PET_OF[e.type]; if (bicho && !data.hunted[bicho]){ data.hunted[bicho] = true; if (!data.pets[bicho]) toast(`Novo pet liberado para comprar: ${PETS[bicho]} (veja em Personalizar)`); } for (const id of party) social.send(id, 'abate', { k:e.type });
   if (e.hero) e.hero.die();
   play('die', at(e.x, e.z, e.boss ? .9 : .55), e.boss ? .7 : 1.15);
   if (e.type === 'rival'){ endDuel(true); return; }
@@ -457,9 +469,9 @@ function dropAt(x, z, what){
   drops.push({ obj, x, z, what, t:0 });
 }
 function feed(n){
-  const before = stageOf(data.xp), was = lvl(); data.xp += n; float(P.pos.x, 2.6, P.pos.z, `✨ +${n}`, '#d8a8ff'); play('essence', .5);
+  const before = stageOf(petXp()), was = lvl(); gainXp(n); float(P.pos.x, 2.6, P.pos.z, `✨ +${n}`, '#d8a8ff'); play('essence', .5);
   if (lvl() > was){ P.maxHp = maxHp(); P.hp = P.maxHp; float(P.pos.x, 3.1, P.pos.z, `⬆️ Nível ${lvl()}`, '#ffe45a'); play('levelup', .7); quest('level'); }
-  if (stageOf(data.xp) > before){ newSnake(); shake(.4); toast(data.petKind === 'cobra' ? `Sua cobrinha evoluiu: ${STAGES[stageOf(data.xp)].nome}!` : `Seu ${PETS[data.petKind]} ficou maior e mais forte!`); play('evolve', .9, 1, .25); }
+  if (stageOf(petXp()) > before){ newSnake(); shake(.4); toast(data.petKind === 'cobra' ? `Sua cobrinha evoluiu: ${STAGES[stageOf(petXp())].nome}!` : `Seu ${PETS[data.petKind]} ficou maior e mais forte!`); play('evolve', .9, 1, .25); }
 }
 function collect(d){
   if (d.what.essence){
@@ -504,7 +516,7 @@ function startDuel(){
 }
 function endDuel(win){
   const e = duel.e; duel = null; data.points += win ? 20 : -15; P.hp = P.maxHp;
-  if (win){ data.coins += 25; data.xp += 25; if (snake.stage !== stageOf(data.xp)) newSnake(); }
+  if (win){ data.coins += 25; gainXp(25); if (snake.stage !== stageOf(petXp())) newSnake(); }
   removeEnemy(e); enemies = enemies.filter(x => x !== e); save(); play(win ? 'win' : 'lose', .8);
   toast(win ? 'Você venceu! +20 pontos' : 'Você perdeu o duelo: -15 pontos');
 }
@@ -619,7 +631,17 @@ function drawEditor(){
   };
   if (t === 'skin') swatches(opts, SKINS, L.skin, i => change(l => l.skin = i));
   else if (t === 'hair') swatches(opts, HAIRS, L.hair, i => change(l => l.hair = i));
-  else if (t === 'pet') pictures(Object.keys(PETS), data.petKind, petImage, k => { data.petKind = k; save(); if (snake) newSnake(); drawEditor(); play('click', .4); }, k => PETS[k]);
+  else if (t === 'pet'){
+    pictures(Object.keys(PETS), data.petKind, petImage, k => {
+      if (!data.pets[k]){
+        if (!data.hunted[k]) return toast(`Derrote um(a) ${PETS[k]} para liberar`);
+        if (data.coins < PRICE[k]) return toast(`Faltam ${PRICE[k] - data.coins} moedas`);
+        data.coins -= PRICE[k]; data.pets[k] = true; play('coin', .7);
+      }
+      data.petKind = k; save(); if (snake) newSnake(); drawEditor(); play('click', .4); }, k => PETS[k]);
+    Object.keys(PETS).forEach((k, i) => { const b = opts.children[i]; if (!b) return; const tag = el('em', data.pets[k] ? PETS[k] : data.hunted[k] ? `${PRICE[k]} moedas` : 'Derrote 1');
+      b.classList.toggle('locked', !data.pets[k]); b.append(tag); if (!data.pets[k]) b.insertAdjacentHTML('beforeend', svg('lock', 'lk')); });
+  }
   else pictures(PARTS[t].map(p => p.id), L[t], id => partImage(Object.assign(copy(L), { [t]:id, ...(t === 'head' && id === 'hooded' ? { hat:'none' } : {}), ...(t === 'hat' && L.head === 'hooded' && id !== 'none' ? { head:'rogue' } : {}), ...(t === 'face' && L.head === 'hooded' ? { head:'rogue' } : {}), ...(t === 'back' ? { cape:'none' } : {}), ...(t === 'boots' || t === 'legs' ? { cape:'none', shield:'none' } : {}) }), t),
     k => change(l => { l[t] = k; if (t === 'hat' && k !== 'none' && l.head === 'hooded') l.head = 'rogue'; if (t === 'head' && k === 'hooded') l.hat = 'none'; }), id => part(t, id).nome);
   if (COLORABLE.includes(t) && L[t] !== 'none') swatches(cols, COLORS.map(c => c.chip), L.colors[t] || 0, i => change(l => l.colors[t] = i));
@@ -665,7 +687,7 @@ function openSettings(){
         slider(`Sensibilidade ${quem} para cima e baixo (Y)`, sensOf('Y'), .2, 3, .1, n => n.toFixed(1) + 'x', n => { data.sensY = n; save(); }),
         toggle('Inverter câmera na vertical', !!data.invertY, k => set('invertY', k)));
       if (touch) b.append(choice('Analógico', [['fixo','Fixo no lugar'],['livre','Onde tocar']], data.joyMode, k => { data.joyMode = k; save(); applyHud(); }));
-      b.append(btn('Mover e redimensionar os botões (HUD)', () => { closeModal(); keys.clear(); resetJoy(); startEdit(); }, 'primary'));
+      b.append(btn('Mover e redimensionar os botões (HUD)', () => { closeModal(); keys.clear(); resetJoy(); startEdit(); }, 'primary'), btn('Mesclar botões', () => openMerge()));
       if (!touch){
         b.append(el('p','Clique na tecla e aperte a nova (pode ser o Tab). Esc solta o mouse e abre as configurações.','note'));
         for (const [id, nome] of ACTIONS){ const r = el('div', undefined, 'item'), k = btn(waiting === id ? 'Aperte…' : keyName(KEYS[id]), () => { setTimeout(() => { waiting = id; k.textContent = 'Aperte…'; }, 0); }); r.append(el('span', nome), k); b.append(r); }
@@ -708,16 +730,52 @@ const keys = new Set(), joy = { x:0, y:0, id:null };
 function resetJoy(){ joy.x = joy.y = 0; joy.id = null; $('knob').style.transform = ''; }
 // cada ação tem uma tecla (ou botão do mouse) que dá para trocar nas opções
 const ACTIONS = [['up','Andar para frente','KeyW'], ['down','Andar para trás','KeyS'], ['left','Andar para a esquerda','KeyA'], ['right','Andar para a direita','KeyD'],
-  ['attack','Atacar (ou clique esquerdo)','KeyF'], ['crouch','Agachar','Space'], ['prone','Deitar e rastejar','KeyZ'], ['block','Defender / coletar','Mouse2'], ['jump','Pular','KeyC'], ['dodge','Esquivar','ShiftLeft'],
+  ['attack','Atacar (ou clique esquerdo)','KeyF'], ['crouch','Agachar','Space'], ['prone','Deitar e rastejar','KeyZ'], ['block','Defender','Mouse2'], ['jump','Pular','KeyC'], ['dodge','Esquivar','ShiftLeft'],
   ['skill','Pet: atacar / voltar','KeyR'], ['potion','Usar poção','KeyQ'], ['use','Interagir / coletar','KeyE'], ['bag','Mochila','Tab'], ['map','Mapa','KeyM']];
 if (data.keysV !== 4){ data.keys = null; data.keysV = 4; }   // controles novos
 const KEYS = Object.assign(Object.fromEntries(ACTIONS.map(a => [a[0], a[2]])), data.keys);
 const ALT = { Mouse0:'attack', ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right', KeyJ:'attack', KeyI:'bag', KeyK:'skill', ControlLeft:'crouch' };
 const actionOf = code => ACTIONS.find(a => KEYS[a[0]] === code)?.[0] || ALT[code];
 const NAMES = { Mouse0:'Botão esquerdo', Mouse1:'Botão do meio', Mouse2:'Botão direito', Space:'Espaço', ShiftLeft:'Shift', ControlLeft:'Ctrl', AltLeft:'Alt' };
-function keyName(c){ return NAMES[c] || c.replace(/^(Key|Digit)/, '').replace('Arrow', 'Seta '); }
+function keyName(c){ if (!c) return 'Sem tecla'; return NAMES[c] || c.replace(/^(Key|Digit)/, '').replace('Arrow', 'Seta '); }
 const code = e => e.code.replace(/^(Shift|Control|Alt)Right$/, '$1Left');
 let waiting = null;   // ação esperando uma tecla nova
+
+/* ---------- botões mesclados: um botão faz várias ações ---------- */
+const MERGE = [['attack','Atacar','b-atk'], ['jump','Pular','b-jump'], ['crouch','Agachar','b-crouch'], ['prone','Deitar','b-prone'], ['block','Defender','b-block'],
+  ['dodge','Dash','b-dodge'], ['skill','Pet','b-skill'], ['potion','Poção','b-pot'], ['use','Coletar / interagir','b-use']];
+data.combos ||= [];
+const comboOf = a => data.combos.find(c => 'combo:' + c.id === a);
+const comboName = c => c.acts.map(a => MERGE.find(m => m[0] === a)[1].split(' ')[0]).join(' + ');
+function syncCombos(){
+  document.querySelectorAll('.combo').forEach(n => n.remove());
+  for (let i = ACTIONS.length - 1; i >= 0; i--) if (ACTIONS[i][0].startsWith('combo:')) ACTIONS.splice(i, 1);
+  for (const [id, , at] of MERGE) $(at).classList.toggle('merged', data.combos.some(c => c.acts.includes(id)));
+  for (const c of data.combos){
+    const act = 'combo:' + c.id; ACTIONS.push([act, 'Mesclado: ' + comboName(c), '']); KEYS[act] = data.keys?.[act] || '';
+    const b = el('button', undefined, 'act combo'); b.dataset.hud = c.id; b.setAttribute('aria-label', comboName(c));
+    b.innerHTML = c.acts.slice(0, 2).map(a => svg({ attack:'swords', use:'hand', skill:'cobra' }[a] || a, 'duo')).join('');
+    b.append(el('small', comboName(c))); $('hud').append(b); draggable(b);
+    b.addEventListener('pointerdown', e => { e.preventDefault(); if (isEditing()) return; try { b.setPointerCapture(e.pointerId); } catch (x) {} b.classList.add('on'); start(act); });
+    for (const t of ['pointerup','pointercancel']) b.addEventListener(t, () => { if (!b.classList.contains('on')) return; b.classList.remove('on'); stop(act); });
+  }
+  applyHud();
+}
+function openMerge(fromHud){
+  openModal('Mesclar botões', body => {
+    body.append(el('p', 'Marque duas ou mais ações. Elas viram um botão só, que faz tudo de uma vez.', 'note'));
+    const used = new Set(data.combos.flatMap(c => c.acts)), picked = new Set();
+    const ok = btn('Confirmar e posicionar o botão', () => {
+      data.combos.push({ id:'c' + Date.now().toString(36), acts:MERGE.map(m => m[0]).filter(a => picked.has(a)) }); save(); syncCombos(); closeModal(); keys.clear(); resetJoy(); startEdit();
+    }, 'primary big'); ok.disabled = true;
+    const grid = el('div', undefined, 'merge');
+    for (const [id, nome] of MERGE){ const l = el('label'), i = el('input'); i.type = 'checkbox'; i.value = id; i.disabled = used.has(id);
+      i.onchange = () => { i.checked ? picked.add(id) : picked.delete(id); ok.disabled = picked.size < 2; }; l.append(i, el('span', nome)); grid.append(l); }
+    body.append(grid, ok);
+    for (const c of data.combos){ const r = el('div', undefined, 'item'); r.append(el('span', comboName(c)), btn('Separar', () => { data.combos = data.combos.filter(x => x !== c); save(); syncCombos(); openMerge(fromHud); })); body.append(r); }
+    if (!fromHud) body.append(btn('Voltar', openSettings));
+  });
+}
 function bind(c){
   const act = waiting; waiting = null;
   if (c !== 'Escape'){ const other = ACTIONS.find(a => KEYS[a[0]] === c)?.[0]; if (other) KEYS[other] = KEYS[act]; KEYS[act] = c; data.keys = KEYS; save(); }
@@ -725,12 +783,13 @@ function bind(c){
 }
 function start(a){
   if (a === 'up' || a === 'down' || a === 'left' || a === 'right') return keys.add(a);
-  if (a === 'block'){ if (nearUse && canAct()) return use(); blockHold = true; return; }
+  if (a.startsWith('combo:')) return comboOf(a)?.acts.forEach(start);
+  if (a === 'block'){ blockHold = true; return; }
   if (a === 'crouch') return setCrouch(true);
   if (a === 'prone') return setProne(!P.prone);
   ({ attack, jump, dodge, skill:petCommand, potion:potDown, use, bag:() => mode === 'play' && canAct() && openBag(), map:() => mode === 'play' && canAct() && openMap() })[a]?.();
 }
-function stop(a){ if (a === 'potion') potUp(); keys.delete(a); if (a === 'block') blockHold = false; if (a === 'crouch') setCrouch(false); }
+function stop(a){ if (a.startsWith('combo:')) return comboOf(a)?.acts.forEach(stop); if (a === 'potion') potUp(); keys.delete(a); if (a === 'block') blockHold = false; if (a === 'crouch') setCrouch(false); }
 addEventListener('keydown', e => {
   if (waiting){ e.preventDefault(); if (!e.repeat) bind(code(e)); return; }
   if (e.target.tagName === 'INPUT' && e.target.type !== 'range' || isEditing()) return;
@@ -752,8 +811,7 @@ addEventListener('mousedown', e => {
   if (waiting){ e.preventDefault(); e.stopPropagation(); bind('Mouse' + e.button); return; }
   if (e.target !== $('game') || isEditing() || mode !== 'play' || touch) return;
   e.preventDefault(); if (!canAct()) return;
-  const opens = actionOf('Mouse' + e.button) === 'block' && nearUse;
-  if (!opens && document.pointerLockElement !== $('game')){ try { $('game').requestPointerLock()?.catch?.(() => {}); } catch (x) {} }
+  if (document.pointerLockElement !== $('game')){ try { $('game').requestPointerLock()?.catch?.(() => {}); } catch (x) {} }
   const a = actionOf('Mouse' + e.button); if (a) start(a);
 }, true);
 addEventListener('mouseup', e => { const a = actionOf('Mouse' + e.button); if (a) stop(a); });
@@ -796,6 +854,7 @@ jel.addEventListener('pointerdown', e => { if (isEditing()) return; joy.id = e.p
 jel.addEventListener('pointermove', e => { if (e.pointerId === joy.id) joyMove(e); });
 for (const t of ['pointerup','pointercancel','lostpointercapture']) jel.addEventListener(t, e => { if (e.pointerId === joy.id) resetJoy(); });
 const press = (id, fn) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); if (!isEditing()) fn(); });
+$('edit-merge').onclick = () => { $('edit-save').click(); openMerge(true); };
 press('b-atk', attack); press('b-skill', petCommand); press('b-crouch', () => setCrouch(!P.crouch)); press('b-prone', () => setProne(!P.prone)); press('b-dodge', dodge); press('b-jump', jump);
 $('b-pot').addEventListener('pointerdown', e => { e.preventDefault(); if (isEditing()) return; try { $('b-pot').setPointerCapture(e.pointerId); } catch (x) {} potDown(); });
 $('b-pot').addEventListener('pointermove', e => { if (arc.open) aimArc(e.clientX - arc.cx, e.clientY - arc.cy); });
@@ -909,7 +968,7 @@ const turn = (a, b, k) => a + Math.atan2(Math.sin(b-a), Math.cos(b-a))*Math.min(
 
 function updatePlay(dt, t){
   const paused = isEditing() || !$('modal').classList.contains('hidden');
-  social.update(dt, t, { x:P.pos.x, z:P.pos.z, y:P.y, face:P.face, speed:paused || hero.dead ? 0 : Math.hypot(P.vx,P.vz), guard:!!P.blocking && !paused, dead:hero.dead, lv:lvl(), stage:stageOf(data.xp), afk:paused, pose:P.prone ? 2 : P.crouch ? 1 : 0 });
+  social.update(dt, t, { x:P.pos.x, z:P.pos.z, y:P.y, face:P.face, speed:paused || hero.dead ? 0 : Math.hypot(P.vx,P.vz), guard:!!P.blocking && !paused, dead:hero.dead, lv:lvl(), stage:stageOf(petXp()), afk:paused, pose:P.prone ? 2 : P.crouch ? 1 : 0 });
   $('afk').classList.toggle('hidden', !paused || isEditing());
   if (paused){ P.vx = P.vz = 0; blockHold = false; hero.move(0); hero.update(hero.dead ? dt : dt*.4); npcActors.forEach(n => n.hero?.update(dt)); return; }
   for (const k in P.buff || {}) P.buff[k] -= dt;
@@ -1078,7 +1137,7 @@ function updateHud(dt){
   if (data.way){ marks.push({ x:data.way.x, z:data.way.z, kind:'alvo' }); if (Math.hypot(data.way.x - P.pos.x, data.way.z - P.pos.z) < 7){ toast(`Você chegou: ${data.way.nome}`); data.way = null; save(); } }
   drawCompass($('ruler'), { x:P.pos.x, z:P.pos.z, yaw, marks }); $('where').textContent = whereText(P.pos.x, P.pos.z);
   if ((hudT -= dt) > 0) return; hudT = .1;
-  const st = stageOf(data.xp), L = levelOf(data.xp);
+  const st = stageOf(petXp()), L = levelOf(data.xp);
   const m = Quests.pinned(), track = $('b-track'); track.classList.toggle('hidden', !m && !isEditing());
   track.firstElementChild.textContent = m ? m.title : 'Missão'; track.lastElementChild.textContent = m ? (Quests.isReady(m) ? '✅ Toque para receber' : `${Math.min(m.have, m.need)}/${m.need}${questSpot(m) ? ' · ' + heading(P.pos.x, P.pos.z, questSpot(m).x, questSpot(m).z).split(',')[0] : ''}`) : 'aparece aqui';
   $('s-quest').classList.toggle('hidden', !(Quests.active().some(Quests.isReady) || !Quests.active().length));
@@ -1178,7 +1237,7 @@ Promise.all([loadAll(p => { $('load-bar').style.width = p*100 + '%'; $('load-pc'
   data.bag = data.bag.map(Items.fromOld).filter(Items.info); data.bank = data.bank.map(Items.fromOld).filter(Items.info);
   $('splash').classList.add('ready');
   await new Promise(r => setTimeout(r, Math.max(700, 2200 - (performance.now() - bornAt))));
-  loadWorld(); for (const [id, n] of [['b-dodge','dodge'],['b-block','block'],['b-jump','jump'],['b-crouch','crouch'],['b-prone','prone'],['b-quest','quest'],['b-bag','bag'],['b-cfg','cfg'],['b-full','full']]) $(id).insertAdjacentHTML('afterbegin', svg(n)); place(0, 5); $('pot-img').src = Items.icon('potion'); $('b-pot').classList.add('has-img'); $('banner').classList.remove('on'); area.group.position.set(0,0,-12);
+  syncCombos(); loadWorld(); for (const [id, n] of [['b-dodge','dodge'],['b-block','block'],['b-jump','jump'],['b-crouch','crouch'],['b-prone','prone'],['b-quest','quest'],['b-bag','bag'],['b-cfg','cfg'],['b-full','full']]) $(id).insertAdjacentHTML('afterbegin', svg(n)); place(0, 5); $('pot-img').src = Items.icon('potion'); $('b-pot').classList.add('has-img'); $('banner').classList.remove('on'); area.group.position.set(0,0,-12);
   preview(); clearInterval(tipTimer); $('start').classList.remove('hidden'); $('create').classList.remove('hidden');
   $('splash').classList.add('out'); setTimeout(() => $('splash').remove(), 800);
   $('in-name').value = data.name; $('in-adult').checked = data.adult;

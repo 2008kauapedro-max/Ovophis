@@ -18,7 +18,7 @@ const box = () => document.getElementById('hud').getBoundingClientRect();
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 function fallback(id){
-  const b = box(), d = DEF[profile()][id];
+  const b = box(), d = DEF[profile()][id] || DEF[profile()].block;
   return { x:(d[0] < 0 ? b.width + d[0] : d[0]) / b.width, y:(d[1] < 0 ? b.height + d[1] : d[1]) / b.height, s:1 };
 }
 function fit(el, it){
@@ -52,9 +52,9 @@ function refreshBar(){
   size.disabled = !selected; size.value = selected ? draft[selected].s*100 : 100;
 }
 
-export function initHud(toast){
-  let drag = null;
-  for (const el of els()){
+let drag = null;
+// liga o arrastar de um botão (os mesclados são criados depois)
+export function draggable(el){
     el.addEventListener('pointerdown', e => {
       if (!editing) return;
       e.preventDefault(); e.stopPropagation();
@@ -71,7 +71,9 @@ export function initHud(toast){
     });
     const stop = () => drag = null;
     el.addEventListener('pointerup', stop); el.addEventListener('pointercancel', stop);
-  }
+}
+export function initHud(toast){
+  for (const el of els()) draggable(el);
   document.getElementById('edit-size').addEventListener('input', e => { if (selected){ draft[selected].s = e.target.value/100; apply(); } });
   document.getElementById('edit-save').onclick = () => {
     const all = loadHud(); all[profile()] = draft;

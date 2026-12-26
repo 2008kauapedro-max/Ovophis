@@ -139,21 +139,6 @@ export function makeSlime(color){
   return { group:g, update(t, moving){ const k = Math.sin(t*(moving?11:4)); body.scale.set(1 - k*.07, 1 + k*.1, 1 - k*.07); body.position.y = moving ? Math.abs(Math.sin(t*5.5))*.45 : 0; } };
 }
 
-export function makeWolf(color = 0x8d93a8){
-  const g = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group(), legs = [];
-  body.add(ball(color, 0,.8,0, .48,.45,.75)); body.add(ball(0xf2f0ea, 0,.66,.32, .33,.3,.42));
-  head.add(ball(color, 0,0,0, .42,.38,.38)); head.add(ball(0xf2f0ea, 0,-.1,.32, .22,.17,.26)); head.add(ball(0x15121c, 0,-.05,.57, .08));
-  eyes(head, .08, .31, .17, .09);
-  for (const s of [-1,1]){ const e = new THREE.Mesh(new THREE.ConeGeometry(.15,.36,8), lam(color)); e.position.set(s*.25,.4,-.02); e.rotation.z = -s*.25; e.castShadow = true; head.add(e); }
-  head.position.set(0,1.18,.66);
-  for (const [x,z] of [[-.27,.4],[.27,.4],[-.27,-.4],[.27,-.4]]){ const l = new THREE.Group(); l.position.set(x,.62,z);
-    l.add(ball(color,0,-.25,0,.14,.32,.15)); l.add(ball(0xf2f0ea,0,-.53,.06,.15,.1,.2)); body.add(l); legs.push(l); }
-  const tail = ball(color, 0,1.02,-.82, .17,.17,.45); tail.rotation.x = .6; body.add(tail);
-  body.add(head); g.add(body);
-  return { group:g, update(t, moving){ legs.forEach((l,i) => l.rotation.x = moving ? Math.sin(t*13 + (i===1||i===2 ? Math.PI : 0))*.7 : 0);
-    tail.rotation.y = Math.sin(t*6)*.4; head.position.y = 1.18 + Math.sin(t*3)*.025; } };
-}
-
 export function makeEgg(color, spots){
   const g = new THREE.Group();
   const shell = ball(color, 0,.75,0, .55,.75,.55); g.add(shell);
