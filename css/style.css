@@ -171,3 +171,55 @@ body{font-family:"Nunito",ui-rounded,system-ui,sans-serif}
 .grid .item button{width:100%;margin-top:auto}
 .item.player{flex-wrap:wrap;gap:6px}
 #b-skill .ico{width:74%;height:74%}
+
+/* conversa */
+#b-chat{width:42px;height:42px;border-radius:12px;background:#1d1838cc;padding:0;position:absolute}
+#b-chat .ico{width:64%;height:64%;display:block;margin:0 auto}
+#s-chat{position:absolute;top:-6px;right:-6px;background:#ff4d63;border-radius:9px;padding:1px 6px;font-size:11px}
+#s-chat.hidden{display:none}
+#feed{position:absolute;left:62px;top:134px;max-width:min(280px,46vw);pointer-events:none}
+#feed p{margin:0 0 3px;font-size:12px;background:#120f26b3;padding:3px 8px;border-radius:8px;overflow-wrap:anywhere}
+#chat{position:fixed;z-index:7;left:8px;top:8px;bottom:8px;width:min(340px,60vw);display:flex;flex-direction:column;gap:6px;padding:8px;user-select:text}
+#chat.hidden{display:none}
+#chat header{display:flex;gap:6px;align-items:center;justify-content:space-between}
+#c-tabs button{padding:6px 10px;font-size:13px}#c-close{padding:4px 10px}
+#c-msgs{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:4px;min-height:60px}
+#c-msgs p{margin:0;font-size:13px;background:#ffffff14;border-radius:10px;padding:5px 9px;align-self:flex-start;max-width:92%;overflow-wrap:anywhere}
+#c-msgs p.me{align-self:flex-end;background:#6b4fd066}
+#c-msgs p.note{background:none;opacity:.7;align-self:center;text-align:center}
+#c-quick{flex-wrap:nowrap!important;overflow-x:auto;justify-content:flex-start!important;flex:none}
+#c-quick button{flex:none;padding:5px 9px;font-size:12px}
+#c-form{display:flex;gap:6px}#c-form.hidden,#c-quick.hidden{display:none}
+#c-in{flex:1;min-width:0;font-size:16px}
+@media (orientation:portrait){#chat{top:auto;width:auto;right:8px;height:58%}}
+/* jogadores e clã */
+.tabs{margin-bottom:8px}
+.stack{display:flex;flex-direction:column;gap:6px}
+.banner{display:flex;gap:12px;align-items:center;padding:12px;border-radius:16px;background:linear-gradient(120deg,var(--clan),#1d1838 85%);border:2px solid var(--clan);margin-bottom:8px}
+.banner b{display:block;font-size:20px;font-family:'Lilita One',sans-serif;letter-spacing:.5px}.banner small{display:block;font-size:12px;opacity:.9}
+.emblem{width:58px;height:58px;flex:none;border-radius:50%;background:#0006;display:grid;place-items:center;border:2px solid #fff8}
+.emblem .ico{width:70%;height:70%}
+.grow{flex:1;min-width:0}
+.swatches{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.swatches .sw{width:32px;height:32px;padding:0;border-radius:50%;border:3px solid #ffffff40}.swatches .sw.on{border-color:#fff;box-shadow:0 0 0 2px #ffb52e}
+.swatches input[type=color]{width:38px;height:34px;padding:0;border:0;background:none}
+.emblems{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.emblems button{padding:6px;aspect-ratio:1}.emblems button .ico{width:100%;height:100%}.emblems button.on{border-color:#5ef0a0;background:#4c428a}
+.member{background:#ffffff12;border-radius:12px;padding:7px 9px;margin-bottom:6px;border-left:5px solid #9aa}
+.member.lider{border-color:#ffc94a}.member.adm{border-color:#4aa8ff}
+.who{display:flex;align-items:center;gap:8px;font-size:14px}.who button{padding:4px 9px}
+.who em{font-size:11px;color:#ff9a9a}.badge{font-style:normal;font-size:11px;background:#0006;border-radius:6px;padding:2px 6px}
+.acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.acts button{padding:6px 9px;font-size:12px}
+button.danger{background:#7a2436}
+/* criador de boneco: só imagens */
+#e-tabs{flex-wrap:nowrap!important;overflow-x:auto;justify-content:flex-start!important;flex:none}
+#editor #e-tabs button{flex:none;width:44px;height:44px;padding:5px}
+#e-tabs button .ico{width:100%;height:100%}
+#editor #e-opts.pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:7px;flex:none}
+#editor #e-opts button.pic{aspect-ratio:1;padding:2px;font-size:24px;border-radius:14px;background:radial-gradient(#ffffff2e,#0003);display:grid;place-items:center}
+#editor #e-opts button.pic.on{border-color:#5ef0a0;box-shadow:0 0 0 3px #5ef0a066}
+.pic img{width:100%;height:100%;pointer-events:none}
+#e-colors{flex:none}#editor #e-colors{gap:5px}#editor #e-colors button.sw{width:24px;height:24px;border-width:2px}
+.emblems{grid-template-columns:repeat(6,minmax(0,1fr))}.emblems button{min-width:0}
+#in-clan,.stack input:not([type]),.stack input[type=text],#c-in{font:inherit;padding:9px 11px;border-radius:10px;border:0;width:100%;box-sizing:border-box}
+#c-form #c-in{width:auto}

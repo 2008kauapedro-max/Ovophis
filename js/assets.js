@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { humanize } from './body.js';
 import { part, SKINS, HAIRS } from './look.js';
+import { accessories } from './extras.js';
 
 export const HEROES = {
   rogue_hooded:{ nome:'Capuz',    tex:'rogue',     show:['Knife'] },
@@ -13,7 +14,8 @@ export const HEROES = {
 };
 export const COLORS = [ {nome:'Original',hue:null,chip:'#c9c2b8'}, {nome:'Vermelho',hue:0,chip:'#d9443c'},
   {nome:'Azul',hue:215,chip:'#3b7be0'}, {nome:'Roxo',hue:275,chip:'#8b52d9'}, {nome:'Verde',hue:135,chip:'#3fae5c'},
-  {nome:'Dourado',hue:46,chip:'#e8b93a'} ];
+  {nome:'Dourado',hue:46,chip:'#e8b93a'}, {nome:'Rosa',hue:325,chip:'#e0559f'}, {nome:'Laranja',hue:24,chip:'#e8702a'}, {nome:'Ciano',hue:184,chip:'#19b8c4'},
+  {nome:'Preto',hue:260,sat:.12,light:.42,chip:'#2c2a33'}, {nome:'Branco',hue:215,sat:.08,light:2.1,chip:'#eef0f4'}, {nome:'Marrom',hue:22,sat:.55,light:.7,chip:'#7a4a28'} ];
 const WEAPONS = /^(1H_|2H_|Knife|Throwable|Mug|Spellbook|Badge_|Rectangle_|Round_|Spike_|Barbarian_Round)/;
 const PROPS = ['building_home_A_red','building_home_B_blue','building_tavern_red','building_market_yellow','building_blacksmith_blue',
  'building_church_blue','building_well_blue','building_tower_A_red','building_windmill_red','building_castle_blue',
@@ -38,9 +40,10 @@ export async function loadAll(progress){
 }
 
 // Troca só as cores fortes da roupa; pele, cabelo e metal continuam iguais.
-function recolor(texName, hue){
+function recolor(texName, color){
+  const { hue, sat, light = 1 } = color;
   if (hue === null) return textures[texName];
-  const key = texName + hue; if (tinted.has(key)) return tinted.get(key);
+  const key = [texName, hue, sat, light].join(); if (tinted.has(key)) return tinted.get(key);
   const img = textures[texName].image, c = document.createElement('canvas');
   c.width = img.width; c.height = img.height;
   const x = c.getContext('2d', { willReadFrequently:true }); x.drawImage(img, 0, 0);
@@ -49,7 +52,7 @@ function recolor(texName, hue){
     col.setRGB(p[i]/255, p[i+1]/255, p[i+2]/255, THREE.LinearSRGBColorSpace); col.getHSL(hsl, THREE.LinearSRGBColorSpace);
     const h = hsl.h * 360;
     if (hsl.s < 0.22 || (h > 8 && h < 48)) continue;
-    col.setHSL(hue/360, Math.max(hsl.s, .5), hsl.l, THREE.LinearSRGBColorSpace);
+    col.setHSL(hue/360, sat ?? Math.max(hsl.s, .5), Math.min(.92, hsl.l*light), THREE.LinearSRGBColorSpace);
     p[i] = col.r*255; p[i+1] = col.g*255; p[i+2] = col.b*255;
   }
   x.putImageData(d, 0, 0);
@@ -60,9 +63,9 @@ function recolor(texName, hue){
 // textura de uma peça: cor da roupa, tom de pele e cor do cabelo (cada um é um quadradinho da paleta)
 const looks = new Map();
 function partTexture(texName, color, skin, hair){
-  const hue = COLORS[color || 0].hue, key = [texName, color || 0, skin, hair].join();
+  const tone = COLORS[color || 0] || COLORS[0], key = [texName, color || 0, skin, hair].join();
   if (looks.has(key)) return looks.get(key);
-  const img = recolor(texName, hue).image, orig = textures[texName].image, c = document.createElement('canvas');
+  const img = recolor(texName, tone).image, orig = textures[texName].image, c = document.createElement('canvas');
   c.width = orig.width; c.height = orig.height;
   const x = c.getContext('2d', { willReadFrequently:true }); x.drawImage(img, 0, 0);
   const w = c.width/8, h = c.height/4;
@@ -113,6 +116,7 @@ function makeLook(look, height){
   if (own) attach('1H_Sword', own.obj, own.y);
   else { held(w.src, w.right, material(w.src, 0, -1)); if (w.left) held(w.src, w.left, material(w.src, 0, -1)); }
   const sh = part('shield', look.shield); if (ownShield) attach('Round_Shield', ownShield.obj, 0); else if (sh.src && !(w.left && !own)) held(sh.src, sh.mesh, material(sh.src, 0, -1));
+  root.updateMatrixWorld(true); accessories(look, bones, mats, i => (COLORS[i] || COLORS[0]).chip);
   const g = new THREE.Group(); root.scale.setScalar(height / base.userData.height); g.add(root);
   const mixer = new THREE.AnimationMixer(root), actions = {};
   for (const a of base.animations) actions[a.name] = mixer.clipAction(a);
@@ -123,7 +127,7 @@ export function makeCharacter(kind, colorIndex = 0, height = 2.1){
   if (typeof kind === 'object') return makeLook(kind, height);
   const src = models[kind], root = SkeletonUtils.clone(src.scene);
   const hero = HEROES[kind];
-  const tex = hero ? recolor(hero.tex, COLORS[colorIndex].hue) : textures.skeleton;
+  const tex = hero ? recolor(hero.tex, COLORS[colorIndex]) : textures.skeleton;
   const mat = new THREE.MeshLambertMaterial({ map:tex });
   root.traverse(o => {
     if (!o.isMesh) return;

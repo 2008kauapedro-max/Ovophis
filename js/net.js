@@ -3,7 +3,7 @@
 const LIB = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
 const loadLib = () => window.Peer ? Promise.resolve() : new Promise((ok, fail) => { const s = document.createElement('script'); s.src = LIB; s.onload = ok; s.onerror = fail; document.head.append(s); });
 
-export function connect({ room, onMessage, onLeave, onStatus }){
+export function connect({ room, id:myId, onMessage, onLeave, onStatus }){
   let peer = null, host = false, up = null, closed = false, lastHost = 0;
   const conns = new Map();   // só quem segura a sala usa: aparelho -> { c, id, seen }
   const retry = (ms = 800) => { if (closed) return; drop(); setTimeout(open, ms + Math.random()*1500); };
@@ -23,7 +23,7 @@ export function connect({ room, onMessage, onLeave, onStatus }){
       c.on('open', () => { if (conns.size >= 15){ c.close(); return; } conns.set(c.peer, k); });
       c.on('data', m => { if (!m || typeof m !== 'object' || typeof m.from !== 'string') return;
         k.seen = Date.now(); k.id ||= m.from; m.from = k.id;   // ninguém troca de identidade no meio
-        onMessage(m); for (const o of conns.values()) if (o !== k && o.c.open) o.c.send(m); });
+        onMessage(m); for (const o of conns.values()) if (o !== k && o.c.open && (!m.to || o.id === m.to)) o.c.send(m); });
       const gone = () => { if (conns.get(c.peer) !== k) return; conns.delete(c.peer); if (k.id){ onLeave(k.id); for (const o of conns.values()) o.c.open && o.c.send({ t:'tchau', from:k.id }); } };
       c.on('close', gone); c.on('error', gone);
     });
@@ -55,7 +55,7 @@ export function connect({ room, onMessage, onLeave, onStatus }){
   addEventListener('pagehide', () => { try { peer?.destroy(); } catch (e) {} });
   loadLib().then(open).catch(() => onStatus('sem'));
   return {
-    send(m){ if (host){ for (const k of conns.values()) k.c.open && k.c.send(m); } else if (up?.open) up.send(m); },
+    send(m){ if (host){ for (const k of conns.values()) k.c.open && (!m.to || k.id === m.to) && k.c.send(m); } else if (up?.open) up.send(m); },
     close(){ closed = true; clearInterval(watch); drop(); },
   };
 }

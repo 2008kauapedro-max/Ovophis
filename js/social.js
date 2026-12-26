@@ -15,11 +15,18 @@ const int = (v, max) => Math.floor(num(v, 0, max));
 function cleanLook(l){
   const c = copy({ skin:int(l?.skin, SKINS.length-1), hair:int(l?.hair, HAIRS.length-1) });
   for (const s in PARTS) if (PARTS[s].some(p => p.id === l?.[s])) c[s] = l[s];
-  for (const s of ['head','torso','arms','legs','hat','cape']) c.colors[s] = int(l?.colors?.[s], 5);
+  for (const s of ['head','torso','arms','legs','boots','hat','cape','shoulder','back']) c.colors[s] = int(l?.colors?.[s], 11);
   return c;
 }
-const cleanClan = c => c && typeof c.id === 'string' && c.members && typeof c.members === 'object'
-  ? { id:text(c.id, 24), name:text(c.name, 18), leader:text(c.leader, 24), members:Object.fromEntries(Object.entries(c.members).slice(0, 30).map(([k,v]) => [text(k,24), text(v,14)])) } : null;
+export const EMBLEMS = ['cobra','lobo','leao','urso','dragao','crown','swords','round','fire','bolt','strike','skull'];
+const color = v => /^#[0-9a-f]{6}$/i.test(v) ? v : '#8b52d9';
+const pairs = (o, n, f) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).slice(0, n).map(([k,v]) => [text(k,24), f(v)]));
+function cleanClan(c){
+  if (!c || typeof c.id !== 'string' || !c.members || typeof c.members !== 'object') return null;
+  return { id:text(c.id, 24), name:text(c.name, 18) || 'Clã', leader:text(c.leader, 24), members:pairs(c.members, 40, v => text(v, 14)),
+    admins:pairs(c.admins, 40, () => 1), banned:pairs(c.banned, 40, v => text(v, 14)), muted:pairs(c.muted, 40, v => num(v, 0, 9e15)),
+    color:color(c.color), emblem:EMBLEMS.includes(c.emblem) ? c.emblem : 'cobra', motto:text(c.motto, 60), v:int(c.v, 1e9), end:!!c.end };
+}
 const newId = () => [...crypto.getRandomValues(new Uint8Array(9))].map(b => b.toString(36).padStart(2,'0')).join('');
 
 export const players = new Map();   // id -> jogador na tela
@@ -28,12 +35,18 @@ let net = null, ctx = null, sendT = 0, actSeq = 0, lastAct = null, clanT = 0;
 
 export const myClan = () => data.clan;
 export const isLeader = () => data.clan?.leader === data.id;
+// líder, adm ou membro
+export const role = (id, c = data.clan) => !c ? null : c.leader === id ? 'lider' : c.admins?.[id] ? 'adm' : c.members[id] !== undefined ? 'membro' : null;
+export const isStaff = (id = data.id, c = data.clan) => ['lider','adm'].includes(role(id, c));
 export const tag = name => name ? `[${name.slice(0,4).toUpperCase()}] ` : '';
+export const mutedUntil = id => { const t = data.clan?.muted?.[id] || 0; return t > Date.now() ? t : 0; };
+export const isBlocked = id => !!data.blocked?.[id];
+export function toggleBlock(id, name){ data.blocked ||= {}; if (data.blocked[id]) delete data.blocked[id]; else data.blocked[id] = name; save(); ctx.changed(); }
 
 export function start(c){
-  ctx = c; data.id ||= newId(); save();
+  ctx = c; data.id ||= newId(); if (data.clan) data.clan = cleanClan(data.clan); save();
   const code = text(new URLSearchParams(location.search).get('sala'), 20).replace(/[^\w-]/g, '');
-  net = connect({ room:'ovophis-jogo-7f3a-' + (code || 'geral'), onMessage:receive, onLeave:remove, onStatus:s => { status.s = s; ctx.changed(); } });
+  net = connect({ room:'ovophis-jogo-7f3a-' + (code || 'geral'), id:data.id, onMessage:receive, onLeave:remove, onStatus:s => { status.s = s; ctx.changed(); } });
   // o boneco repete nos outros aparelhos o golpe que você deu
   const act = ctx.hero().constructor.prototype.act;
   ctx.hero().constructor.prototype.act = function(name, time, speed){ if (this === ctx.hero()){ lastAct = [++actSeq, name, time, speed]; sendT = 0; } return act.call(this, name, time, speed); };
@@ -45,19 +58,49 @@ function remove(id){
   p.hero.dispose(); p.snake.dispose(); p.label.remove(); players.delete(id); ctx.changed();
 }
 
+/* ---------- conversa ---------- */
+export const chat = { g:[], c:[], p:{} };
+const lastSaid = new Map();
+let mySaid = 0;
+function push(ch, peer, line){ const list = ch === 'p' ? (chat.p[peer] ||= []) : chat[ch]; list.push(line); if (list.length > 60) list.shift(); ctx.chat(ch, peer, line); }
+// devolve o motivo quando não dá para mandar
+export function say(ch, msg, to){
+  const txt = text(msg, 140); if (!txt) return '';
+  if (Date.now() - mySaid < 900) return 'Espere um segundo para mandar outra';
+  if (ch === 'c' && !data.clan) return 'Você não está em um clã';
+  if (ch === 'c' && mutedUntil(data.id)) return 'Você está silenciado no chat do clã';
+  if (ch === 'p' && !players.has(to)) return 'Essa pessoa não está online';
+  if (status.s === 'sem' || status.s === 'ligando') return 'Sem conexão agora';
+  mySaid = Date.now();
+  net.send(Object.assign({ t:'chat', ch, txt, from:data.id }, ch === 'p' ? { to } : ch === 'c' ? { cid:data.clan.id } : {}));
+  push(ch, to, { me:true, name:data.name, txt }); return '';
+}
+function heard(from, m){
+  const p = players.get(from), ch = ['g','c','p'].includes(m.ch) ? m.ch : null; if (!p || !ch || isBlocked(from)) return;
+  if (Date.now() - (lastSaid.get(from) || 0) < 600) return; lastSaid.set(from, Date.now());
+  const txt = text(m.txt, 140); if (!txt) return;
+  if (ch === 'c' && (!data.clan || m.cid !== data.clan.id || data.clan.members[from] === undefined || mutedUntil(from))) return;
+  if (ch === 'p' && m.to !== data.id) return;
+  push(ch, from, { name:p.name, txt, color:ch === 'c' ? data.clan.color : '', role:ch === 'c' ? role(from) : '' });
+}
+
+/* ---------- clã ---------- */
 function receive(m){
   const from = text(m.from, 24); if (!from || from === data.id) return;
   if (m.t === 'eu') return state(from, m);
   if (m.t === 'tchau') return remove(from);
   const clan = data.clan, p = players.get(from);
   if (m.to && m.to !== data.id) return;
+  if (m.t === 'chat') return heard(from, m);
+  if (isBlocked(from) && ['amizade','grupo','convite','masmorra'].includes(m.t)) return;
   if (m.to && p && ['amizade','amigo','grupo','grupo-ok','grupo-sai','abate','masmorra'].includes(m.t)) return ctx.party(from, p.name, m);
-  if (m.t === 'convite' && m.to){ const c = cleanClan(m.clan); if (c && c.leader === from && !clan) ctx.invite(c, p?.name || 'Alguém'); }
-  else if (m.t === 'aceito' && m.to && isLeader() && m.clanId === clan.id && p?.invited){ clan.members[from] = p.name; p.invited = false; publish(); ctx.toast(`${p.name} entrou no clã`); }
-  else if (m.t === 'sai' && m.to && isLeader() && m.clanId === clan.id && clan.members[from]){ const n = clan.members[from]; delete clan.members[from]; publish(); ctx.toast(`${n} saiu do clã`); }
-  else if (m.t === 'clan'){   // o líder manda a lista atual
-    const c = cleanClan(m.clan); if (!clan || !c || c.id !== clan.id || from !== clan.leader) return;
-    if (!c.members[data.id]){ data.clan = null; ctx.toast('Você não está mais no clã'); }
+  if (m.t === 'convite' && m.to){ const c = cleanClan(m.clan); if (c && isStaff(from, c) && !clan && !c.banned[data.id]) ctx.invite(c, p?.name || 'Alguém'); }
+  else if (m.t === 'aceito' && m.to && isStaff() && m.clanId === clan.id && p?.invited && !clan.banned[from]){ clan.members[from] = p.name; p.invited = false; publish(); ctx.toast(`${p.name} entrou no clã`); }
+  else if (m.t === 'sai' && isStaff() && m.clanId === clan.id && clan.members[from] !== undefined){ const n = clan.members[from]; delete clan.members[from]; delete clan.admins[from]; publish(); ctx.toast(`${n} saiu do clã`); }
+  else if (m.t === 'clan'){   // o líder ou um adm manda a ficha atualizada
+    const c = cleanClan(m.clan); if (!clan || !c || c.id !== clan.id || !isStaff(from) || c.v < clan.v || c.v === clan.v && from !== clan.leader) return;
+    if (from !== clan.leader && c.leader !== clan.leader) return;
+    if (c.end || c.members[data.id] === undefined){ data.clan = null; ctx.toast(c.end ? 'O clã foi desfeito' : 'Você não está mais no clã'); }
     else data.clan = c;
     save(); ctx.changed();
   }
@@ -76,32 +119,45 @@ function state(id, m){
   if (p.st !== stage + kind){ p.snake?.dispose(); p.snake = makePet(kind, stage); p.snake.solid = ctx.solid(); p.snake.place(p.x+1.4, p.z+1); ctx.scene.add(p.snake.group); p.st = stage + kind; }
   const isNew = !p.name;
   Object.assign(p, { name:text(m.name, 14) || 'Jogador', lv:int(m.lv, 100), tx:num(m.x,-210,210), tz:num(m.z,-210,210), y:num(m.y,0,5), face:num(m.f,-1e4,1e4),
-    speed:num(m.v,0,20), guard:!!m.g, dead:!!m.d, clanId:text(m.cid, 24), clanName:text(m.cn, 18), seen:performance.now() });
-  p.label.textContent = `${tag(p.clanName)}${p.name} · Nv ${p.lv}`;
+    speed:num(m.v,0,20), guard:!!m.g, dead:!!m.d, clanId:text(m.cid, 24), clanName:text(m.cn, 18), clanColor:m.cc ? color(m.cc) : '', seen:performance.now() });
+  p.label.textContent = `${tag(p.clanName)}${p.name} · Nv ${p.lv}`; p.label.style.color = p.clanColor || '#9fe8ff';
   if (p.dead && !p.hero.dead) p.hero.die(); else if (!p.dead && p.hero.dead) p.hero.revive();
   const a = m.act;
   if (Array.isArray(a) && a[0] !== p.seq){ if (!isNew && p.hero.actions[a[1]]) p.hero.act(a[1], num(a[2],0,2,.4), num(a[3],.2,3,1)); p.seq = a[0]; }
-  // o líder saiu do clã ou desfez: quem era membro fica sem clã
-  if (data.clan && id === data.clan.leader && p.clanId !== data.clan.id){ data.clan = null; save(); ctx.toast('O clã foi desfeito'); }
-  if (isLeader() && data.clan.members[id]){
-    if (p.clanId !== data.clan.id && p.clanId) { delete data.clan.members[id]; save(); }   // entrou em outro
-    else data.clan.members[id] = p.name;
+  const clan = data.clan;
+  if (clan && isStaff() && clan.members[id] !== undefined){
+    if (p.clanId && p.clanId !== clan.id){ delete clan.members[id]; delete clan.admins[id]; publish(); }   // entrou em outro
+    else clan.members[id] = p.name;
   }
-  if (isNew){ ctx.toast(`${p.name} entrou no jogo`); publish(); sendT = 0; ctx.changed(); }
+  // quem foi expulso enquanto estava fora recebe a ficha nova ao voltar
+  if (clan && isStaff() && p.clanId === clan.id && clan.members[id] === undefined) net.send({ t:'clan', from:data.id, to:id, clan });
+  if (isNew){ ctx.toast(`${p.name} entrou no jogo`); if (isStaff() && players.size) net.send({ t:'clan', from:data.id, clan:data.clan }); sendT = 0; ctx.changed(); }
 }
 
-function publish(){ if (isLeader()){ save(); net.send({ t:'clan', from:data.id, clan:data.clan }); } ctx.changed(); }
+function publish(){ if (isStaff()){ data.clan.v++; save(); net.send({ t:'clan', from:data.id, clan:data.clan }); } ctx.changed(); }
 
-export function createClan(name){
+export function createClan(name, look){
   const n = text(name, 18); if (n.length < 3) return false;
-  data.clan = { id:newId(), name:n, leader:data.id, members:{ [data.id]:data.name } }; save(); ctx.changed(); return true;
+  data.clan = cleanClan(Object.assign({ id:newId(), name:n, leader:data.id, members:{ [data.id]:data.name }, v:1 }, look)); save(); ctx.changed(); return true;
 }
-export function invite(id){ const p = players.get(id); if (!p || !isLeader()) return; p.invited = true; net.send({ t:'convite', from:data.id, to:id, clan:data.clan }); }
-export function accept(clan){ data.clan = clan; data.clan.members[data.id] = data.name; save(); net.send({ t:'aceito', from:data.id, to:clan.leader, clanId:clan.id }); ctx.changed(); }
-export function kick(id){ if (!isLeader() || id === data.id) return; delete data.clan.members[id]; publish(); }
+// mudanças de aparência (líder e adm)
+export function editClan(change){
+  if (!isStaff()) return; const next = cleanClan(Object.assign({}, data.clan, change)); if (change.name !== undefined && text(change.name, 18).length < 3) next.name = data.clan.name;
+  data.clan = next; publish();
+}
+// adm manda em membro comum; o líder manda em todo mundo
+export const canManage = id => isStaff() && id !== data.id && role(id) !== 'lider' && (isLeader() || role(id) !== 'adm');
+export function invite(id){ const p = players.get(id); if (!p || !isStaff() || data.clan.banned[id]) return; p.invited = true; net.send({ t:'convite', from:data.id, to:id, clan:data.clan }); }
+export function accept(clan){ data.clan = clan; data.clan.members[data.id] = data.name; save(); net.send({ t:'aceito', from:data.id, to:[...players.values()].find(p => isStaff(p.id, clan) && p.clanId === clan.id)?.id || clan.leader, clanId:clan.id }); ctx.changed(); }
+export function kick(id){ if (!canManage(id)) return; delete data.clan.members[id]; delete data.clan.admins[id]; publish(); }
+export function ban(id){ if (!canManage(id)) return; const n = data.clan.members[id] ?? players.get(id)?.name ?? 'Jogador'; data.clan.banned[id] = n; delete data.clan.members[id]; delete data.clan.admins[id]; publish(); }
+export function unban(id){ if (!isStaff()) return; delete data.clan.banned[id]; publish(); }
+export function mute(id, ms){ if (!canManage(id)) return; if (ms) data.clan.muted[id] = Math.min(9e15, Date.now() + ms); else delete data.clan.muted[id]; publish(); }
+export function promote(id, on){ if (!isLeader() || id === data.id || data.clan.members[id] === undefined) return; if (on) data.clan.admins[id] = 1; else delete data.clan.admins[id]; publish(); }
+export function transfer(id){ if (!isLeader() || id === data.id || data.clan.members[id] === undefined) return; data.clan.admins[data.id] = 1; delete data.clan.admins[id]; data.clan.leader = id; publish(); }
 export function leaveClan(){
   if (!data.clan) return;
-  if (!isLeader()) net.send({ t:'sai', from:data.id, to:data.clan.leader, clanId:data.clan.id });
+  if (isLeader()){ data.clan.end = true; publish(); } else net.send({ t:'sai', from:data.id, clanId:data.clan.id });
   data.clan = null; save(); ctx.changed();
 }
 
@@ -110,8 +166,8 @@ export function update(dt, t, me){
   if (!net) return;
   if ((sendT -= dt) <= 0){ sendT = .1;
     net.send({ t:'eu', from:data.id, name:data.name, x:+me.x.toFixed(2), z:+me.z.toFixed(2), y:+me.y.toFixed(2), f:+me.face.toFixed(2), v:+me.speed.toFixed(1),
-      g:me.guard, d:me.dead, lv:me.lv, st:me.stage, pk:data.petKind, look:data.look, act:lastAct, cid:data.clan?.id || '', cn:data.clan?.name || '' }); }
-  if ((clanT -= dt) <= 0){ clanT = 3; if (isLeader() && players.size) net.send({ t:'clan', from:data.id, clan:data.clan }); }
+      g:me.guard, d:me.dead, lv:me.lv, st:me.stage, pk:data.petKind, look:data.look, act:lastAct, cid:data.clan?.id || '', cn:data.clan?.name || '', cc:data.clan?.color || '' }); }
+  if ((clanT -= dt) <= 0){ clanT = 3; if (isStaff() && players.size) net.send({ t:'clan', from:data.id, clan:data.clan }); }
   for (const p of players.values()){
     const k = Math.min(1, dt*10), far = Math.hypot(p.tx-p.x, p.tz-p.z) > 12;
     if (far){ p.x = p.tx; p.z = p.tz; p.snake.place(p.x+1.4, p.z+1); } else { p.x += (p.tx-p.x)*k; p.z += (p.tz-p.z)*k; }

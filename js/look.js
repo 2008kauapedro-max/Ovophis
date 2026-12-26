@@ -13,7 +13,11 @@ export const PARTS = {
   legs: list({ rogue:{ nome:'Botas de couro', src:'rogue', mesh:'Rogue_Leg' }, knight:{ nome:'Grevas', src:'knight', mesh:'Knight_Leg' },
     barbarian:{ nome:'Calça rústica', src:'barbarian', mesh:'Barbarian_Leg' }, mage:{ nome:'Calça leve', src:'mage', mesh:'Mage_Leg' } }),
   hat: list({ none:{ nome:'Sem nada' }, helmet:{ nome:'Elmo', src:'knight', mesh:'Knight_Helmet' }, fur:{ nome:'Gorro de pele', src:'barbarian', mesh:'Barbarian_Hat' },
-    pointy:{ nome:'Chapéu pontudo', src:'mage', mesh:'Mage_Hat' } }),
+    pointy:{ nome:'Chapéu pontudo', src:'mage', mesh:'Mage_Hat' }, crown:{ nome:'Coroa' }, horns:{ nome:'Chifres' }, halo:{ nome:'Auréola' }, tophat:{ nome:'Cartola' }, ears:{ nome:'Orelhas' } }),
+  boots: list({ none:{ nome:'Do conjunto' }, couro:{ nome:'Couro' }, preta:{ nome:'Pretas' }, vermelha:{ nome:'Vermelhas' }, branca:{ nome:'Tênis' }, ferro:{ nome:'Ferro' }, ouro:{ nome:'Ouro' } }),
+  face: list({ none:{ nome:'Sem nada' }, glasses:{ nome:'Óculos' }, shades:{ nome:'Óculos escuros' }, patch:{ nome:'Tapa-olho' }, mask:{ nome:'Máscara' }, beard:{ nome:'Barba' } }),
+  back: list({ none:{ nome:'Sem nada' }, pack:{ nome:'Mochila' }, quiver:{ nome:'Aljava' }, wings:{ nome:'Asas' }, batwings:{ nome:'Asas de morcego' } }),
+  shoulder: list({ none:{ nome:'Sem nada' }, ferro:{ nome:'Ferro' }, ouro:{ nome:'Ouro' }, sombra:{ nome:'Sombra' } }),
   cape: list({ none:{ nome:'Sem capa' }, knight:{ nome:'Reta', src:'knight', mesh:'Knight_Cape' }, rogue:{ nome:'Curta', src:'rogue', mesh:'Rogue_Cape' },
     barbarian:{ nome:'De pele', src:'barbarian', mesh:'Barbarian_Cape' }, mage:{ nome:'Longa', src:'mage', mesh:'Mage_Cape' } }),
   weapon: list({ sword:{ nome:'Espada', src:'knight', right:'1H_Sword', style:'sword' }, great:{ nome:'Espadão', src:'knight', right:'2H_Sword', style:'heavy' },
@@ -24,7 +28,7 @@ export const PARTS = {
     spike:{ nome:'Com espinhos', src:'knight', mesh:'Spike_Shield' }, wood:{ nome:'Madeira', src:'barbarian', mesh:'Barbarian_Round_Shield' } }),
 };
 export const part = (slot, id) => PARTS[slot].find(p => p.id === id) || PARTS[slot][0];
-export const DEFAULT = { skin:0, hair:1, head:'rogue', torso:'rogue', arms:'rogue', legs:'rogue', hat:'none', cape:'none', weapon:'sword', shield:'none', colors:{} };
+export const DEFAULT = { skin:0, hair:1, head:'rogue', torso:'rogue', arms:'rogue', legs:'rogue', hat:'none', boots:'none', face:'none', back:'none', shoulder:'none', cape:'none', weapon:'sword', shield:'none', colors:{} };
 export const copy = l => Object.assign({}, DEFAULT, l, { colors:Object.assign({}, l?.colors) });
 // quem já jogava continua parecido com o que era
 export function fromOld(skin, color){
@@ -38,6 +42,6 @@ export function random(){
   const any = a => a[Math.random()*a.length|0], l = copy({ skin:Math.random()*SKINS.length|0, hair:Math.random()*HAIRS.length|0 });
   for (const s in PARTS) l[s] = any(PARTS[s]).id;
   if (l.head === 'hooded') l.hat = 'none';
-  const c = Math.random()*6|0; for (const s of ['head','torso','arms','legs','hat','cape']) l.colors[s] = c;
+  const c = Math.random()*12|0; for (const s of ['head','torso','arms','legs','hat','cape']) l.colors[s] = c;
   return l;
 }

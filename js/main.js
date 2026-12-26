@@ -11,6 +11,8 @@ import { Snake, STAGES, stageOf, levelOf } from './snake.js';
 import { makePet, petStats, PETS } from './pet.js';
 import { DUNGEONS, buildPortals, buildChests } from './dungeons.js';
 import { svg } from './icons.js';
+import { initPanel, openSocial, refreshSocial, setupChat, incoming, openChat, closeChat } from './panel.js';
+import { partImage, petImage } from './thumbs.js';
 import { data, save, wipe } from './save.js';
 import * as social from './social.js';
 import { play, ambient, step } from './sound.js';
@@ -495,8 +497,8 @@ function chips(box, list, current, onPick){
     b.append(label); b.classList.toggle('on', key === current); return b; }));
 }
 /* ---------- criador de boneco ---------- */
-const TABS = [['skin','Pele'],['head','Cabeça'],['hair','Cabelo'],['torso','Roupa'],['arms','Braços'],['legs','Pernas'],['hat','Chapéu'],['cape','Capa'],['weapon','Arma'],['shield','Escudo'],['pet','Pet']];
-const COLORABLE = ['head','torso','arms','legs','hat','cape'];
+const TABS = [['skin','Pele'],['head','Rosto'],['hair','Cor do cabelo'],['torso','Blusa'],['arms','Braços'],['legs','Calça'],['boots','Calçado'],['hat','Chapéu'],['face','Acessório do rosto'],['cape','Capa'],['back','Costas'],['shoulder','Ombros'],['weapon','Arma'],['shield','Escudo'],['pet','Pet']];
+const COLORABLE = ['head','torso','arms','legs','hat','face','cape','back'];
 let edit = null;   // { tab, done, spin }
 function openEditor(done){
   edit = { tab:'skin', done, spin:.35, back:mode };
@@ -519,14 +521,24 @@ function swatches(box, colors, current, onPick){
 }
 function drawEditor(){
   const t = edit.tab, L = data.look;
-  chips($('e-tabs'), TABS, t, k => { edit.tab = k; drawEditor(); });
-  const opts = $('e-opts'), cols = $('e-colors'); opts.replaceChildren(); cols.replaceChildren();
+  const tabs = $('e-tabs'); chips(tabs, TABS.map(([k]) => [k, '']), t, k => { edit.tab = k; $('editor').scrollTop = 0; drawEditor(); });
+  [...tabs.children].forEach((b, i) => { b.innerHTML = svg(TABS[i][0], 'ico'); b.setAttribute('aria-label', TABS[i][1]); b.title = TABS[i][1]; });
+  const opts = $('e-opts'), cols = $('e-colors'); opts.replaceChildren(); cols.replaceChildren(); opts.classList.toggle('pics', t !== 'skin' && t !== 'hair');
+  // imagem de cada opção, desenhada aos poucos para não travar
+  const pictures = (list, current, image, pick, label) => {
+    const todo = list.map(id => { const b = btn('', () => pick(id), 'pic' + (id === current ? ' on' : '')); b.setAttribute('aria-label', label(id)); opts.append(b); return [b, id]; });
+    const job = ++edit.job || (edit.job = 1);
+    const next = () => { if (!edit || edit.job !== job || !todo.length) return; const [b, id] = todo.shift();
+      if (id === 'none') b.textContent = '∅'; else { const img = el('img'); img.alt = ''; img.src = image(id); b.append(img); } setTimeout(next, 0); };
+    next();
+  };
   if (t === 'skin') swatches(opts, SKINS, L.skin, i => change(l => l.skin = i));
   else if (t === 'hair') swatches(opts, HAIRS, L.hair, i => change(l => l.hair = i));
-  else if (t === 'pet') chips(opts, Object.entries(PETS), data.petKind, k => { data.petKind = k; save(); if (snake) newSnake(); drawEditor(); play('click', .4); });
-  else chips(opts, PARTS[t].map(p => [p.id, p.nome]), L[t], k => change(l => { l[t] = k; if (t === 'hat' && k !== 'none' && l.head === 'hooded') l.head = 'rogue'; if (t === 'head' && k === 'hooded') l.hat = 'none'; }));
+  else if (t === 'pet') pictures(Object.keys(PETS), data.petKind, petImage, k => { data.petKind = k; save(); if (snake) newSnake(); drawEditor(); play('click', .4); }, k => PETS[k]);
+  else pictures(PARTS[t].map(p => p.id), L[t], id => partImage(Object.assign(copy(L), { [t]:id, ...(t === 'head' && id === 'hooded' ? { hat:'none' } : {}), ...(t === 'hat' && L.head === 'hooded' && id !== 'none' ? { head:'rogue' } : {}), ...(t === 'face' && L.head === 'hooded' ? { head:'rogue' } : {}), ...(t === 'back' ? { cape:'none' } : {}), ...(t === 'boots' || t === 'legs' ? { cape:'none', shield:'none' } : {}) }), t),
+    k => change(l => { l[t] = k; if (t === 'hat' && k !== 'none' && l.head === 'hooded') l.head = 'rogue'; if (t === 'head' && k === 'hooded') l.hat = 'none'; }), id => part(t, id).nome);
   if (COLORABLE.includes(t) && L[t] !== 'none') swatches(cols, COLORS.map(c => c.chip), L.colors[t] || 0, i => change(l => l.colors[t] = i));
-  $('e-hint').textContent = t === 'pet' ? 'Todos têm a mesma força e viram um bichão gigante. Escolha o que você curte.' : t === 'weapon' ? 'A arma muda o jeito de atacar. Cajado e varinha lançam feitiços.' : cols.childElementCount ? 'Cor da peça (a primeira é a original)' : '';
+  $('e-hint').textContent = TABS.find(x => x[0] === t)[1];
 }
 $('e-ok').onclick = closeEditor;
 $('e-rand').onclick = () => change(() => data.look = random());
@@ -597,7 +609,8 @@ addEventListener('keydown', e => {
   if (waiting){ e.preventDefault(); if (!e.repeat) bind(code(e)); return; }
   if (e.target.tagName === 'INPUT' && e.target.type !== 'range' || isEditing()) return;
   if (e.code === 'Tab'){ e.preventDefault(); if (mode === 'play' && !hero.dead && !e.repeat) $('modal').classList.contains('hidden') ? openSettings() : closeModal(); return; }
-  if (e.code === 'Escape'){ if (!hero?.dead) closeModal(); return; }
+  if (e.code === 'Enter' && mode === 'play' && canAct() && !e.repeat && e.target.tagName !== 'BUTTON'){ e.preventDefault(); keys.clear(); if (document.pointerLockElement) document.exitPointerLock(); openChat(); $('c-in').focus(); return; }
+  if (e.code === 'Escape'){ closeChat(); if (!hero?.dead) closeModal(); return; }
   const a = actionOf(code(e)); if (!a) return;
   e.preventDefault(); if (!e.repeat) start(a);
 });
@@ -655,16 +668,16 @@ function openMap(){
     b.append(el('p','Só aparece o que você já explorou. ● você · ★ chefões já descobertos','note')); });
 }
 
-/* ---------- jogadores online e clã ---------- */
+/* ---------- jogadores online, clã e conversa ---------- */
 let online = false, social_open = false;
+const asked = new Set();
 function goOnline(){
   if (online) return; online = true;
-  social.start({ scene, toast, makeLabel, hero:() => hero, solid:() => area.obstacles, changed:socialChanged, invite:askInvite, party:onParty });
+  social.start({ scene, toast, makeLabel, hero:() => hero, solid:() => area.obstacles, changed:socialChanged, invite:askInvite, party:onParty, chat:incoming });
 }
 const party = new Set();   // quem está fazendo missão com você
 function addFriend(id, name){ data.friends ||= {}; data.friends[id] = name; save(); }
 function ask(title, text, yes, fn){ if (!canAct()) return; openModal(title, b => b.append(el('p', text), btn(yes, fn, 'primary big'), btn('Agora não', closeModal))); }
-const asked = new Set();
 function onParty(id, name, m){
   if (m.t === 'amizade') ask('Pedido de amizade', `${name} quer ser seu amigo.`, 'Aceitar', () => { addFriend(id, name); social.send(id, 'amigo'); closeModal(); });
   else if (m.t === 'amigo' && asked.has('a' + id)){ addFriend(id, name); toast(`${name} agora é seu amigo`); }
@@ -679,7 +692,7 @@ function socialChanged(){
   for (const id of party) if (!social.players.has(id)) party.delete(id);
   const n = social.players.size + 1, s = social.status.s;
   $('b-online').innerHTML = svg('people', 'mini-ico') + (s === 'sem' ? ' sem conexão' : s === 'ligando' ? ' ligando…' : ` ${n} online`);
-  if (social_open && !$('modal').classList.contains('hidden') && document.activeElement?.tagName !== 'INPUT') openSocial();
+  if (social_open && !$('modal').classList.contains('hidden')) refreshSocial();
 }
 function askInvite(clan, who){
   if (!canAct()) return;
@@ -688,31 +701,10 @@ function askInvite(clan, who){
     b.append(btn('Entrar no clã', () => { social.accept(clan); openSocial(); }, 'primary big'), btn('Recusar', closeModal));
   });
 }
-function openSocial(){
-  openModal('Jogadores e clã', b => {
-    const clan = social.myClan(), leader = social.isLeader(), here = [...social.players.values()];
-    b.append(el('p', social.status.s === 'sem' ? 'Sem conexão agora. Tentando de novo…' : `${here.length + 1} no jogo. Quem abrir o mesmo link aparece aqui.`, 'note'));
-    here.forEach(p => { const can = leader && !clan.members[p.id];
-      b.append(Object.assign(el('div', undefined, 'item'), {})); const r = b.lastChild; r.classList.add('player'); r.append(el('span', `${data.friends?.[p.id] ? '⭐ ' : ''}${social.tag(p.clanName)}${p.name} · Nv ${p.lv}`));
-      if (!data.friends?.[p.id]) r.append(btn('+ Amigo', () => { asked.add('a' + p.id); social.send(p.id, 'amizade'); toast('Pedido enviado'); }));
-      r.append(party.has(p.id) ? btn('Sair do grupo', () => { party.delete(p.id); social.send(p.id, 'grupo-sai'); openSocial(); }) : btn('Chamar pra missão', () => { asked.add('g' + p.id); social.send(p.id, 'grupo'); toast('Convite enviado'); }, 'primary'));
-      if (can) r.append(btn(p.invited ? 'Convidado' : 'Convidar', () => { social.invite(p.id); openSocial(); })); });
-    const friends = Object.entries(data.friends || {});
-    if (friends.length){ b.append(el('h3', 'Amigos')); for (const [id, nome] of friends) b.append(el('p', `${social.players.has(id) ? '🟢' : '⚪'} ${nome}`)); }
-    if (!clan){
-      const name = el('input'); name.maxLength = 18; name.placeholder = 'Nome do clã'; name.id = 'in-clan';
-      b.append(el('p','Criar um clã (você vira o líder)','note'), name, btn('Criar clã', () => { if (!social.createClan(name.value)) return toast('Use pelo menos 3 letras'); openSocial(); }, 'primary'));
-    } else {
-      b.append(el('h3', `Clã ${clan.name}`));
-      for (const [id, nome] of Object.entries(clan.members)){ const r = el('div', undefined, 'item'), on = id === data.id || social.players.has(id);
-        r.append(el('span', `${on ? '🟢' : '⚪'} ${nome}${id === clan.leader ? ' 👑' : ''}`));
-        if (leader && id !== data.id) r.append(btn('Remover', () => { social.kick(id); openSocial(); })); b.append(r); }
-      let armed = false; const out = btn(leader ? 'Desfazer clã' : 'Sair do clã', () => { if (!armed){ armed = true; out.textContent = 'Toque de novo para confirmar'; return; } social.leaveClan(); openSocial(); });
-      b.append(out);
-    }
-  });
-  social_open = true;
-}
+initPanel({ el, btn, chips, openModal, closeModal, toast, party, social:on => social_open = on,
+  addRequest:id => { asked.add('a' + id); social.send(id, 'amizade'); }, invitePartner:id => { asked.add('g' + id); social.send(id, 'grupo'); },
+  wave:() => { if (canAct() && !P.crouch) hero.act('Cheer', 1.4, 1); } });
+setupChat();
 $('b-online').addEventListener('click', () => { if (!isEditing() && canAct()) openSocial(); });
 
 /* ---------- atualização ---------- */

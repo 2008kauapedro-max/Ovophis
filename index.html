@@ -30,6 +30,8 @@
   </div>
   <div data-hud="minimap" class="map"><canvas id="mini" width="220" height="220"></canvas><span id="clock">☀️ 08:00</span></div>
   <button data-hud="tracker" id="b-track" class="hidden"><b></b><span></span></button>
+  <button data-hud="chat" id="b-chat" aria-label="Conversa"><sup id="s-chat" class="hidden">0</sup></button>
+  <div id="feed"></div>
   <button id="b-online" aria-label="Jogadores e clã">👥 ligando…</button>
   <div data-hud="menu" class="menu"><button id="b-quest" aria-label="Missões"><sup id="s-quest" class="hidden">!</sup></button><button id="b-bag" aria-label="Mochila"><sup id="s-bag">0</sup></button><button id="b-full" aria-label="Tela cheia"></button><button id="b-cfg" aria-label="Opções"></button></div>
   <div data-hud="joy" class="joy"><i id="knob"></i></div>
@@ -42,6 +44,8 @@
   <button data-hud="potion" class="act" id="b-pot"><img id="pot-img" alt=""><small>Q</small><sup id="s-pot">3</sup><u></u></button>
   <button data-hud="use" class="use" id="b-use">Interagir</button>
 </div>
+
+<div id="chat" class="card hidden"><header><div class="chips" id="c-tabs"></div><button id="c-close" aria-label="Fechar">✕</button></header><div id="c-msgs"></div><div class="chips" id="c-quick"></div><form id="c-form"><input id="c-in" maxlength="140" autocomplete="off" enterkeyhint="send"><button class="primary">Enviar</button></form></div>
 
 <div id="editbar" class="card">
   <b id="edit-title">Editando</b>
