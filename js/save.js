@@ -1,7 +1,7 @@
 // Tudo que fica guardado no aparelho passa por aqui.
 const KEY = 'ovopreto.save.v1', HUDKEY = 'ovopreto.hud.v1';
 const BASE = { name:'Davi', skin:'rogue_hooded', color:0, adult:true, started:false, egg:false,
-  xp:0, coins:30, potions:3, points:0, bag:[], bank:[], quality:'auto', sound:true, time:0.32, kills:0, seen:'' };
+  xp:0, coins:30, potions:3, points:0, bag:[], bank:[], quality:'auto', sound:true, time:0.32, kills:0, seen:'', shake:true };
 let memory = {};
 function read(k){ try { const v = localStorage.getItem(k); if (v) return JSON.parse(v); } catch (e) {} return memory[k] || null; }
 function write(k, v){ memory[k] = JSON.parse(JSON.stringify(v));

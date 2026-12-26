@@ -3,18 +3,27 @@ import * as THREE from 'three';
 import { glow, ground } from './world.js';
 
 export const STAGES = [
-  { nome:'Filhote', need:0 }, { nome:'Serpente', need:60 }, { nome:'Serpente Sombria', need:200 },
-  { nome:'Naja Real', need:450 }, { nome:'Serpente de Fogo', need:850 }, { nome:'Dragão Negro', need:1500 } ];
-export const stageOf = xp => { let i = STAGES.length - 1; while (xp < STAGES[i].need) i--; return i; };
+  { nome:'Filhote', lv:1 }, { nome:'Serpente', lv:4 }, { nome:'Serpente Sombria', lv:8 }, { nome:'Víbora de Chifres', lv:13 },
+  { nome:'Naja Real', lv:19 }, { nome:'Serpente de Gelo', lv:26 }, { nome:'Serpente de Fogo', lv:33 }, { nome:'Serpente Alada', lv:41 },
+  { nome:'Dragão Negro', lv:50 }, { nome:'Dragão Primordial', lv:60 } ];
+export const MAXLV = 60;
+const cost = l => Math.round(30 + 12*Math.pow(l, 1.6));   // essência para sair do nível l
+// devolve o nível, quanto já juntou dentro dele e quanto falta
+export function levelOf(xp){ let lv = 1; while (lv < MAXLV && xp >= cost(lv)){ xp -= cost(lv); lv++; } return { lv, cur:xp, need:lv < MAXLV ? cost(lv) : 0 }; }
+export const stageOf = xp => { const { lv } = levelOf(xp); let i = STAGES.length - 1; while (lv < STAGES[i].lv) i--; return i; };
 
 //           costas    barriga   detalhe   olho      aura
 const LOOK = [
   [0x2a2540, 0xe8c65a, 0x3d3560, 0xffd23e, 0],
   [0x221d36, 0xf0b83c, 0x5a3f8c, 0xffc22e, 0],
   [0x1b1530, 0x9a5cf0, 0xb06cff, 0xc98bff, 0x9b4dff],
+  [0x1f2a18, 0xc9d86a, 0xd8ff4a, 0xffe45a, 0],
   [0x141a26, 0xe9d18a, 0xffc53a, 0xff5a3c, 0xffc53a],
+  [0x10293f, 0xbfe9ff, 0x5ac8ff, 0xaef4ff, 0x5ac8ff],
   [0x2a1010, 0xff8a2a, 0xff4a14, 0xffe45a, 0xff5a14],
-  [0x0b0a12, 0x8a1f34, 0xff2e4d, 0xff2e4d, 0xff1f4a] ];
+  [0x102a26, 0x8affd0, 0x2affc0, 0xeaff6a, 0x2affc0],
+  [0x0b0a12, 0x8a1f34, 0xff2e4d, 0xff2e4d, 0xff1f4a],
+  [0x08060c, 0xffd86a, 0xffb81f, 0xffffff, 0xffd23e] ];
 
 const RINGS = 48, SIDES = 12;
 const SPH = new THREE.SphereGeometry(1, 20, 16);
@@ -26,7 +35,7 @@ function part(parent, geo, mat, x, y, z, sx, sy = sx, sz = sx){
 export class Snake {
   constructor(stage){
     this.group = new THREE.Group(); this.stage = stage;
-    const s = this.size = .18 + stage*.026; this.length = s*(18 + stage*1.6);
+    const s = this.size = .18 + stage*.017; this.length = s*(18 + stage*1.1);
     const [back, belly, trim, eye, aura] = LOOK[stage];
     const skin = std(back), under = std(belly), deco = std(trim, stage >= 2 ? { emissive:trim, emissiveIntensity:.45 } : {});
 
@@ -59,29 +68,33 @@ export class Snake {
     for (const x of [-1,1]){ const f = part(this.tongue, SPH, red, x*s*.14, -s*.3, s*2.95, s*.06, s*.03, s*.28); f.rotation.y = x*.45; }
     if (stage >= 1) for (const x of [-1,1]){ const f = part(h, new THREE.ConeGeometry(1,1,8), std(0xfff6e0), x*s*.45, -s*.55, s*1.7, s*.12, s*.5, s*.12); f.rotation.x = Math.PI; }
     const cone = new THREE.ConeGeometry(1,1,7);
-    if (stage >= 2) for (const x of [-1,1]){ const horn = part(h, cone, deco, x*s*.75, s*1.05, -s*.35, s*.28, s*(1 + stage*.22), s*.28); horn.rotation.set(-.6, 0, -x*.4); }
-    if (stage >= 3){   // capuz de naja
+    if (stage >= 2) for (const x of [-1,1]){ const horn = part(h, cone, deco, x*s*.75, s*1.05, -s*.35, s*.28, s*(1 + stage*.14), s*.28); horn.rotation.set(-.6, 0, -x*.4); }
+    if (stage >= 4){   // capuz de naja
       part(h, SPH, skin, 0, -s*.55, -s*.9, s*2.3, s*1.7, s*.28);
       for (const x of [-1,1]) part(h, SPH, deco, x*s*1.1, -s*.5, -s*1.14, s*.42, s*.65, s*.1).rotation.z = x*.3;
       const gem = part(h, new THREE.OctahedronGeometry(1), deco, 0, s*1.05, s*.55, s*.28, s*.4, s*.28); this.gem = gem;
     }
+    if (stage >= 8) for (const x of [-1,1]){ const horn = part(h, cone, deco, x*s*1.25, s*.5, -s*.55, s*.2, s*1.5, s*.2); horn.rotation.set(-1.1, 0, -x*.8); }
+    if (stage >= 9) for (let i = -2; i <= 2; i++) part(h, cone, deco, i*s*.34, s*(1.35 - Math.abs(i)*.14), s*.1, s*.13, s*.6, s*.13);
     if (aura){ const g = glow(aura, s*9); g.material.opacity = .28; h.add(g); }
     this.group.add(h);
 
     // espinhos e asas
     this.spikes = [];
-    if (stage >= 4) for (let i = 0; i < 9; i++) this.spikes.push(part(this.group, cone, deco, 0,0,0, s*.3*(1 - i*.07), s*1.1*(1 - i*.07), s*.3*(1 - i*.07)));
+    if (stage >= 6) for (let i = 0; i < 9; i++) this.spikes.push(part(this.group, cone, deco, 0,0,0, s*.3*(1 - i*.07), s*1.1*(1 - i*.07), s*.3*(1 - i*.07)));
     this.wings = [];
-    if (stage >= 5){
+    if (stage >= 7){
       const shape = new THREE.Shape(); shape.moveTo(0,0); shape.lineTo(1.2,1.1); shape.lineTo(3,1.35); shape.lineTo(2.4,.45); shape.lineTo(2.55,-.35);
       shape.lineTo(1.65,-.05); shape.lineTo(1.35,-.75); shape.lineTo(.75,-.2); shape.lineTo(0,-.45);
-      const wg = new THREE.ShapeGeometry(shape), wm = std(0x3a0d1c, { side:THREE.DoubleSide, emissive:0x40000c });
-      for (const x of [-1,1]){ const w = new THREE.Group(), m = new THREE.Mesh(wg, wm); m.scale.set(x*s*1.25, s*1.25, 1); m.castShadow = true; w.add(m); this.group.add(w); this.wings.push({ w, x }); }
+      const wg = new THREE.ShapeGeometry(shape), wm = std(new THREE.Color(trim).multiplyScalar(.35), { side:THREE.DoubleSide, emissive:new THREE.Color(trim).multiplyScalar(.18) });
+      for (const x of [-1,1]){ const w = new THREE.Group(), m = new THREE.Mesh(wg, wm); const ws = s*(stage >= 9 ? 1.75 : stage >= 8 ? 1.45 : 1.05); m.scale.set(x*ws, ws, 1); m.castShadow = true; w.add(m); this.group.add(w); this.wings.push({ w, x }); }
     }
     this.lunge = 0; this.pos = new THREE.Vector3(); this.trail = []; this.dir = 0;
     this.pts = Array.from({ length:RINGS }, () => new THREE.Vector3());
   }
   place(x, z){ this.pos.set(x,0,z); this.trail = []; for (let i = 0; i < 200; i++) this.trail.push({ x:x + Math.sin(i*.09)*.45, z:z - i*.035 }); }
+  // empurra um ponto para fora das pedras, árvores e casas
+  push(v, r){ for (const o of this.solid || []){ if (o.ghost) continue; const dx = v.x-o.x, dz = v.z-o.z, m = o.r + r, q = dx*dx + dz*dz; if (q < m*m && q > 1e-6){ const d = Math.sqrt(q); v.x = o.x + dx/d*m; v.z = o.z + dz/d*m; } } }
   attack(target){ this.lunge = .45; this.target = target; }
   update(dt, t, owner, facing){
     let tx = owner.x - Math.sin(facing + 1.15)*2.6, tz = owner.z - Math.cos(facing + 1.15)*2.6;
@@ -89,6 +102,7 @@ export class Snake {
     const dx = tx - this.pos.x, dz = tz - this.pos.z, d = Math.hypot(dx,dz);
     if (d > 14){ this.place(tx,tz); return; }
     if (d > .25){ const v = Math.min(d, dt*(this.lunge > 0 ? 18 : Math.min(11, d*4))); this.pos.x += dx/d*v; this.pos.z += dz/d*v;
+      this.push(this.pos, this.size*1.2);
       this.dir += Math.atan2(Math.sin(Math.atan2(dx,dz)-this.dir), Math.cos(Math.atan2(dx,dz)-this.dir))*Math.min(1, dt*12); }
     const first = this.trail[0];
     if (Math.hypot(this.pos.x-first.x, this.pos.z-first.z) > .05){ this.trail.unshift({ x:this.pos.x, z:this.pos.z }); if (this.trail.length > 320) this.trail.pop(); }
@@ -103,7 +117,7 @@ export class Snake {
       const wave = Math.sin(t*5 - i*.34)*s*.75*Math.min(1, u*3);
       const rise = u < .3 ? Math.pow(1 - u/.3, 1.7)*s*3.6 : 0;
       const px = a.x + bx*k - bz/bl*wave, pz = a.z + bz*k + bx/bl*wave;
-      pts[i].set(px, ground(px,pz) + s*(1 - u*.55) + rise, pz);
+      pts[i].set(px, 0, pz); this.push(pts[i], s); pts[i].y = ground(pts[i].x,pts[i].z) + s*(1 - u*.55) + rise;
     }
     const pos = this.body.geometry.attributes.position, T = new THREE.Vector3(), side = new THREE.Vector3(), up = new THREE.Vector3(), Y = new THREE.Vector3(0,1,0);
     for (let i = 0; i < RINGS; i++){

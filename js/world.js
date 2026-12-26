@@ -113,7 +113,8 @@ export function buildWorld(){
     for (let i = 0; i < pos.count; i++){ const x = pos.getX(i), z = pos.getZ(i); pos.setY(i, ground(x,z)); colorAt(x,z,col); cols.set([col.r,col.g,col.b], i*3); }
     geo.setAttribute('color', new THREE.BufferAttribute(cols, 3)); geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, groundMat); mesh.receiveShadow = true; g.add(mesh);
-    const by = {}; for (const p of plan.props){ (by[p.name] ||= []).push(p); if (p.block) solid.push({ x:p.x, z:p.z, r:p.block }); }
+    const by = {}; for (const p of plan.props){ (by[p.name] ||= []).push(p); if (p.name.startsWith('rock')){ const m = propParts(p.name); solid.push({ x:p.x, z:p.z, r:p.h*m.width/m.height*.4, top:ground(p.x,p.z) + p.h - .12 }); }
+      else if (p.block) solid.push({ x:p.x, z:p.z, r:p.block }); }
     for (const n in by) many(g, n, by[n]);
     for (const l of plan.lavas){ const y = ground(l.x,l.z) + .25;
       for (const [geo2, mat, dy] of [[new THREE.CircleGeometry(l.r,32), lavaMat, 0],[new THREE.RingGeometry(l.r,l.r+.6,32), rimMat, .02]]){ const m = new THREE.Mesh(geo2, mat); m.rotation.x = -Math.PI/2; m.position.set(l.x, y+dy, l.z); g.add(m); }
