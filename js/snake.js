@@ -1,6 +1,6 @@
 // A cobrinha preta: corpo contínuo que segue o dono, pescoço levantado e seis formas.
 import * as THREE from 'three';
-import { glow } from './world.js';
+import { glow, ground } from './world.js';
 
 export const STAGES = [
   { nome:'Filhote', need:0 }, { nome:'Serpente', need:60 }, { nome:'Serpente Sombria', need:200 },
@@ -102,7 +102,8 @@ export class Snake {
       const bx = b.x - a.x, bz = b.z - a.z, bl = Math.hypot(bx,bz) || 1;
       const wave = Math.sin(t*5 - i*.34)*s*.75*Math.min(1, u*3);
       const rise = u < .3 ? Math.pow(1 - u/.3, 1.7)*s*3.6 : 0;
-      pts[i].set(a.x + bx*k - bz/bl*wave, s*(1 - u*.55) + rise, a.z + bz*k + bx/bl*wave);
+      const px = a.x + bx*k - bz/bl*wave, pz = a.z + bz*k + bx/bl*wave;
+      pts[i].set(px, ground(px,pz) + s*(1 - u*.55) + rise, pz);
     }
     const pos = this.body.geometry.attributes.position, T = new THREE.Vector3(), side = new THREE.Vector3(), up = new THREE.Vector3(), Y = new THREE.Vector3(0,1,0);
     for (let i = 0; i < RINGS; i++){

@@ -2,10 +2,58 @@ import * as THREE from 'three';
 import { propParts } from './assets.js';
 
 export const AREAS = {
-  cidade:  { nome:'Cidade de Aurora', sub:'Zona segura', safe:true,  r:30, ground:0x74b84a },
-  floresta:{ nome:'Floresta Verde',   sub:'Perigo: se morrer, perde a mochila', safe:false, r:34, ground:0x4f9440 },
-  vulcao:  { nome:'Vale da Lava',     sub:'Muito perigoso', safe:false, r:30, ground:0x4a3438 },
+  cidade:  { nome:'Cidade de Aurora', sub:'Zona segura', x:0,    z:0,    ground:0x74b84a, tree:'#3f8f3a', safe:true },
+  floresta:{ nome:'Floresta Verde',   sub:'Perigo: se morrer, perde a mochila', x:0, z:105, ground:0x4f9440, tree:'#1f5c2c' },
+  deserto: { nome:'Deserto Dourado',  sub:'Escorpiões e vermes gigantes', x:118, z:0, ground:0xdcb56a, tree:'#8a6a3a' },
+  neve:    { nome:'Montanhas Geladas',sub:'Cuidado com o Yeti', x:0, z:-118, ground:0xe6eef6, tree:'#6f93a8' },
+  vulcao:  { nome:'Vale da Lava',     sub:'Muito perigoso', x:-118, z:0,  ground:0x4a3438, tree:'#1d1416' },
+  pantano: { nome:'Pântano Sombrio',  sub:'Algo se mexe na água', x:95, z:105, ground:0x55684a, tree:'#27382a' },
 };
+export const WORLD = 200, CHUNK = 40;
+// picos: [x, z, raio, altura]
+export const PEAKS = [[-62,72,42,19],[68,-70,46,23],[-30,-140,55,34],[60,-145,40,22],[-95,-85,40,20],[150,60,45,24],[-105,100,50,28],[35,150,35,14]];
+
+// ruído suave e repetível
+const hash = (x, z) => { const n = Math.sin(x*127.1 + z*311.7)*43758.5453; return n - Math.floor(n); };
+function noise(x, z){
+  const ix = Math.floor(x), iz = Math.floor(z), fx = x-ix, fz = z-iz, u = fx*fx*(3-2*fx), v = fz*fz*(3-2*fz);
+  const a = hash(ix,iz), b = hash(ix+1,iz), c = hash(ix,iz+1), d = hash(ix+1,iz+1);
+  return a + (b-a)*u + (c-a)*v + (a-b-c+d)*u*v;
+}
+const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x-a)/(b-a))); return t*t*(3-2*t); };
+export function ground(x, z){
+  const r = Math.hypot(x,z), out = smooth(34, 62, r);
+  if (!out) return 0;
+  let h = (noise(x*.045, z*.045) - .35)*5 + noise(x*.13, z*.13)*.9;
+  for (const [px,pz,R,H] of PEAKS){ const d = Math.hypot(x-px, z-pz)/R; if (d < 1) h += H*(1-d*d)*(1-d*d); }
+  return h*out + smooth(WORLD-8, WORLD+30, r)*38;   // paredão na borda do mundo
+}
+const warp = (x,z) => [x + (noise(x*.04+9, z*.04)-.5)*34, z + (noise(x*.04, z*.04+5)-.5)*34];
+const dists = (x,z) => { const [wx,wz] = warp(x,z); return Object.entries(AREAS).map(([id,a]) => [id, Math.hypot(wx-a.x, wz-a.z) + (id === 'cidade' ? 12 : 0)]); };
+export function biomeAt(x, z){
+  if (Math.hypot(x,z) < 46) return 'cidade';
+  let best = 'cidade', d = 1e9; for (const [id,k] of dists(x,z)) if (k < d){ d = k; best = id; } return best;
+}
+const PATH = new THREE.Color(0xd9b57c), STONE = new THREE.Color(0xc4b7a3), ROCK = new THREE.Color(0x8b8478), SNOW = new THREE.Color(0xf4f8ff);
+const BASE = Object.fromEntries(Object.entries(AREAS).map(([id,a]) => [id, new THREE.Color(a.ground)]));
+function nearRoad(x, z){
+  for (const [id,a] of Object.entries(AREAS)){ if (id === 'cidade') continue;
+    const L = Math.hypot(a.x,a.z), ux = a.x/L, uz = a.z/L, t = x*ux + z*uz; if (t < 0 || t > L) continue;
+    if (Math.abs(x*uz - z*ux + Math.sin(t*.09)*5*smooth(34,60,t)) < 2.3) return true; }
+  return false;
+}
+export function colorAt(x, z, out){
+  const list = dists(x,z), min = Math.min(...list.map(a => a[1])); let total = 0; out.setRGB(0,0,0);
+  for (const [id,d] of list){ const w = Math.exp(-(d-min)/5); total += w; out.r += BASE[id].r*w; out.g += BASE[id].g*w; out.b += BASE[id].b*w; }
+  out.multiplyScalar(1/total);
+  const h = ground(x,z), r = Math.hypot(x,z);
+  const slope = Math.abs(ground(x+1,z)-h) + Math.abs(ground(x,z+1)-h);
+  out.lerp(ROCK, smooth(.45, 1.1, slope)); out.lerp(SNOW, smooth(17, 24, h));
+  if (r < 34 && Math.abs(z) < 2.4) out.copy(PATH);
+  else if (nearRoad(x,z)) out.lerp(PATH, .8);
+  if (r < 9) out.copy(STONE).multiplyScalar(((Math.floor(x/1.4)+Math.floor(z/1.4))&1 ? .92 : 1.04));
+  return out.multiplyScalar(.93 + noise(x*.6, z*.6)*.14);
+}
 function rng(seed){ return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
 const lam = (color, extra) => new THREE.MeshLambertMaterial(Object.assign({ color }, extra));
 
@@ -19,69 +67,95 @@ export function glow(color, size){ GLOW ||= glowTexture();
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map:GLOW, color, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending }));
   s.scale.setScalar(size); return s; }
 
-export function buildArea(id){
-  const A = AREAS[id], R = A.r, rand = rng(id.length * 7919 + R);
-  const group = new THREE.Group(), obstacles = [], lamps = [], lavas = [], portals = [], npcs = [], spinners = [], clouds = [], own = [];
-  const track = o => { own.push(o); return o; };
 
-  // chão pintado
-  const geo = track(new THREE.PlaneGeometry(R*3.2, R*3.2, 120, 120)); geo.rotateX(-Math.PI/2);
-  const pos = geo.attributes.position, cols = new Float32Array(pos.count*3), base = new THREE.Color(A.ground), col = new THREE.Color();
-  const path = new THREE.Color(id === 'vulcao' ? 0x6b4a46 : 0xd9b57c), stone = new THREE.Color(0xc4b7a3);
-  for (let i = 0; i < pos.count; i++){
-    const x = pos.getX(i), z = pos.getZ(i);
-    col.copy(base).multiplyScalar(.92 + .12*Math.sin(x*.31)*Math.cos(z*.27) + rand()*.08);
-    if (Math.abs(x + Math.sin(z*.16)*(id==='cidade'?0:2)) < 2.6 || (id==='cidade' && Math.abs(z) < 2.4)) col.copy(path).multiplyScalar(.93 + rand()*.12);
-    if (id === 'cidade' && Math.hypot(x,z) < 9) col.copy(stone).multiplyScalar(((Math.floor(x/1.4)+Math.floor(z/1.4))&1 ? .92 : 1.04));
-    cols.set([col.r,col.g,col.b], i*3);
+// o que existe em cada pedaço do mapa (sempre igual, sem precisar guardar)
+const DECOR = {
+  floresta:[[['tree_single_A','tree_single_B'],30,4.3,.9],[['trees_A_small','trees_B_small'],5,3.6,1.6],[['rock_single_A','rock_single_C','rock_single_E'],6,.9,0]],
+  cidade:  [[['tree_single_A','tree_single_B'],10,4.4,.8],[['rock_single_A','rock_single_C'],4,.6,0]],
+  deserto: [[['rock_single_A','rock_single_C','rock_single_E'],12,2.2,.9],[['tree_dead_medium'],3,3,.5]],
+  neve:    [[['tree_single_A','tree_single_B'],12,4.2,.9],[['rock_single_A','rock_single_E'],10,2,.9]],
+  vulcao:  [[['tree_dead_large','tree_dead_medium'],10,4.2,.6],[['rock_single_A','rock_single_C','rock_single_E'],10,1.6,.7],[['gravestone'],3,1.4,.5]],
+  pantano: [[['tree_dead_large','tree_dead_medium'],9,3.8,.6],[['trees_B_small'],6,3,1.4],[['rock_single_C'],5,.8,0]],
+};
+export function planChunk(cx, cz){
+  const rand = rng(((cx+50)*92821 + (cz+50)*689287 + 7) % 2147483646 + 1); rand(); rand();
+  const x0 = cx*CHUNK, z0 = cz*CHUNK, props = [], lavas = [];
+  const biome = biomeAt(x0+CHUNK/2, z0+CHUNK/2);
+  const free = (x,z) => Math.hypot(x,z) > 31 && Math.hypot(x,z) < WORLD+6 && !nearRoad(x,z);
+  if (biome === 'vulcao') for (let i = 0; i < 2; i++){ const x = x0 + 6 + rand()*28, z = z0 + 6 + rand()*28, r = 2.5 + rand()*3; if (free(x,z) && ground(x,z) < 6 && Math.abs(ground(x+r,z)-ground(x-r,z)) < 1.6) lavas.push({ x, z, r }); }
+  for (const [names, count, h, block] of DECOR[biome]) for (let i = 0; i < count; i++){
+    const x = x0 + rand()*CHUNK, z = z0 + rand()*CHUNK, k = (rand()*names.length)|0, s = h*(.75 + rand()*.55), rot = rand()*6.28;
+    if (free(x,z) && !lavas.some(l => Math.hypot(l.x-x,l.z-z) < l.r+1)) props.push({ name:names[k], x, z, h:s, rot, block });
   }
-  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-  const ground = new THREE.Mesh(geo, track(lam(0xffffff, { vertexColors:true }))); ground.receiveShadow = true; group.add(ground);
+  return { biome, props, lavas, rand };
+}
 
-  // muitos objetos iguais = um desenho só (instancing)
-  function many(name, list, shadow = true){
+export function buildWorld(){
+  const group = new THREE.Group(), glows = [], npcs = [], spinners = [], clouds = [];
+  const city = [], obstacles = [], lavas = [], chunks = new Map();
+  const groundMat = lam(0xffffff, { vertexColors:true }), lavaMat = new THREE.MeshBasicMaterial({ color:0xff6b1a }), rimMat = lam(0x23181c);
+  const blade = new THREE.ConeGeometry(.09,.42,4); blade.translate(0,.2,0); const bladeMat = lam(0xffffff);
+
+  function many(parent, name, list, shadow = true){
     const p = propParts(name), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0,1,0);
     for (const part of p.parts){
       const im = new THREE.InstancedMesh(part.geo, part.mat, list.length);
       list.forEach((it, i) => { const s = it.h / p.height; q.setFromAxisAngle(up, it.rot || 0);
-        m.compose(new THREE.Vector3(it.x, it.y || 0, it.z), q, new THREE.Vector3(s,s,s)); im.setMatrixAt(i, m); });
-      im.castShadow = shadow; im.receiveShadow = true; im.computeBoundingSphere(); group.add(im); own.push(im);
+        m.compose(new THREE.Vector3(it.x, it.y ?? ground(it.x,it.z) - .12, it.z), q, new THREE.Vector3(s,s,s)); im.setMatrixAt(i, m); });
+      im.castShadow = shadow; im.receiveShadow = true; im.computeBoundingSphere(); parent.add(im);
     }
   }
+
+  function load(cx, cz){
+    const g = new THREE.Group(), plan = planChunk(cx,cz), solid = [];
+    const geo = new THREE.PlaneGeometry(CHUNK, CHUNK, 26, 26); geo.rotateX(-Math.PI/2); geo.translate(cx*CHUNK + CHUNK/2, 0, cz*CHUNK + CHUNK/2);
+    const pos = geo.attributes.position, cols = new Float32Array(pos.count*3), col = new THREE.Color();
+    for (let i = 0; i < pos.count; i++){ const x = pos.getX(i), z = pos.getZ(i); pos.setY(i, ground(x,z)); colorAt(x,z,col); cols.set([col.r,col.g,col.b], i*3); }
+    geo.setAttribute('color', new THREE.BufferAttribute(cols, 3)); geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, groundMat); mesh.receiveShadow = true; g.add(mesh);
+    const by = {}; for (const p of plan.props){ (by[p.name] ||= []).push(p); if (p.block) solid.push({ x:p.x, z:p.z, r:p.block }); }
+    for (const n in by) many(g, n, by[n]);
+    for (const l of plan.lavas){ const y = ground(l.x,l.z) + .25;
+      for (const [geo2, mat, dy] of [[new THREE.CircleGeometry(l.r,32), lavaMat, 0],[new THREE.RingGeometry(l.r,l.r+.6,32), rimMat, .02]]){ const m = new THREE.Mesh(geo2, mat); m.rotation.x = -Math.PI/2; m.position.set(l.x, y+dy, l.z); g.add(m); }
+      const fire = glow(0xff8a30, l.r*1.6); fire.position.set(l.x, y+.5, l.z); g.add(fire); }
+    if (plan.biome === 'floresta' || plan.biome === 'cidade' || plan.biome === 'pantano'){
+      const im = new THREE.InstancedMesh(blade, bladeMat, 140), m = new THREE.Matrix4(), c = new THREE.Color(), tones = plan.biome === 'pantano' ? [0x6f7f4a,0x56683a] : [0x6fb23f,0x87c94d,0x5a9c36];
+      let n = 0; for (let i = 0; i < 140; i++){ const x = cx*CHUNK + plan.rand()*CHUNK, z = cz*CHUNK + plan.rand()*CHUNK; if (Math.hypot(x,z) < 10 || nearRoad(x,z)) continue;
+        m.makeTranslation(x, ground(x,z), z); im.setMatrixAt(n,m); im.setColorAt(n, c.set(tones[(plan.rand()*tones.length)|0])); n++; }
+      im.count = n; im.computeBoundingSphere(); g.add(im);
+    }
+    group.add(g); return { g, solid, lavas:plan.lavas, cx, cz, biome:plan.biome };
+  }
+  function unload(c){ group.remove(c.g); c.g.traverse(o => { if (o.isSprite) o.material.dispose(); else if (o.isInstancedMesh) o.dispose(); else if (o.isMesh) o.geometry.dispose(); }); }
+  function refresh(){
+    obstacles.length = 0; lavas.length = 0; obstacles.push(...city);
+    for (const c of chunks.values()){ obstacles.push(...c.solid); for (const l of c.lavas){ lavas.push(l); obstacles.push({ x:l.x, z:l.z, r:l.r, ghost:true }); } }
+  }
+
+  // carrega o que está perto e, mais longe, só para onde a câmera olha
+  function stream(x, z, yaw, budget, onLoad, onUnload){
+    const want = [], fx = Math.sin(yaw), fz = Math.cos(yaw);
+    for (let cx = -6; cx < 6; cx++) for (let cz = -6; cz < 6; cz++){
+      const dx = (cx+.5)*CHUNK - x, dz = (cz+.5)*CHUNK - z, d = Math.hypot(dx,dz), ahead = d ? (dx*fx + dz*fz)/d : 1;
+      const need = d < 55 || (d < 125 && ahead > .45), keep = d < 72 || (d < 140 && ahead > .2);
+      const key = cx + ',' + cz;
+      if (need && !chunks.has(key)) want.push([d - ahead*20, cx, cz, key]);
+      else if (!keep && chunks.has(key)){ const c = chunks.get(key); unload(c); chunks.delete(key); onUnload(key); refresh(); }
+    }
+    want.sort((a,b) => a[0]-b[0]);
+    for (const [, cx, cz, key] of want.slice(0, budget)){ const c = load(cx,cz); chunks.set(key, c); refresh(); onLoad(key, c); }
+  }
+
+  // ---------- cidade ----------
+  const staticGroup = new THREE.Group(); group.add(staticGroup);
+  const rand = rng(4242), lamps = [];
   function one(name, x, z, width, rot = 0, block = true){
     const p = propParts(name), s = width / p.width, g = new THREE.Group();
     for (const part of p.parts){ const mesh = new THREE.Mesh(part.geo, part.mat); mesh.castShadow = mesh.receiveShadow = true; g.add(mesh); }
-    g.scale.setScalar(s); g.position.set(x,0,z); g.rotation.y = rot; group.add(g);
-    if (block) obstacles.push({ x, z, r:width*.42 });
+    g.scale.setScalar(s); g.position.set(x,0,z); g.rotation.y = rot; staticGroup.add(g);
+    if (block) city.push({ x, z, r:width*.42 });
     return g;
   }
-  const clear = (x,z) => Math.abs(x) > 5 && !(id==='cidade' && Math.abs(z) < 5);
-  function scatter(names, count, minR, maxR, h, block){
-    const buckets = names.map(() => []);
-    for (let i = 0, t = 0; i < count && t < count*20; t++){
-      const a = rand()*Math.PI*2, d = minR + Math.sqrt(rand())*(maxR-minR), x = Math.cos(a)*d, z = Math.sin(a)*d;
-      if (!clear(x,z) || obstacles.some(o => Math.hypot(o.x-x, o.z-z) < o.r + 1.4)) continue;
-      const k = (rand()*names.length)|0, s = h*(.75 + rand()*.5);
-      buckets[k].push({ x, z, h:s, rot:rand()*6.28 }); if (block) obstacles.push({ x, z, r:block }); i++;
-    }
-    names.forEach((n,k) => buckets[k].length && many(n, buckets[k]));
-  }
-  function portal(x, z, to, color){
-    const g = new THREE.Group();
-    const ring = new THREE.Mesh(track(new THREE.TorusGeometry(1.7,.22,10,40)), track(new THREE.MeshBasicMaterial({ color }))); ring.position.y = 2;
-    const disc = new THREE.Mesh(track(new THREE.CircleGeometry(1.55,32)), track(new THREE.MeshBasicMaterial({ color, transparent:true, opacity:.4, side:THREE.DoubleSide }))); disc.position.y = 2;
-    const gl = glow(color, 6); gl.position.y = 2; g.add(ring, disc, gl); g.position.set(x,0,z); group.add(g);
-    spinners.push(disc); portals.push({ x, z, to, label:AREAS[to].nome });
-  }
-
-  // montanhas ao redor (escondem o fim do mapa)
-  const mts = { mountain_A_grass_trees:[], mountain_B_grass:[], mountain_C:[] }, names = Object.keys(mts);
-  for (let i = 0; i < 26; i++){ const a = i/26*Math.PI*2, d = R + 9 + rand()*5;
-    const n = id === 'vulcao' ? 'mountain_C' : names[i%3];
-    mts[n].push({ x:Math.cos(a)*d, z:Math.sin(a)*d, h:9 + rand()*7, rot:rand()*6.28 }); }
-  for (const n of names) if (mts[n].length) many(n, mts[n], false);
-
-  if (id === 'cidade'){
     one('building_castle_blue', 0, -22, 13);
     one('building_tavern_red', -14, -12, 8, .7); one('building_church_blue', 14, -12, 8, -.7);
     one('building_home_A_red', -19, 7, 6, 1.4); one('building_home_B_blue', -12, 17, 7, 2.4);
@@ -96,57 +170,19 @@ export function buildArea(id){
               { id:'bau',     nome:'Guarda Bento',  x:-6.6, z:-3.4, kind:'knight', color:2, label:'Abrir o baú' },
               { id:'roupa',   nome:'Alfaiate Nico', x:-6.8, z:5.2, kind:'barbarian', color:3, label:'Trocar visual' });
     for (const [x,z] of [[-7.5,-7.5],[7.5,-10],[-9,-2.8],[9,3],[3.6,11],[-3.6,11],[3.6,21],[-3.6,21]]){ lamps.push({x,z}); }
-    scatter(['tree_single_A','tree_single_B'], 36, 17, R, 4.6, .8);
-    scatter(['rock_single_A','rock_single_C'], 14, 11, R, .6);
-    portal(0, 26, 'floresta', 0x55e07a);
-  } else if (id === 'floresta'){
-    scatter(['tree_single_A','tree_single_B'], 130, 7, R+3, 4.1, .9);
-    scatter(['trees_A_small','trees_B_small'], 30, 10, R+4, 3.6, 1.6);
-    scatter(['rock_single_A','rock_single_C','rock_single_E'], 45, 4, R, .9);
-    lamps.push({x:3.6,z:-24},{x:-3.6,z:-8},{x:3.6,z:10},{x:-3.6,z:24});
-    portal(0, -29, 'cidade', 0x5ac8ff); portal(0, 29, 'vulcao', 0xff6a2a);
-  } else {
-    for (const [x,z,r] of [[-12,-8,5],[13,4,6],[-10,13,4.5],[11,-15,4],[-20,3,3.5]]){
-      const m = new THREE.Mesh(track(new THREE.CircleGeometry(r,40)), track(new THREE.MeshBasicMaterial({ color:0xff6b1a })));
-      m.rotation.x = -Math.PI/2; m.position.set(x,.06,z);
-      const rim = new THREE.Mesh(track(new THREE.RingGeometry(r,r+.6,40)), track(lam(0x23181c))); rim.rotation.x = -Math.PI/2; rim.position.set(x,.07,z);
-      group.add(m, rim); lavas.push({ x, z, r, mesh:m });
-      for (let i = 0; i < 5; i++){ const b = glow(0xff8a30, 1.2 + rand()*1.6); b.position.set(x+(rand()-.5)*r, .4, z+(rand()-.5)*r); group.add(b); }
-      obstacles.push({ x, z, r, ghost:true });
-    }
-    scatter(['tree_dead_large','tree_dead_medium'], 38, 7, R+2, 4.2, .6);
-    scatter(['rock_single_A','rock_single_C','rock_single_E'], 40, 5, R, 1.4, .7);
-    scatter(['gravestone'], 12, 6, 24, 1.4, .5);
-    lamps.push({x:3.6,z:-20},{x:-3.6,z:0},{x:3.6,z:18});
-    portal(0, -25, 'floresta', 0x55e07a);
-  }
 
-  // postes (luz que acende à noite)
-  const glows = [];
-  if (lamps.length){
-    const pole = track(new THREE.CylinderGeometry(.07,.11,2.5,8)), box = track(new THREE.BoxGeometry(.38,.44,.38)), cap = track(new THREE.ConeGeometry(.36,.26,4));
-    const iron = track(lam(0x2f2a3a)), light = track(new THREE.MeshBasicMaterial({ color:0xffd98a }));
-    for (const l of lamps){
-      for (const [geo, mat, y] of [[pole,iron,1.25],[box,light,2.7],[cap,iron,3.05]]){ const m = new THREE.Mesh(geo, mat); m.position.set(l.x,y,l.z); if (geo === cap) m.rotation.y = Math.PI/4; m.castShadow = true; group.add(m); }
-      const g = glow(0xffc766, 3.5); g.position.set(l.x, 2.7, l.z); group.add(g); glows.push(g); obstacles.push({ x:l.x, z:l.z, r:.3 }); } }
+  const pole = new THREE.CylinderGeometry(.07,.11,2.5,8), box = new THREE.BoxGeometry(.38,.44,.38), cap = new THREE.ConeGeometry(.36,.26,4);
+  const iron = lam(0x2f2a3a), light = new THREE.MeshBasicMaterial({ color:0xffd98a });
+  for (const l of lamps){
+    for (const [geo, mat, y] of [[pole,iron,1.25],[box,light,2.7],[cap,iron,3.05]]){ const m = new THREE.Mesh(geo, mat); m.position.set(l.x,y,l.z); if (geo === cap) m.rotation.y = Math.PI/4; m.castShadow = true; staticGroup.add(m); }
+    const g = glow(0xffc766, 3.5); g.position.set(l.x, 2.7, l.z); staticGroup.add(g); glows.push(g); city.push({ x:l.x, z:l.z, r:.3 }); }
+  // montanhas pintadas no horizonte e nuvens
+  const mts = { mountain_A_grass_trees:[], mountain_B_grass:[], mountain_C:[] }, names = Object.keys(mts);
+  for (let i = 0; i < 42; i++){ const a = i/42*Math.PI*2; mts[names[i%3]].push({ x:Math.cos(a)*(WORLD+34), z:Math.sin(a)*(WORLD+34), y:18, h:30 + rand()*22, rot:rand()*6.28 }); }
+  for (const n of names) many(staticGroup, n, mts[n], false);
+  for (let i = 0; i < 14; i++){ const c = one('cloud_big', (rand()-.5)*260, (rand()-.5)*260, 9, 0, false); c.position.y = 34 + rand()*8; c.traverse(o => o.castShadow = false); clouds.push(c); }
+  refresh();
 
-  // graminha e flores
-  if (id !== 'vulcao'){
-    const blade = track(new THREE.ConeGeometry(.09,.42,4)); blade.translate(0,.2,0);
-    const petal = track(new THREE.SphereGeometry(.11,6,5)); petal.translate(0,.18,0);
-    for (const [g, n, colors] of [[blade, 700, [0x6fb23f,0x87c94d,0x5a9c36]], [petal, 160, [0xffffff,0xffd84a,0xff8fb0]]]){
-      const im = new THREE.InstancedMesh(g, track(lam(0xffffff)), n), m = new THREE.Matrix4(), c = new THREE.Color();
-      for (let i = 0; i < n; i++){ let x, z; do { x = (rand()-.5)*R*2; z = (rand()-.5)*R*2; } while (!clear(x,z) || (id==='cidade' && Math.hypot(x,z) < 10));
-        m.makeTranslation(x,0,z); im.setMatrixAt(i,m); im.setColorAt(i, c.set(colors[(rand()*colors.length)|0])); }
-      im.receiveShadow = true; group.add(im); own.push(im);
-    }
-    for (let i = 0; i < 6; i++){ const c = one('cloud_big', (rand()-.5)*60, -18 - rand()*20, 7, 0, false); c.position.y = 16 + rand()*4;
-      c.traverse(o => o.castShadow = false); clouds.push(c); }
-  }
-
-  return { id, group, obstacles, lavas, portals, npcs, glows, radius:R,
-    update(t, dt){ spinners.forEach(s => s.rotation.z = t*1.5);
-      lavas.forEach((l,i) => l.mesh.material.color.setHSL(.055 + Math.sin(t*2+i)*.015, 1, .55));
-      clouds.forEach(c => { c.position.x += dt*.5; if (c.position.x > 40) c.position.x = -40; }); },
-    dispose(){ own.forEach(o => o.dispose && o.dispose()); group.traverse(o => o.isSprite && o.material.dispose()); } };
+  return { group, obstacles, lavas, npcs, glows, chunks, stream, radius:WORLD-6, id:'cidade',
+    update(t, dt){ lavaMat.color.setHSL(.055 + Math.sin(t*2)*.015, 1, .55); clouds.forEach(c => { c.position.x += dt*.6; if (c.position.x > 150) c.position.x = -150; }); } };
 }

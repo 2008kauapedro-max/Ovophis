@@ -101,3 +101,8 @@ body{font-family:"Nunito",ui-rounded,system-ui,sans-serif}
   .screen:not(.bottom)>h1.logo{position:fixed;left:0;width:56%;top:4vh;margin:0}
   #create{margin:0}
 }
+
+#b-atk{display:flex;align-items:center;justify-content:center}#b-atk svg{width:46px;height:46px;flex:none;pointer-events:none}
+@media (hover:hover) and (pointer:fine){.joy{display:none!important}}
+.bigmap{width:100%;max-width:min(560px,62vh);aspect-ratio:1;align-self:center;border-radius:14px;flex:none}
+#mini{cursor:pointer}
