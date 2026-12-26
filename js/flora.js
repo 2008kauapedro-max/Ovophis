@@ -74,3 +74,17 @@ export function tuft(){
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(Array.from({ length:pos.length/3 }, () => [0,1,0]).flat(), 3)); return g;
 }
+
+export function rock(name, snow){
+  const rand = rng(name.charCodeAt(name.length-1)*131 + name.length), out = build();
+  const stone = new THREE.Color(0x9a9488), dark = new THREE.Color(0x5f5a55), top = new THREE.Color(snow ? 0xeef4ff : 0x6f9c38);
+  const paint = (v, n, c) => { c.copy(dark).lerp(stone, THREE.MathUtils.clamp(v.y*1.6, 0, 1)).multiplyScalar(.9 + .2*Math.sin(v.x*13 + v.y*7)*Math.sin(v.z*11)); c.lerp(top, THREE.MathUtils.smoothstep(n.y + .25*Math.sin(v.x*9 + v.z*8), .55, .92)*.85); };
+  for (const [x,y,z,r] of [[0,.28,0,.5],[.42,.15,.16,.26],[-.38,.13,-.2,.23]]){
+    const g = new THREE.IcosahedronGeometry(r, 3), p = g.attributes.position, v = new THREE.Vector3(), a = rand()*9, b = rand()*9;
+    for (let i = 0; i < p.count; i++){ v.fromBufferAttribute(p, i).normalize(); const k = 1 + .2*Math.sin(v.x*3 + a)*Math.sin(v.y*4 + b) + .14*Math.sin(v.z*5 + a*2) + .05*Math.sin((v.x + v.y)*13); v.multiplyScalar(r*k); v.y = Math.max(v.y*.78, -y); p.setXYZ(i, v.x, v.y, v.z); }
+    g.computeVertexNormals();
+    out.add(g, M(x, y, z, 1, 1, 1, rand()*6), paint);
+  }
+  const geo = out.done(), size = geo.boundingBox.getSize(new THREE.Vector3());
+  return { parts:[{ geo, mat:MAT }], height:size.y, width:Math.max(size.x, size.z) };
+}

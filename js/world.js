@@ -3,8 +3,8 @@ import { propParts } from './assets.js';
 
 import { tuft } from './flora.js';
 export const AREAS = {
-  cidade:  { nome:'Cidade de Aurora', sub:'Zona segura', x:0,    z:0,    ground:0x74b84a, tree:'#3f8f3a', safe:true },
-  floresta:{ nome:'Floresta Verde',   sub:'Perigo: se morrer, perde a mochila', x:0, z:105, ground:0x4f9440, tree:'#1f5c2c' },
+  cidade:  { nome:'Cidade de Aurora', sub:'Zona segura', x:0,    z:0,    ground:0x86cc46, tree:'#3f8f3a', safe:true },
+  floresta:{ nome:'Floresta Verde',   sub:'Perigo: se morrer, perde a mochila', x:0, z:105, ground:0x67ad3c, tree:'#1f5c2c' },
   deserto: { nome:'Deserto Dourado',  sub:'Escorpiões e vermes gigantes', x:118, z:0, ground:0xdcb56a, tree:'#8a6a3a' },
   neve:    { nome:'Montanhas Geladas',sub:'Cuidado com o Yeti', x:0, z:-118, ground:0xe6eef6, tree:'#6f93a8' },
   vulcao:  { nome:'Vale da Lava',     sub:'Muito perigoso', x:-118, z:0,  ground:0x4a3438, tree:'#1d1416' },
@@ -36,6 +36,7 @@ export function biomeAt(x, z){
   let best = 'cidade', d = 1e9; for (const [id,k] of dists(x,z)) if (k < d){ d = k; best = id; } return best;
 }
 const PATH = new THREE.Color(0xd9b57c), STONE = new THREE.Color(0xc4b7a3), ROCK = new THREE.Color(0x8b8478), SNOW = new THREE.Color(0xf4f8ff);
+const SUN_GRASS = new THREE.Color(0xd6e05a);
 const BASE = Object.fromEntries(Object.entries(AREAS).map(([id,a]) => [id, new THREE.Color(a.ground)]));
 function nearRoad(x, z){
   for (const [id,a] of Object.entries(AREAS)){ if (id === 'cidade') continue;
@@ -53,7 +54,9 @@ export function colorAt(x, z, out){
   if (r < 34 && Math.abs(z) < 2.4) out.copy(PATH);
   else if (nearRoad(x,z)) out.lerp(PATH, .8);
   if (r < 9) out.copy(STONE).multiplyScalar(((Math.floor(x/1.4)+Math.floor(z/1.4))&1 ? .92 : 1.04));
-  return out.multiplyScalar(.93 + noise(x*.6, z*.6)*.14);
+  const patch = noise(x*.11 + 3, z*.11 - 7);
+  if (patch > .62 && out.g > out.r) out.lerp(SUN_GRASS, smooth(.62, .9, patch)*.55);
+  return out.multiplyScalar(.9 + noise(x*.6, z*.6)*.12 + noise(x*.19, z*.19)*.1);
 }
 function rng(seed){ return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
 const lam = (color, extra) => new THREE.MeshLambertMaterial(Object.assign({ color }, extra));
@@ -91,6 +94,41 @@ export function planChunk(cx, cz){
   return { biome, props, lavas, rand };
 }
 
+// calçamento de pedras irregulares, desenhado uma vez
+function cobbleTexture(){
+  const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'), rand = rng(777);
+  x.fillStyle = '#958670'; x.fillRect(0,0,S,S);
+  const n = 7, step = S/n, pts = []; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) pts.push([(i + .5 + (rand()-.5)*.5)*step + (j%2)*step*.4, (j + .5 + (rand()-.5)*.4)*step, rand()]);
+  for (const [px,py,k] of pts) for (const ox of [-S,0,S]) for (const oy of [-S,0,S]){
+    const r = step*.56, poly = []; const rr = rng(1 + (k*1e6|0));
+    for (let a = 0; a < 8; a++){ const t = a/8*6.283, q = r*(.82 + rr()*.28); poly.push([px+ox + Math.cos(t)*q*1.08, py+oy + Math.sin(t)*q*.92]); }
+    const path = (dy) => { x.beginPath(); poly.forEach(([a,b], i) => { const [c2,d] = poly[(i+1)%8], mx = (a+c2)/2, my = (b+d)/2; i ? x.quadraticCurveTo(a, b+dy, mx, my+dy) : x.moveTo(mx, my+dy); }); x.quadraticCurveTo(poly[0][0], poly[0][1]+dy, (poly[0][0]+poly[1][0])/2, (poly[0][1]+poly[1][1])/2+dy); x.closePath(); };
+    path(5); x.fillStyle = '#6d6252'; x.fill();
+    const tone = 190 + k*34, g = x.createRadialGradient(px+ox-r*.3, py+oy-r*.3, 2, px+ox, py+oy, r*1.15);
+    g.addColorStop(0, `rgb(${tone+18},${tone+6},${tone-24})`); g.addColorStop(1, `rgb(${tone-26},${tone-40},${tone-66})`); path(0); x.fillStyle = g; x.fill();
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; return t;
+}
+// disco calçado no centro e as duas ruas principais, um pouco acima do chão
+function paving(){
+  const map = cobbleTexture(), mat = lam(0xffffff, { map, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2 }), g = new THREE.Group();
+  const flat = (geo, y) => { geo.rotateX(-Math.PI/2); const p = geo.attributes.position, uv = geo.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i)/4, p.getZ(i)/4);
+    const m = new THREE.Mesh(geo, mat); m.position.y = y; m.receiveShadow = true; g.add(m); };
+  flat(new THREE.CircleGeometry(11.5, 56), .025);
+  flat(new THREE.PlaneGeometry(66, 4.8, 24, 1), .02); flat(new THREE.PlaneGeometry(4.8, 26, 1, 8).translate(0, -18, 0), .018);
+  const curb = new THREE.Mesh(new THREE.RingGeometry(11.5, 12.1, 56), lam(0x9a8f7c, { polygonOffset:true, polygonOffsetFactor:-3, polygonOffsetUnits:-3 })); curb.rotation.x = -Math.PI/2; curb.position.y = .03; curb.receiveShadow = true; g.add(curb);
+  return g;
+}
+// flor: cabinho, pétalas e miolo
+function flowerGeo(){
+  const pos = [], col = [], tri = (a, b, c, k) => { for (const p of [a,b,c]){ pos.push(...p); col.push(...k); } };
+  const green = [.16,.38,.08], white = [1,1,1], yellow = [1,.7,.05];
+  tri([-.012,0,0],[.012,0,0],[0,.3,0], green);
+  for (let i = 0; i < 6; i++){ const a = i/6*6.283, b = a + .8, m = a + .4; tri([0,.3,0],[Math.cos(a)*.07,.33,Math.sin(a)*.07],[Math.cos(m)*.1,.335,Math.sin(m)*.1], white); tri([0,.3,0],[Math.cos(m)*.1,.335,Math.sin(m)*.1],[Math.cos(b)*.07,.33,Math.sin(b)*.07], white); }
+  for (let i = 0; i < 5; i++){ const a = i/5*6.283, b = (i+1)/5*6.283; tri([0,.355,0],[Math.cos(a)*.032,.338,Math.sin(a)*.032],[Math.cos(b)*.032,.338,Math.sin(b)*.032], yellow); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(Array.from({ length:pos.length/3 }, () => [0,1,0]).flat(), 3)); return g;
+}
 function tile(name, color){
   const t = new THREE.TextureLoader().load(`assets/p/${name}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(13, 13); t.anisotropy = 16;
   if (color) t.colorSpace = THREE.SRGBColorSpace; return t;
@@ -99,7 +137,7 @@ export function buildWorld(){
   const group = new THREE.Group(), glows = [], npcs = [], spinners = [], clouds = [];
   const city = [], obstacles = [], lavas = [], chunks = new Map();
   const groundMat = lam(0xffffff, { vertexColors:true, map:tile('chao', true), normalMap:tile('chao_n') }), lavaMat = new THREE.MeshBasicMaterial({ color:0xff6b1a }), rimMat = lam(0x23181c);
-  const blade = tuft(); const bladeMat = lam(0xffffff, { vertexColors:true, side:THREE.DoubleSide });
+  const blade = tuft(); const bladeMat = lam(0xffffff, { vertexColors:true, side:THREE.DoubleSide }), flower = flowerGeo();
 
   function many(parent, name, list, shadow = true){
     const p = propParts(name), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0,1,0);
@@ -125,10 +163,17 @@ export function buildWorld(){
       for (const [geo2, mat, dy] of [[new THREE.CircleGeometry(l.r,32), lavaMat, 0],[new THREE.RingGeometry(l.r,l.r+.6,32), rimMat, .02]]){ const m = new THREE.Mesh(geo2, mat); m.rotation.x = -Math.PI/2; m.position.set(l.x, y+dy, l.z); g.add(m); }
       const fire = glow(0xff8a30, l.r*1.6); fire.position.set(l.x, y+.5, l.z); g.add(fire); }
     if (plan.biome === 'floresta' || plan.biome === 'cidade' || plan.biome === 'pantano'){
-      const im = new THREE.InstancedMesh(blade, bladeMat, 230), m = new THREE.Matrix4(), c = new THREE.Color(), tones = plan.biome === 'pantano' ? [0x6f7f4a,0x56683a] : [0x6fb23f,0x87c94d,0x5a9c36];
-      let n = 0; for (let i = 0; i < 230; i++){ const x = cx*CHUNK + plan.rand()*CHUNK, z = cz*CHUNK + plan.rand()*CHUNK; if (Math.hypot(x,z) < 10 || nearRoad(x,z)) continue;
-        m.makeTranslation(x, ground(x,z), z); im.setMatrixAt(n,m); im.setColorAt(n, c.set(tones[(plan.rand()*tones.length)|0])); n++; }
-      im.count = n; im.computeBoundingSphere(); g.add(im);
+      const dummy = new THREE.Object3D(), c = new THREE.Color(), pick = list => list[(plan.rand()*list.length)|0];
+      const paved = (x,z) => Math.hypot(x,z) < 12.6 || Math.abs(z) < 3.2 && Math.abs(x) < 34 || Math.abs(x) < 3 && z > 0 && z < 34;
+      const scatter = (geo, count, per, spread, tones, size) => { const im = new THREE.InstancedMesh(geo, bladeMat, count); let n = 0, cx0 = 0, cz0 = 0, tone = 0;
+        for (let i = 0; i < count; i++){ if (i % per === 0){ cx0 = cx*CHUNK + plan.rand()*CHUNK; cz0 = cz*CHUNK + plan.rand()*CHUNK; tone = pick(tones); }
+          const x = cx0 + (plan.rand()-.5)*spread, z = cz0 + (plan.rand()-.5)*spread; if (paved(x,z) || nearRoad(x,z)) continue;
+          dummy.position.set(x, ground(x,z), z); dummy.rotation.y = plan.rand()*6.28; dummy.scale.setScalar(size*(.75 + plan.rand()*.6)); dummy.updateMatrix();
+          im.setMatrixAt(n, dummy.matrix); im.setColorAt(n, c.set(tone)); n++; }
+        im.count = n; im.computeBoundingSphere(); im.receiveShadow = true; g.add(im); };
+      const swamp = plan.biome === 'pantano';
+      scatter(blade, 620, 6, 2.6, swamp ? [0x6f7f4a,0x56683a] : [0x8fd24a,0xa9e05c,0x74b93c,0xc3dc62], 1);
+      scatter(flower, swamp ? 30 : 130, 7, 2, swamp ? [0xb9a7d8] : [0xff4757,0xffd32a,0xffffff,0xc56cf0,0xff7eb3,0xff6b35], 1.15);
     }
     group.add(g); return { g, solid, lavas:plan.lavas, cx, cz, biome:plan.biome };
   }
@@ -187,6 +232,7 @@ export function buildWorld(){
   for (let i = 0; i < 42; i++){ const a = i/42*Math.PI*2; mts[names[i%3]].push({ x:Math.cos(a)*(WORLD+34), z:Math.sin(a)*(WORLD+34), y:18, h:30 + rand()*22, rot:rand()*6.28 }); }
   for (const n of names) many(staticGroup, n, mts[n], false);
   for (let i = 0; i < 14; i++){ const c = one('cloud_big', (rand()-.5)*260, (rand()-.5)*260, 9, 0, false); c.position.y = 34 + rand()*8; c.traverse(o => o.castShadow = false); clouds.push(c); }
+  staticGroup.add(paving());
   refresh();
 
   return { group, obstacles, lavas, npcs, glows, chunks, stream, radius:WORLD-6, id:'cidade',

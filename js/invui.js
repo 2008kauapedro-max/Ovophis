@@ -1,0 +1,176 @@
+// Mochila, baú e mercado no estilo de RPG: quadradinhos, boneco no meio e detalhes do item escolhido.
+import * as Items from './items.js';
+import { data, save } from './save.js';
+import { svg } from './icons.js';
+
+let G = null;   // o que o jogo empresta
+export const initInv = x => G = x;
+
+export const ATTRS = {
+  for:{ nome:'Força', cor:'#ff8a4c', desc:'+1,5 de ataque por ponto', stat:'atk', per:1.5 },
+  des:{ nome:'Destreza', cor:'#ffd84a', desc:'+0,5% de crítico por ponto', stat:'crit', per:.5 },
+  vit:{ nome:'Vitalidade', cor:'#ff5c74', desc:'+8 de vida por ponto', stat:'hp', per:8 },
+  sor:{ nome:'Sorte', cor:'#6fe07a', desc:'+1% de chance de item cair (máx. 30%)', stat:'luck', per:1 },
+};
+export const attrBonus = k => Object.entries(ATTRS).reduce((n, [id, a]) => n + (a.stat === k ? Math.round((data.attr?.[id] || 0)*a.per) : 0), 0);
+export const freePoints = lv => Math.max(0, (lv - 1)*3 - Object.values(data.attr || {}).reduce((a, b) => a + b, 0));
+
+const RCOL = { comum:'#8b93a8', incomum:'#4fd66a', raro:'#3fa2ff', epico:'#b86cff', lendario:'#ffc23c' };
+const H = (tag, cls, ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids.filter(k => k !== null && k !== undefined && k !== false)); return n; };
+const art = name => { const t = document.createElement('template'); t.innerHTML = svg(name, 'slot-svg'); return t.content.firstChild; };
+const img = (src, filter) => { const i = H('img'); i.src = src; i.alt = ''; i.draggable = false; if (filter) i.style.filter = filter; return i; };
+const view = { bag:'equip', shop:'buy', cat:'pocoes', mat:0, rar:0, sel:null };
+let scroll = {};
+
+/* ---------- peças ---------- */
+// thing: { key, id | icon, name, rarity, filter, badge, sub, lines, actions, quick }
+function slot(thing, empty){
+  if (!thing) return H('div', 'slot vazio', empty ? H('small', '', empty) : null);
+  const b = H('button', 'slot' + (view.sel === thing.key ? ' on' : ''), thing.svg ? art(thing.svg) : img(thing.img || Items.icon(thing.id), thing.filter),
+    thing.badge ? H('i', '', String(thing.badge)) : null, thing.tag ? H('u', '', thing.tag) : null);
+  b.style.setProperty('--r', RCOL[thing.rarity] || RCOL.comum); b.setAttribute('aria-label', thing.name); b.dataset.key = thing.key;
+  b.onclick = () => { if (view.sel === thing.key && thing.quick && Date.now() - b.t < 400) return thing.quick(); G.play('click', .4); view.sel = thing.key; G.redraw(); };
+  b.ondblclick = () => thing.quick?.();
+  return b;
+}
+const grid = (name, list, size = 0, cls = '') => { const g = H('div', 'slots ' + cls); g.dataset.scroll = name; for (const t of list) g.append(slot(t)); for (let i = list.length; i < size; i++) g.append(slot(null)); return g; };
+const box = (title, extra, ...kids) => H('section', 'box', H('h4', '', H('span', '', title), extra), ...kids);
+const tabs = (list, current, pick) => H('div', 'rtabs', ...list.map(([k, label]) => { const b = G.btn(label, () => pick(k)); if (k === current) b.className = 'on'; return b; }));
+const go = (k, v) => { view[k] = v; view.sel = null; scroll = {}; G.redraw(); };
+const coins = () => H('b', 'coins', art('coin'), data.coins.toLocaleString('pt-BR'));
+
+const STATS = [['atk','Ataque',''],['def','Defesa',''],['hp','Vida',''],['crit','Crítico','%'],['cdmg','Dano crítico','%'],['spd','Velocidade','%']];
+function itemThing(id, key, extra){
+  const it = Items.info(id);
+  return Object.assign({ key, id, name:it.nome, rarity:it.rarity, badge:it.lv > 1 ? it.lv : '', item:it }, extra);
+}
+// painel do item escolhido, comparando com o que está no corpo
+function detail(thing, hint){
+  const d = H('div', 'detail');
+  if (!thing){ d.classList.add('nada'); d.append(H('p', '', hint)); return d; }
+  const it = thing.item, head = H('div', 'dhead', slot(Object.assign({}, thing, { quick:null, key:'detalhe', badge:'', tag:'' })),
+    H('div', '', H('b', '', thing.name), H('small', '', it ? `${it.rarity} · ${Items.SLOTS[it.slot] || 'Material'}${it.lv > 1 ? ` · nível ${it.lv}` : ''}` : thing.sub || '')));
+  head.style.setProperty('--r', RCOL[thing.rarity] || RCOL.comum); d.append(head);
+  const list = H('ul');
+  if (it && Items.SLOTS[it.slot]){
+    const worn = data.equip[it.slot] && !thing.worn ? Items.info(data.equip[it.slot]) : null;
+    for (const [k, label, unit] of STATS){ const a = it[k] || 0, w = worn?.[k] || 0; if (!a && !w) continue; const diff = a - w;
+      list.append(H('li', '', H('span', '', label), H('b', '', `${a > 0 ? '+' : ''}${a}${unit}`), thing.worn ? null : H('em', diff > 0 ? 'up' : diff < 0 ? 'down' : '', diff > 0 ? `+${diff}` : diff < 0 ? String(diff) : 'igual'))); }
+    if (worn) d.append(H('p', 'note', `Comparando com: ${worn.nome}`));
+  }
+  if (list.children.length) d.append(list);
+  for (const t of thing.lines || []) d.append(H('p', 'note', t));
+  if (it) d.append(H('p', 'note', `Vale ${it.value} moedas`));
+  d.append(H('div', 'acts', ...(thing.actions || []).map(([label, fn, cls, off]) => { const b = G.btn(label, fn, cls); if (off) b.classList.add('off'); return b; })));
+  return d;
+}
+function show(title, fill){
+  const body = document.getElementById('m-body');
+  for (const e of body.querySelectorAll('[data-scroll]')) scroll[e.dataset.scroll] = e.scrollTop;
+  G.openModal(title, b => { document.getElementById('modal').classList.add('rpg'); fill(b); });
+  for (const e of body.querySelectorAll('[data-scroll]')) e.scrollTop = scroll[e.dataset.scroll] || 0;
+}
+
+/* ---------- consumíveis ---------- */
+function supplies(forShop){
+  const out = [];
+  for (const [k, p] of Object.entries(G.POTS)){
+    const n = G.potCount(k), price = Math.round(G.potPrice()*p.k); if (!forShop && !n) continue;
+    const buy = () => { if (G.potCount(k) >= G.POT_MAX) return G.toast(`Você só carrega ${G.POT_MAX} de cada`); if (data.coins < price) return G.toast('Moedas insuficientes'); data.coins -= price; G.potAdd(k, 1); save(); G.play('coin', .6); G.redraw(); };
+    out.push({ key:'pot-' + k, id:'potion', filter:p.filter, name:p.nome, rarity:'raro', sub:`Você tem ${n} de ${G.POT_MAX}`, lines:[p.desc], badge:forShop ? '' : n, tag:forShop ? price : '',
+      quick:forShop ? buy : null, actions:forShop ? [[`Comprar · ${price}`, buy, 'primary', data.coins < price || n >= G.POT_MAX]] : [] });
+  }
+  const n = data.bandages, price = G.BANDAGE.price;
+  if (forShop || n){
+    const buy = () => { if (data.bandages >= G.BANDAGE.max) return G.toast(`Você só carrega ${G.BANDAGE.max} bandagens`); if (data.coins < price) return G.toast('Moedas insuficientes'); data.coins -= price; data.bandages++; save(); G.play('coin', .6); G.redraw(); };
+    out.push({ key:'bandagem', svg:'bandagem', name:'Bandagem', rarity:'epico', sub:`Você tem ${n} de ${G.BANDAGE.max}`, lines:['Levanta um amigo caído'], badge:forShop ? '' : n, tag:forShop ? price : '',
+      quick:forShop ? buy : null, actions:forShop ? [[`Comprar · ${price}`, buy, 'primary', data.coins < price || n >= G.BANDAGE.max]] : [] });
+  }
+  return out;
+}
+
+/* ---------- mochila ---------- */
+export function openBag(){
+  if (G.dead()) return;
+  G.current = openBag;
+  show('Inventário', b => {
+    const lv = G.lvl();
+    const bag = data.bag.map((id, k) => {
+      const it = Items.info(id), wear = Items.SLOTS[it.slot], equip = () => G.equip(k);
+      return itemThing(id, 'bag' + k + id, { quick:wear ? equip : null, actions:[...(wear ? [[it.lv > lv ? `Precisa nível ${it.lv}` : 'Equipar', equip, 'primary', it.lv > lv]] : []),
+        [view.drop === 'bag' + k + id ? 'Jogar fora mesmo?' : 'Jogar fora', () => { if (view.drop !== 'bag' + k + id){ view.drop = 'bag' + k + id; return G.redraw(); } view.drop = null; data.bag.splice(k, 1); save(); view.sel = null; G.redraw(); }, 'danger']] });
+    });
+    const worn = {}; for (const s in Items.SLOTS) if (data.equip[s]) worn[s] = itemThing(data.equip[s], 'eq-' + s, { worn:true, quick:() => G.unequip(s), actions:[['Tirar', () => G.unequip(s)]] });
+    const extra = supplies(false);
+
+    let left;
+    if (view.bag === 'equip'){
+      const doll = H('div', 'doll'); doll.append(img(G.portrait()));
+      for (const s in Items.SLOTS){ const c = slot(worn[s], Items.SLOTS[s]); c.classList.add('s-' + s); doll.append(c); }
+      const num = (label, v, cls) => H('div', cls, H('small', '', label), H('b', '', String(v)));
+      left = H('div', 'col', doll, H('div', 'nums', num('ATQUE', Math.round(16 + lv*1.6 + G.gear('atk')), 'a'), num('DEF', G.gear('def'), 'd'), num('VIDA', G.maxHp(), 'v'), num('CRÍT', Math.round(G.critChance()*100) + '%', 'c')));
+    } else {
+      const free = freePoints(lv);
+      left = H('div', 'col', H('p', 'pts', `${free} ponto(s) livres · você ganha 3 por nível`));
+      for (const [id, a] of Object.entries(ATTRS)){
+        const n = data.attr?.[id] || 0, plus = G.btn('+', () => { if (!freePoints(lv)) return G.toast('Sem pontos livres. Suba de nível.'); if (id === 'sor' && n >= 30) return G.toast('Sorte já está no máximo'); data.attr = { ...data.attr, [id]:n + 1 }; save(); G.attrChanged(); G.redraw(); });
+        if (!free) plus.classList.add('off');
+        const row = H('div', 'attr', H('div', '', H('b', '', a.nome), H('small', '', a.desc)), H('strong', '', String(n)), plus); row.style.setProperty('--r', a.cor); left.append(row);
+      }
+      left.dataset.scroll = 'attr';
+    }
+    const all = [...bag, ...Object.values(worn), ...extra], sel = all.find(t => t.key === view.sel);
+    b.append(H('div', 'rpg-cols',
+      box('Personagem', H('small', '', `${data.name} · nível ${lv}`), tabs([['equip','Equipamento'],['attr', 'Atributos' + (freePoints(lv) ? ` (${freePoints(lv)})` : '')]], view.bag, k => go('bag', k)), left),
+      box('Bolsa', H('small', '', `${data.bag.length}/20`), grid('bag', bag, 20), extra.length ? grid('sup', extra, 0, 'sup') : null, H('p', 'note', 'Se morrer fora da cidade, perde o que não estiver no corpo.')),
+      detail(sel, 'Toque num item para ver os detalhes. Toque duas vezes para equipar.')), H('footer', 'rfoot', coins()));
+  });
+}
+
+/* ---------- baú ---------- */
+export function openBank(){
+  G.current = openBank;
+  show('Baú seguro', b => {
+    const keep = k => { data.bank.push(...data.bag.splice(k, 1)); save(); view.sel = null; G.play('pickup', .5); G.redraw(); };
+    const take = k => { if (data.bag.length >= 20) return G.toast('Mochila cheia'); data.bag.push(...data.bank.splice(k, 1)); save(); view.sel = null; G.play('pickup', .5); G.redraw(); };
+    const bag = data.bag.map((id, k) => itemThing(id, 'bag' + k + id, { quick:() => keep(k), actions:[['Guardar no baú', () => keep(k), 'primary']] }));
+    const bank = data.bank.map((id, k) => itemThing(id, 'bank' + k + id, { quick:() => take(k), actions:[['Pegar de volta', () => take(k), 'primary']] }));
+    const all = H('button', 'mini', 'Guardar tudo'); all.onclick = () => { data.bank.push(...data.bag); data.bag = []; save(); view.sel = null; G.play('pickup', .5); G.redraw(); };
+    b.append(H('div', 'rpg-cols',
+      box('Mochila', H('small', '', `${data.bag.length}/20`), grid('bag', bag, 20), data.bag.length ? all : null),
+      box('Baú', H('small', '', `${data.bank.length} guardado(s)`), grid('bank', bank, Math.max(30, Math.ceil(bank.length/5)*5 + 5))),
+      detail([...bag, ...bank].find(t => t.key === view.sel), 'Toque num item. Toque duas vezes para mover direto. O que está no baú nunca se perde.')), H('footer', 'rfoot', coins()));
+  });
+}
+
+/* ---------- mercado ---------- */
+const CATS = () => [['pocoes','Poções'], ...Object.entries(Items.BASES).filter(([, v]) => Items.SLOTS[v.slot]).map(([id, v]) => [id, v.nome])];
+export function openMarket(){
+  G.current = openMarket;
+  show('Mercado', b => {
+    const top = tabs([['buy','Comprar'],['sell','Vender']], view.shop, k => go('shop', k));
+    if (view.shop === 'sell'){
+      if (!data.adult) return b.append(top, H('p', 'note', 'Vender é liberado só para maiores de 18 anos.'));
+      const sell = k => { const v = Items.info(data.bag[k]).value; data.bag.splice(k, 1); data.coins += v; save(); view.sel = null; G.play('coin', .6); G.toast(`Vendido por ${v} moedas`); G.redraw(); };
+      const bag = data.bag.map((id, k) => itemThing(id, 'bag' + k + id, { tag:Items.info(id).value, badge:'', quick:() => sell(k), actions:[[`Vender · ${Items.info(id).value}`, () => sell(k), 'primary']] }));
+      b.append(top, H('div', 'rpg-cols two', box('Sua mochila', H('small', '', `${data.bag.length}/20`), grid('bag', bag, 20)),
+        detail(bag.find(t => t.key === view.sel), 'Toque no item que quer vender. Toque duas vezes para vender direto.')), H('footer', 'rfoot', coins()));
+      return;
+    }
+    const cats = H('nav', 'cats', ...CATS().map(([k, label]) => { const c = G.btn(label, () => go('cat', k)); if (k === view.cat) c.className = 'on'; return c; })); cats.dataset.scroll = 'cats';
+    let goods, filters = null;
+    if (view.cat === 'pocoes') goods = supplies(true);
+    else {
+      const locked = Items.MATS[view.mat].lv > G.lvl() + 4;
+      const mats = H('div', 'pills', ...Items.MATS.map((m, i) => { const c = G.btn('', () => go('mat', i)); const dot = H('i'); dot.style.background = '#' + m.color.toString(16).padStart(6, '0'); c.append(dot, m.nome.replace('de ', '')); if (i === view.mat) c.className = 'on'; return c; })); mats.dataset.scroll = 'mats';
+      filters = H('div', 'filters', mats, H('div', 'pills', ...['Comum','Incomum','Raro'].map((n, i) => { const c = G.btn(n, () => go('rar', i)); if (i === view.rar) c.className = 'on'; return c; })));
+      goods = Array.from({ length:Items.variants(view.cat) }, (_, v) => {
+        const id = Items.key(view.cat, view.mat, view.rar, v), it = Items.info(id);
+        const buy = () => { if (locked) return G.toast(`Libera perto do nível ${it.lv}`); if (data.coins < it.price) return G.toast('Moedas insuficientes'); if (data.bag.length >= 20) return G.toast('Mochila cheia'); data.coins -= it.price; data.bag.push(id); save(); G.play('coin', .6); G.toast('Comprado! Está na mochila.'); G.redraw(); };
+        return itemThing(id, id, { tag:locked ? `Nv ${it.lv}` : it.price, badge:'', quick:buy, lines:[`Preço: ${it.price} moedas`], actions:[[locked ? `Libera no nível ${it.lv}` : `Comprar · ${it.price}`, buy, 'primary', locked || data.coins < it.price]] });
+      });
+    }
+    b.append(top, H('div', 'rpg-cols shop', cats, box('À venda', H('small', '', 'Épicos e lendários só caem de monstro'), filters, grid('goods', goods, 0, 'goods')),
+      detail(goods.find(t => t.key === view.sel), 'Toque num item para ver o que ele faz antes de comprar.')), H('footer', 'rfoot', coins()));
+  });
+}

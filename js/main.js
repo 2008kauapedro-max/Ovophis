@@ -15,7 +15,8 @@ import './noemoji.js';
 import { svg } from './icons.js';
 import { drawCompass, whereText, heading } from './compass.js';
 import { initPanel, openSocial, refreshSocial, setupChat, incoming, openChat, closeChat } from './panel.js';
-import { partImage, petImage } from './thumbs.js';
+import { partImage, petImage, heroImage } from './thumbs.js';
+import { initInv, openBag, openBank, openMarket, attrBonus } from './invui.js';
 import { data, save, wipe } from './save.js';
 import * as social from './social.js';
 import { play, ambient, step } from './sound.js';
@@ -33,9 +34,9 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure
 const scene = new THREE.Scene(); scene.environment = Items.studio(renderer); scene.background = new THREE.Color(0x87ceeb); scene.fog = new THREE.Fog(0x87ceeb, 38, 95);
 // céu em degradê: mais fundo no alto, claro no horizonte (mesma cor da neblina)
 const sky = new THREE.Mesh(new THREE.SphereGeometry(150, 24, 14), new THREE.ShaderMaterial({ side:THREE.BackSide, depthWrite:false, fog:false,
-  uniforms:{ low:{ value:new THREE.Color() }, high:{ value:new THREE.Color() } },
-  vertexShader:'varying float h; void main(){ h = normalize(position).y; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-  fragmentShader:'uniform vec3 low; uniform vec3 high; varying float h; void main(){ gl_FragColor = vec4(mix(low, high, smoothstep(0.02, 0.6, h)), 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }' }));
+  uniforms:{ low:{ value:new THREE.Color() }, high:{ value:new THREE.Color() }, drift:{ value:0 }, day:{ value:1 } },
+  vertexShader:'varying float h; varying vec3 d; void main(){ d = normalize(position); h = d.y; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+  fragmentShader:'uniform vec3 low; uniform vec3 high; uniform float drift; uniform float day; varying float h; varying vec3 d; float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); vec4 v = fract(sin(vec4(dot(i,vec2(127.1,311.7)), dot(i+vec2(1,0),vec2(127.1,311.7)), dot(i+vec2(0,1),vec2(127.1,311.7)), dot(i+1.0,vec2(127.1,311.7))))*43758.5453); return mix(mix(v.x,v.y,f.x), mix(v.z,v.w,f.x), f.y); } void main(){ vec3 sky = mix(low, high, smoothstep(0.02, 0.6, h)); vec2 p = d.xz/(abs(d.y)+0.22)*1.7 + vec2(drift, drift*0.4); float c = n(p)*0.55 + n(p*2.3)*0.27 + n(p*5.1)*0.13 + n(p*11.0)*0.05; float k = smoothstep(0.5, 0.74, c)*smoothstep(0.02, 0.2, h)*day; gl_FragColor = vec4(mix(sky, vec3(1.0, 0.98, 0.95)*(0.82 + 0.25*smoothstep(0.55, 0.9, c)), k), 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }' }));
 sky.renderOrder = -1; sky.frustumCulled = false; sky.onBeforeRender = () => {}; scene.add(sky);
 const dust = makeDust(scene), rawPuff = dust.puff;
 dust.puff = (...a) => { if (video().dust) rawPuff(...a); };
@@ -98,7 +99,7 @@ let area, hero, snake, mode = 'start', enemies = [], npcActors = [], drops = [],
 const showroom = new THREE.Group(); scene.add(showroom);
 
 const equipped = slot => data.equip[slot] ? Items.info(data.equip[slot]) : null;
-const gear = k => Object.keys(Items.SLOTS).reduce((n, s) => n + (equipped(s)?.[k] || 0), 0);
+const gear = k => Object.keys(Items.SLOTS).reduce((n, s) => n + (equipped(s)?.[k] || 0), 0) + attrBonus(k);
 const weaponStyle = () => equipped('weapon')?.style || part('weapon', data.look.weapon).style;
 function newHero(){
   data.look = data.look ? copy(data.look) : fromOld(data.skin, data.color);
@@ -454,7 +455,7 @@ function damageEnemy(e, dmg, byPet, big){
   data.coins += Math.max(1, Math.round(e.coin*.22));
   dropAt(e.x, e.z, { essence:e.xp });
   if (e.boss) dropAt(e.x+1, e.z, { item:Items.loot(e.lv, true) });
-  else if (Math.random() < (e.lv < 8 ? .28 : .42)) dropAt(e.x+.8, e.z+.4, { item:Items.loot(e.lv) });
+  else if (Math.random() < (e.lv < 8 ? .28 : .42)*(1 + Math.min(30, gear('luck'))/100)) dropAt(e.x+.8, e.z+.4, { item:Items.loot(e.lv) });
   save();
 }
 function dropAt(x, z, what){
@@ -544,7 +545,7 @@ function endDuel(win){
 const el = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
 const btn = (text, fn, cls) => { const b = el('button', text, cls); b.onclick = () => { play('click', .4); fn(); }; return b; };
 function openModal(title, fill, locked, wide){
-  $('modal').classList.toggle('wide', !!wide);
+  $('modal').classList.toggle('wide', !!wide); $('modal').classList.remove('rpg');
   clearTimeout(arc.timer); arc.timer = 0; if (arc.open) closeArc(); keys.clear(); resetJoy(); blockHold = false; waiting = null; social_open = false; if (document.pointerLockElement) document.exitPointerLock();
   const same = $('m-title').textContent === title && !$('modal').classList.contains('hidden'), at0 = same ? $('m-body').scrollTop : 0;
   $('m-title').textContent = title; $('m-body').replaceChildren(); fill($('m-body')); $('m-body').scrollTop = at0;
@@ -552,68 +553,17 @@ function openModal(title, fill, locked, wide){
 }
 function closeModal(){ waiting = null; social_open = false; $('modal').classList.add('hidden'); }
 $('m-close').onclick = closeModal;
-function itemRow(id, ...actions){
-  const it = id === 'potion' ? { nome:'Poção de vida', rarity:'comum' } : Items.info(id), r = el('div', undefined, 'item ' + it.rarity), img = el('img'), tx = el('span');
-  img.src = Items.icon(id); img.alt = ''; tx.append(el('b', it.nome), el('small', id === 'potion' ? 'Cura 35% em 3s' : [Items.stats(it), it.lv > 1 ? `Nv ${it.lv}` : '', `${it.value} 🪙`].filter(Boolean).join(' · ')));
-  r.append(img, tx, ...actions.filter(Boolean)); return r;
-}
-function grid(b){ const g = el('div', undefined, 'grid'); b.append(g); return g; }
 function refit(){ const hp = P.maxHp; P.maxHp = maxHp(); P.hp = Math.max(1, Math.min(P.maxHp, P.hp + Math.max(0, P.maxHp - hp))); newHero(); hero.group.position.set(P.pos.x, ground(P.pos.x,P.pos.z), P.pos.z); save(); }
 function equip(k){
   const id = data.bag[k], it = Items.info(id); if (it.lv > lvl()) return toast(`Precisa de nível ${it.lv}`);
   const old = data.equip[it.slot]; data.bag.splice(k, 1); if (old) data.bag.push(old); data.equip[it.slot] = id; refit(); play('pickup', .6); openBag();
 }
 function unequip(slot){ if (data.bag.length >= 20) return toast('Mochila cheia'); data.bag.push(data.equip[slot]); delete data.equip[slot]; refit(); openBag(); }
-function openBag(){
-  if (hero.dead) return;
-  openModal('Mochila', b => {
-    b.append(el('p', `Bandagens para levantar amigos: ${data.bandages}/${BANDAGE.max}`, 'note'));
-    b.append(el('h3', 'Equipado'), el('p', `⚔️ +${gear('atk')}  🛡️ +${gear('def')}  ❤️ +${gear('hp')}  🎯 ${Math.round(critChance()*100)}% crítico  💥 x${critPower().toFixed(1)}  👟 +${Math.min(45, gear('spd'))}%`, 'note'));
-    const eqg = grid(b); for (const slot in Items.SLOTS) if (data.equip[slot]) eqg.append(itemRow(data.equip[slot], btn('Tirar', () => unequip(slot))));
-    b.append(el('h3', `Guardado com você (${data.bag.length}/20)`), el('p', 'Se morrer fora da cidade, perde o que não estiver equipado.', 'note'));
-    const bg = grid(b); data.bag.forEach((id, k) => bg.append(itemRow(id, Items.SLOTS[Items.info(id).slot] ? btn('Usar', () => equip(k), 'primary') : null)));
-    if (!data.bag.length) b.append(el('p', 'Vazia. Cace monstros para achar itens.'));
-  });
-}
-function openBank(){
-  play('chest', .5);
-  openModal('Baú seguro', b => {
-    b.append(btn(`Guardar tudo (${data.bag.length})`, () => { data.bank.push(...data.bag); data.bag = []; save(); openBank(); }, 'primary'));
-    b.append(el('p', `Guardado: ${data.bank.length} item(ns)`, 'note'));
-    const kg = grid(b); data.bank.slice(0, 60).forEach((id, k) => kg.append(itemRow(id, btn('Pegar', () => { if (data.bag.length >= 20) return toast('Mochila cheia'); data.bank.splice(k,1); data.bag.push(id); save(); openBank(); }))));
-  });
-}
-const shop = { tab:'buy', base:'espada', rar:0, mat:0 };
-function openMarket(){
-  openModal('Mercado', b => {
-    const tabs = el('div', undefined, 'chips'), go = (k, v) => { shop[k] = v; openMarket(); };
-    chips(tabs, [['buy','Comprar'],['sell','Vender']], shop.tab, k => go('tab', k));
-    b.append(el('p', `Seu saldo: ${data.coins} 🪙 (moeda do jogo) · ${Items.FORMS} formatos, ${Items.TOTAL} itens`, 'note'), tabs);
-    if (shop.tab === 'sell'){
-      if (!data.adult) return b.append(el('p', '🔒 Vender é liberado só para maiores de 18 anos.'));
-      const sg = grid(b); data.bag.forEach((id, k) => sg.append(itemRow(id, btn(`Vender +${Items.info(id).value} 🪙`, () => { data.bag.splice(k,1); data.coins += Items.info(id).value; save(); openMarket(); }))));
-      if (!data.bag.length) b.append(el('p', 'Nada na mochila para vender.'));
-      return;
-    }
-    const bd = grid(b), row = itemRow('potion', btn(`${BANDAGE.price} 🪙`, () => {
-      if (data.bandages >= BANDAGE.max) return toast(`Você só carrega ${BANDAGE.max} bandagens`); if (data.coins < BANDAGE.price) return toast('Moedas insuficientes');
-      data.coins -= BANDAGE.price; data.bandages++; save(); play('coin', .6); openMarket(); }));
-    row.querySelector('img').outerHTML = svg('bandagem', 'row-ico'); row.querySelector('b').textContent = `Bandagem (${data.bandages}/${BANDAGE.max})`; row.querySelector('small').textContent = 'Levanta um amigo caído'; bd.append(row);
-    const pg = grid(b); for (const k in POTS){ const price = Math.round(potPrice()*POTS[k].k), row = itemRow('potion', btn(`${price} 🪙`, () => {
-      if (potCount(k) >= POT_MAX) return toast(`Você só carrega ${POT_MAX} de cada`); if (data.coins < price) return toast('Moedas insuficientes'); data.coins -= price; potAdd(k, 1); save(); play('coin', .6); openMarket(); }));
-      row.querySelector('img').style.filter = POTS[k].filter; row.querySelector('b').textContent = `${POTS[k].nome} (${potCount(k)}/${POT_MAX})`; row.querySelector('small').textContent = POTS[k].desc; pg.append(row); }
-    const bases = el('div', undefined, 'chips'), mats = el('div', undefined, 'chips'), rars = el('div', undefined, 'chips');
-    chips(bases, Object.entries(Items.BASES).filter(([, v]) => Items.SLOTS[v.slot]).map(([id, v]) => [id, v.nome]), shop.base, k => go('base', k));
-    chips(mats, Items.MATS.map((m, i) => [i, m.nome.replace('de ', ''), '#' + m.color.toString(16).padStart(6, '0')]), shop.mat, k => go('mat', k));
-    chips(rars, [[0,'Comum'],[1,'Incomum'],[2,'Raro']], shop.rar, k => go('rar', k));
-    const n = Items.variants(shop.base), locked = Items.MATS[shop.mat].lv > lvl() + 4;
-    b.append(bases, mats, rars, el('p', locked ? `Esse material libera perto do nível ${Items.MATS[shop.mat].lv}.` : `${n} formatos. Épicos e lendários só caindo de monstro.`, 'note'));
-    const mg = grid(b); for (let v = 0; v < n; v++){ const id = Items.key(shop.base, shop.mat, shop.rar, v), it = Items.info(id);
-      mg.append(itemRow(id, btn(locked ? `🔒 Nv ${it.lv}` : `${it.price} 🪙`, () => {
-        if (locked) return toast(`Libera perto do nível ${it.lv}`); if (data.coins < it.price) return toast('Moedas insuficientes');
-        if (data.bag.length >= 20) return toast('Mochila cheia'); data.coins -= it.price; data.bag.push(id); save(); play('coin', .6); toast('Comprado! Equipe na mochila.'); openMarket(); }))); }
-  });
-}
+const invCtx = { openModal, btn, toast, play, lvl, gear, maxHp, equip, unequip, POTS, POT_MAX, potPrice, potCount, potAdd, BANDAGE,
+  dead:() => hero.dead, critChance:() => critChance(), portrait:() => heroImage(data.look),
+  attrChanged:() => { const before = P.maxHp; P.maxHp = maxHp(); P.hp = Math.min(P.maxHp, P.hp + Math.max(0, P.maxHp - before)); hudT = 0; },
+  redraw:() => invCtx.current?.() };
+initInv(invCtx);
 function chips(box, list, current, onPick){
   box.replaceChildren(...list.map(([key, label, color]) => { const b = btn('', () => onPick(key)); if (color){ const d = el('i', undefined, 'dot'); d.style.background = color; b.append(d); }
     b.append(label); b.classList.toggle('on', key === current); return b; }));
@@ -1119,6 +1069,7 @@ function updateSky(dt){
   const tint = { vulcao:[0x3a1418,.65], neve:[0xdfeaf5,.45], deserto:[0xffd9a0,.35], pantano:[0x3d5446,.55] }[mode === 'play' ? area?.id : ''];
   if (tint) scene.background.lerp(cb.set(tint[0]), tint[1]);
   scene.fog.color.copy(scene.background);
+  sky.material.uniforms.drift.value = (Date.now()%600000)*.00004; sky.material.uniforms.day.value = THREE.MathUtils.clamp(scene.background.b*1.5 - .15, .08, 1);
   sky.position.copy(camera.position); sky.material.uniforms.low.value.copy(scene.background); sky.material.uniforms.high.value.copy(scene.background).multiply(cb.set(0x6f8fe0));
   sun.color.copy(ca.set(a[2])).lerp(cb.set(b[2]), k); sun.intensity = a[3] + (b[3]-a[3])*k; hemi.intensity = a[4] + (b[4]-a[4])*k;
   const night = THREE.MathUtils.clamp((1.6 - sun.intensity)/1.1, 0, 1);

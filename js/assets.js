@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { humanize } from './body.js';
-import { flora } from './flora.js';
+import { flora, rock } from './flora.js';
 import { part, SKINS, HAIRS } from './look.js';
 import { accessories } from './extras.js';
 
@@ -147,6 +147,7 @@ const propCache = new Map();
 // Devolve as malhas do cenário já na altura pedida e apoiadas no chão.
 export function propParts(name){
   if (propCache.has(name)) return propCache.get(name);
+  if (name.startsWith('rock_single')){ const made = rock(name); propCache.set(name, made); return made; }
   if (/^trees?_(single|snow|A|B)/.test(name)){ const made = flora(name); propCache.set(name, made); return made; }
   const scene = models[name].scene; scene.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(scene), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());

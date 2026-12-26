@@ -31,3 +31,11 @@ export function petImage(kind){
   const box = new THREE.Box3().setFromObject(p.group), m = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
   const url = snap(p.group, m.x, m.y, Math.max(size.x, size.y)*.56, 3); p.dispose(); cache.set(key, url); return url;
 }
+// boneco inteiro, para a tela de inventário
+export function heroImage(look){
+  const key = 'hero' + JSON.stringify(look); if (cache.has(key)) return cache.get(key);
+  const h = makeCharacter(look, 0, 2.1), { r } = studio();
+  h.actions.Idle?.play(); h.mixer.update(0); h.group.rotation.y = .35;
+  r.setSize(360, 360); const url = snap(h.group, 0, 1.22, 1.38); r.setSize(120, 120);
+  h.mixer.stopAllAction(); h.mat.dispose(); cache.set(key, url); return url;
+}
