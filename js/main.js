@@ -10,6 +10,7 @@ import { Hero, makeDust, makeSlime, makeWolf, makeEgg } from './actors.js';
 import { Snake, STAGES, stageOf, levelOf } from './snake.js';
 import { makePet, petStats, PETS } from './pet.js';
 import { DUNGEONS, buildPortals, buildChests } from './dungeons.js';
+import './noemoji.js';
 import { svg } from './icons.js';
 import { drawCompass, whereText } from './compass.js';
 import { initPanel, openSocial, refreshSocial, setupChat, incoming, openChat, closeChat } from './panel.js';
@@ -23,10 +24,14 @@ const $ = id => document.getElementById(id);
 const touch = matchMedia('(pointer:coarse)').matches;
 
 /* ---------- cena ---------- */
-const renderer = new THREE.WebGLRenderer({ canvas:$('game'), antialias:true, powerPreference:'high-performance' });
+// configurações de vídeo (o que não foi mexido segue o nível de qualidade)
+const VIDEO = { scale:100, shadows:-1, view:100, fov:45, camDist:100, bright:100, contrast:100, sat:100, fps:0, showFps:false, dust:true, aa:true };
+const video = () => Object.assign({}, VIDEO, data.video);
+const renderer = new THREE.WebGLRenderer({ canvas:$('game'), antialias:video().aa, powerPreference:'high-performance' });
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 const scene = new THREE.Scene(); scene.environment = Items.studio(renderer); scene.background = new THREE.Color(0x87ceeb); scene.fog = new THREE.Fog(0x87ceeb, 38, 95);
-const dust = makeDust(scene);
+const dust = makeDust(scene), rawPuff = dust.puff;
+dust.puff = (...a) => { if (video().dust) rawPuff(...a); };
 const camera = new THREE.PerspectiveCamera(45, 1, .5, 200);
 const hemi = new THREE.HemisphereLight(0xdfefff, 0x6a5a3a, 1.6); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.castShadow = true;
@@ -45,14 +50,21 @@ function resize(){
   camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
 }
 function setQuality(){
-  const q = data.quality === 'auto' ? (touch ? 'media' : 'alta') : data.quality;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, q === 'alta' ? 2 : q === 'media' ? 1.25 : 1));
-  renderer.shadowMap.enabled = q !== 'baixa'; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  const size = q === 'alta' ? 2048 : 1024;
-  if (sun.shadow.mapSize.x !== size){ sun.shadow.mapSize.set(size,size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+  const q = data.quality === 'auto' ? (touch ? 'media' : 'alta') : data.quality, v = video();
+  const base = Math.min(devicePixelRatio, q === 'ultra' || q === 'alta' ? 2 : q === 'media' ? 1.25 : 1);
+  renderer.setPixelRatio(Math.max(.4, Math.min(3, base*v.scale/100)));
+  const size = v.shadows >= 0 ? v.shadows : { baixa:0, media:1024, alta:2048, ultra:4096 }[q];
+  renderer.shadowMap.enabled = size > 0; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  if (size && sun.shadow.mapSize.x !== size){ sun.shadow.mapSize.set(size,size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+  renderer.toneMappingExposure = v.bright/100;
+  $('game').style.filter = v.contrast === 100 && v.sat === 100 ? '' : `contrast(${v.contrast}%) saturate(${v.sat}%)`;
+  scene.fog.near = 38*v.view/100; scene.fog.far = 95*v.view/100; camera.far = Math.max(200, 200*v.view/100); camera.fov = v.fov;
+  $('fps').classList.toggle('hidden', !v.showFps);
+  $('compass').classList.toggle('hidden', !data.showRuler); document.body.classList.toggle('no-names', !data.showNames); document.body.classList.toggle('no-feed', !data.showChat);
   scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
   resize();
 }
+function setVideo(key, value){ data.video = Object.assign(video(), { [key]:value }); save(); setQuality(); }
 addEventListener('resize', resize);
 
 /* ---------- avisos e som ---------- */
@@ -181,7 +193,7 @@ function makeLabel(text, bar, color){
 }
 
 
-const stream = budget => area.stream(P.pos.x, P.pos.z, yaw, budget, spawnChunk, dropChunk);
+const stream = budget => area.stream(P.pos.x, P.pos.z, yaw, budget, spawnChunk, dropChunk, video().view/100);
 // coloca o jogador em um ponto do mundo (começo do jogo e volta para a cidade)
 function place(x, z, face = Math.PI){
   P.vx = P.vz = P.kx = P.kz = P.y = P.vy = 0; trauma = freeze = 0; P.slam = false; P.comboT = 0; P.heal = 0; P.potCd = 0; P.atkCd = 0; P.hitQueue = []; blockHold = false; duel = null;
@@ -441,6 +453,7 @@ function hurtPlayer(dmg, from){
   if (from?.x !== undefined){ const a = Math.atan2(P.pos.x-from.x, P.pos.z-from.z); P.kx = Math.sin(a)*kb; P.kz = Math.cos(a)*kb; }
   dmg *= 60/(60 + gear('def'))*(buff('shield') ? .6 : 1);
   shake(from?.boss ? .6 : .32);
+  P.hurtAt = Date.now();
   P.hp -= dmg; float(P.pos.x, 2.2, P.pos.z, '-' + Math.round(dmg), '#ff5d6e'); play('hurt', .8);
   $('hurt').style.opacity = .7; setTimeout(() => $('hurt').style.opacity = 0, 180); P.invul = .25;
   if (P.hp > 0) return;
@@ -471,7 +484,8 @@ function endDuel(win){
 /* ---------- janelas ---------- */
 const el = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
 const btn = (text, fn, cls) => { const b = el('button', text, cls); b.onclick = () => { play('click', .4); fn(); }; return b; };
-function openModal(title, fill, locked){
+function openModal(title, fill, locked, wide){
+  $('modal').classList.toggle('wide', !!wide);
   clearTimeout(arc.timer); arc.timer = 0; if (arc.open) closeArc(); keys.clear(); resetJoy(); blockHold = false; waiting = null; social_open = false; if (document.pointerLockElement) document.exitPointerLock();
   const same = $('m-title').textContent === title && !$('modal').classList.contains('hidden'), at0 = same ? $('m-body').scrollTop : 0;
   $('m-title').textContent = title; $('m-body').replaceChildren(); fill($('m-body')); $('m-body').scrollTop = at0;
@@ -586,27 +600,54 @@ function drawEditor(){
 $('e-ok').onclick = closeEditor;
 $('e-rand').onclick = () => change(() => data.look = random());
 
+let cfgTab = 'video';
+const CFG_TABS = [['video','Vídeo','tv'], ['audio','Áudio','speaker'], ['controles','Controles','gamepad'], ['jogo','Jogo','round-star'], ['conta','Conta','person']];
+function slider(label, value, min, max, step, show, fn){
+  const r = el('label', undefined, 'opt'), i = el('input'), o = el('output', show(value)); i.type = 'range'; i.min = min; i.max = max; i.step = step; i.value = value; i.setAttribute('aria-label', label);
+  i.oninput = () => { o.textContent = show(+i.value); fn(+i.value); }; r.append(el('span', label), i, o); return r;
+}
+function choice(label, options, value, fn){
+  const r = el('div', undefined, 'opt'), c = el('div', undefined, 'chips'); chips(c, options, value, k => { fn(k); openSettings(); }); r.append(el('span', label), c); return r;
+}
+const toggle = (label, value, fn) => choice(label, [[true,'Ligado'],[false,'Desligado']], value, fn);
+const pct = n => n + '%';
 function openSettings(){
-  openModal('Opções', b => {
-    b.append(btn('✋ Personalizar botões (HUD)', () => { closeModal(); keys.clear(); resetJoy(); startEdit(); }, 'primary'));
-    if (touch){ const j = el('div', undefined, 'chips'); chips(j, [['fixo','Fixo no lugar'],['livre','Livre (aparece onde tocar)']], data.joyMode, k => { data.joyMode = k; save(); applyHud(); openSettings(); }); b.append(el('p','Analógico','note'), j); }
-    b.append(btn('🎓 Ver o tutorial de novo', () => { closeModal(); tutorial(0); }));
-    const q = el('div', undefined, 'chips');
-    chips(q, [['auto','Auto'],['baixa','Leve'],['media','Média'],['alta','Bonita']], data.quality, k => { data.quality = k; save(); setQuality(); openSettings(); });
-    b.append(el('p','Gráficos (se travar, use Leve)','note'), q);
-    b.append(btn(data.sound ? '🔊 Som ligado' : '🔇 Som desligado', () => { data.sound = !data.sound; save(); openSettings(); }));
-    b.append(btn(data.shake ? '📳 Tremor da tela ligado' : '📴 Tremor da tela desligado', () => { data.shake = !data.shake; save(); openSettings(); }));
-    if (!touch){
-      b.append(el('p','Controles — clique e aperte a tecla nova (Tab abre e fecha as opções; Esc solta o mouse)','note'));
-      for (const [id, nome] of ACTIONS){ const r = el('div', undefined, 'item'), k = btn(waiting === id ? 'Aperte…' : keyName(KEYS[id]), () => { setTimeout(() => { waiting = id; k.textContent = 'Aperte…'; }, 0); }); r.append(el('span', nome), k); b.append(r); }
-      b.append(btn('Voltar controles ao padrão', () => { for (const x of ACTIONS) KEYS[x[0]] = x[2]; data.keys = KEYS; save(); openSettings(); }));
+  openModal('Configurações', body => {
+    const nav = el('nav', undefined, 'cfg-tabs'), b = el('div', undefined, 'cfg-page'), v = video(), slide = (label, key, min, max, step, show = pct) => slider(label, v[key], min, max, step, show, n => setVideo(key, n));
+    for (const [id, nome, ic] of CFG_TABS){ const t = btn('', () => { cfgTab = id; openSettings(); $('m-body').querySelector('.cfg-page').scrollTop = 0; }, cfgTab === id ? 'on' : ''); t.innerHTML = svg(ic); t.append(el('span', nome)); nav.append(t); }
+    const set = (k, x) => { data[k] = x; save(); setQuality(); };
+    if (cfgTab === 'video'){
+      b.append(choice('Qualidade', [['auto','Auto'],['baixa','Leve'],['media','Média'],['alta','Alta'],['ultra','Ultra']], data.quality, k => { data.quality = k; data.video = Object.assign(video(), { scale:100, shadows:-1, view:{ baixa:80, ultra:140 }[k] || 100 }); save(); setQuality(); }),
+        slide('Resolução (nitidez)', 'scale', 50, 200, 10), slide('Campo de visão (FOV)', 'fov', 40, 90, 1, n => n + '°'), slide('Distância de visão', 'view', 60, 160, 10),
+        slide('Distância da câmera', 'camDist', 70, 160, 5), slide('Brilho', 'bright', 60, 160, 5), slide('Contraste', 'contrast', 80, 130, 5), slide('Saturação', 'sat', 50, 160, 5),
+        choice('Sombras', [[-1,'Auto'],[0,'Sem'],[1024,'Média'],[2048,'Alta'],[4096,'Ultra']], v.shadows, k => setVideo('shadows', k)),
+        choice('Limite de quadros', [[30,'30'],[60,'60'],[0,'Sem limite']], v.fps, k => setVideo('fps', k)),
+        toggle('Mostrar FPS', v.showFps, k => setVideo('showFps', k)), toggle('Poeira dos passos', v.dust, k => setVideo('dust', k)),
+        toggle('Tremor da tela', data.shake, k => set('shake', k)), toggle('Suavizar serrilhado (vale ao reabrir o jogo)', v.aa, k => setVideo('aa', k)));
+      if (document.documentElement.requestFullscreen) b.append(btn('Tela cheia', () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()));
+      b.append(btn('Restaurar vídeo padrão', () => { data.video = null; data.quality = 'auto'; save(); setQuality(); openSettings(); }));
+    } else if (cfgTab === 'audio'){
+      b.append(toggle('Som', data.sound, k => set('sound', k)), slider('Volume', Math.round((data.vol ?? 1)*100), 0, 100, 5, pct, n => set('vol', n/100)));
+    } else if (cfgTab === 'controles'){
+      b.append(slider(touch ? 'Sensibilidade da câmera' : 'Sensibilidade do mouse', data.sens || 1, .4, 2.2, .1, n => n.toFixed(1) + 'x', n => { data.sens = n; save(); }),
+        toggle('Inverter câmera na vertical', !!data.invertY, k => set('invertY', k)));
+      if (touch) b.append(choice('Analógico', [['fixo','Fixo no lugar'],['livre','Onde tocar']], data.joyMode, k => { data.joyMode = k; save(); applyHud(); }));
+      b.append(btn('Mover e redimensionar os botões (HUD)', () => { closeModal(); keys.clear(); resetJoy(); startEdit(); }, 'primary'));
+      if (!touch){
+        b.append(el('p','Clique na tecla e aperte a nova. Tab abre as configurações e Esc solta o mouse.','note'));
+        for (const [id, nome] of ACTIONS){ const r = el('div', undefined, 'item'), k = btn(waiting === id ? 'Aperte…' : keyName(KEYS[id]), () => { setTimeout(() => { waiting = id; k.textContent = 'Aperte…'; }, 0); }); r.append(el('span', nome), k); b.append(r); }
+        b.append(btn('Voltar controles ao padrão', () => { for (const x of ACTIONS) KEYS[x[0]] = x[2]; data.keys = KEYS; save(); openSettings(); }));
+      }
+    } else if (cfgTab === 'jogo'){
+      b.append(toggle('Nomes em cima dos personagens', data.showNames, k => set('showNames', k)), toggle('Régua de direções', data.showRuler, k => set('showRuler', k)),
+        toggle('Mensagens do chat na tela', data.showChat, k => set('showChat', k)), btn('Ver o tutorial de novo', () => { closeModal(); tutorial(0); }),
+        el('p', 'Com um menu aberto você fica AFK: os monstros param e os outros jogadores veem “AFK” no seu nome.', 'note'));
+    } else {
+      b.append(btn('Créditos', () => openModal('Créditos', c => c.append(el('p', 'Quem fez de graça as artes que o jogo usa. A licença pede que o nome deles apareça aqui.'),
+        el('p', 'Ícones: game-icons.net (CC BY 3.0)', 'note'), el('p', 'Bonecos e cenário: KayKit, de Kay Lousberg (CC0)', 'note'), btn('Voltar', openSettings)))), btn('Apagar progresso', confirmWipe, 'danger'));
     }
-    const sens = el('input'); sens.type = 'range'; sens.min = .4; sens.max = 2.2; sens.step = .1; sens.value = data.sens || 1; sens.oninput = () => { data.sens = +sens.value; save(); };
-    b.append(el('p', touch ? 'Sensibilidade da câmera (arraste na tela para girar)' : 'Sensibilidade do mouse', 'note'), sens);
-    b.append(btn('ℹ️ Créditos', () => openModal('Créditos', c => c.append(el('p', 'Quem fez de graça as artes que o jogo usa. A licença pede que o nome deles apareça aqui.'),
-      el('p', 'Ícones: game-icons.net (CC BY 3.0)', 'note'), el('p', 'Bonecos e cenário: KayKit, de Kay Lousberg (CC0)', 'note'), btn('Voltar', openSettings)))));
-    b.append(btn('🗑️ Apagar progresso', confirmWipe, 'danger'));
-  });
+    body.append(nav, b);
+  }, false, true);
 }
 function confirmWipe(){
   openModal('Apagar tudo?', b => {
@@ -675,7 +716,7 @@ addEventListener('mousedown', e => {
 addEventListener('mouseup', e => { const a = actionOf('Mouse' + e.button); if (a) stop(a); });
 const free = () => mode === 'play' && $('modal').classList.contains('hidden') && !isEditing();
 document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement && !free()){ document.exitPointerLock(); keys.clear(); blockHold = false; } });
-function turnCamera(dx, dy, k){ const v = k*(data.sens || 1); yaw -= dx*v; pitch = THREE.MathUtils.clamp(pitch + dy*v*.8, .06, 1.15); }
+function turnCamera(dx, dy, k){ const v = k*(data.sens || 1); yaw -= dx*v; pitch = THREE.MathUtils.clamp(pitch + (data.invertY ? -dy : dy)*v*.8, .06, 1.15); }
 addEventListener('mousemove', e => {
   if (mode !== 'play' || touch || !$('modal').classList.contains('hidden')) return;
   if (arc.open){ if (document.pointerLockElement){ arc.dx += e.movementX; arc.dy += e.movementY; const d = Math.hypot(arc.dx, arc.dy); if (d > 80){ arc.dx *= 80/d; arc.dy *= 80/d; } aimArc(arc.dx, arc.dy); } else aimArc(e.clientX - arc.cx, e.clientY - arc.cy); return; }
@@ -720,9 +761,40 @@ addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'play') save(); });
 
 const mapInfo = () => ({ others:[...social.players.values()], x:P.pos.x, z:P.pos.z, yaw, npcs:npcActors, enemies:enemies.filter(e => !e.gone), bosses:BOSSES });
+// Lista de lugares ao lado do mapa: marcar mostra o caminho; teleporte só para lugar seguro.
+let mapSel = 'centro';
+function places(){
+  const npc = (id, nome) => { const n = npcActors.find(o => o.id === id); return n && { id, cat:'Na vila', nome, x:n.x, z:n.z, ic:id === 'bau' ? 'bag' : id === 'roupa' ? 'torso' : 'coin' }; };
+  return [{ id:'centro', cat:'Teleporte', nome:'Centro da vila', x:0, z:5, tp:true, ic:'casa' },
+    npc('mercado','Mercado'), npc('bau','Baú'), npc('roupa','Alfaiate'),
+    ...Object.entries(AREAS).filter(([k]) => k !== 'cidade').map(([k, a]) => ({ id:k, cat:'Regiões', nome:a.nome, x:a.x*.82, z:a.z*.82, ic:'round' })),
+    ...DUNGEONS.map(d => ({ id:'d-' + d.id, cat:'Masmorras', nome:d.nome, x:d.x, z:d.z - 3, ic:'skull' }))].filter(Boolean);
+}
+const inCombat = () => Date.now() - (P.hurtAt || 0) < 8000;
+function teleport(p){
+  if (run) return toast('Termine a masmorra antes de se teletransportar');
+  if (duel) return toast('Não dá para se teletransportar no meio de um duelo');
+  if (inCombat()) return toast(`Você está em combate. Espere ${Math.ceil((8000 - (Date.now() - P.hurtAt))/1000)}s sem apanhar.`);
+  closeModal(); place(p.x, p.z); data.way = null; save(); play('invite', .5); toast(`Você voltou para: ${p.nome}`);
+}
+function setWay(p){ data.way = p ? { id:p.id, nome:p.nome, x:p.x, z:p.z } : null; save(); hudT = 0; }
 function openMap(){
-  openModal('Mapa', b => { const c = document.createElement('canvas'); c.width = c.height = 600; c.className = 'bigmap'; b.append(c); drawFull(c.getContext('2d'), mapInfo());
-    b.append(el('p','Só aparece o que você já explorou. ● você · ★ chefões já descobertos','note')); });
+  openModal('Mapa', body => {
+    const list = places(), sel = list.find(p => p.id === mapSel) || list[0];
+    const side = el('nav', undefined, 'map-list'), main = el('div', undefined, 'map-main'); let cat = '';
+    for (const p of list){
+      if (p.cat !== cat){ cat = p.cat; side.append(el('h3', cat)); }
+      const t = btn('', () => { mapSel = p.id; openMap(); }, p === sel ? 'on' : ''); t.innerHTML = svg(p.ic);
+      const d = Math.round(Math.hypot(p.x - P.pos.x, p.z - P.pos.z)); t.append(el('span', p.nome), el('small', data.way?.id === p.id ? 'marcado' : d + ' m')); side.append(t);
+    }
+    const c = document.createElement('canvas'); c.width = c.height = 600; c.className = 'bigmap';
+    drawFull(c.getContext('2d'), Object.assign(mapInfo(), { way:sel }));
+    const acts = el('div', undefined, 'map-acts');
+    if (sel.tp) acts.append(btn('Teleportar agora', () => teleport(sel), 'primary'));
+    acts.append(data.way?.id === sel.id ? btn('Tirar marcação', () => { setWay(null); openMap(); }) : btn('Marcar e ir andando', () => { setWay(sel); closeModal(); toast(`Siga o marcador na régua: ${sel.nome}`); }, sel.tp ? '' : 'primary'));
+    main.append(c, el('p', `${sel.nome} — ${whereText(sel.x, sel.z)}`), acts, el('p', 'Só aparece no mapa o que você já explorou.', 'note'));
+    body.append(side, main);
+  }, false, true);
 }
 
 /* ---------- jogadores online, clã e conversa ---------- */
@@ -787,7 +859,8 @@ const turn = (a, b, k) => a + Math.atan2(Math.sin(b-a), Math.cos(b-a))*Math.min(
 
 function updatePlay(dt, t){
   const paused = isEditing() || !$('modal').classList.contains('hidden');
-  social.update(dt, t, { x:P.pos.x, z:P.pos.z, y:P.y, face:P.face, speed:paused || hero.dead ? 0 : Math.hypot(P.vx,P.vz), guard:!!P.blocking && !paused, dead:hero.dead, lv:lvl(), stage:stageOf(data.xp) });
+  social.update(dt, t, { x:P.pos.x, z:P.pos.z, y:P.y, face:P.face, speed:paused || hero.dead ? 0 : Math.hypot(P.vx,P.vz), guard:!!P.blocking && !paused, dead:hero.dead, lv:lvl(), stage:stageOf(data.xp), afk:paused });
+  $('afk').classList.toggle('hidden', !paused || isEditing());
   if (paused){ P.vx = P.vz = 0; blockHold = false; hero.move(0); hero.update(hero.dead ? dt : dt*.4); npcActors.forEach(n => n.hero?.update(dt)); return; }
   for (const k in P.buff || {}) P.buff[k] -= dt;
   P.potCd -= dt; if (P.heal > 0 && !hero.dead){ const h = Math.min(P.heal, P.healRate*dt); P.heal -= h; P.hp = Math.min(P.maxHp, P.hp + h); }
@@ -921,7 +994,7 @@ function updateCamera(dt){
     camera.setViewOffset(innerWidth, innerHeight, portrait ? 0 : Math.min(190, innerWidth*.23), portrait ? innerHeight*.23 : 0, innerWidth, innerHeight); return; }
   camera.clearViewOffset();
   if (mode === 'egg'){ camera.position.set(0, 3.4, portrait ? 10 : 7); camera.lookAt(0,.8,0); return; }
-  const dist = 7.2*zoom*(portrait ? 1.35 : 1), k = 1 - Math.pow(.00002, dt);
+  const dist = 7.2*zoom*video().camDist/100*(portrait ? 1.35 : 1), k = 1 - Math.pow(.00002, dt);
   if (look_at.distanceTo(P.pos) > 8) look_at.copy(P.pos);
   look_at.lerp(P.pos, k);
   const base = ground(look_at.x, look_at.z), ty = base + 1.9 + P.y*.5, fx = Math.sin(yaw)*Math.cos(pitch), fz = Math.cos(yaw)*Math.cos(pitch), fy = Math.sin(pitch);
@@ -951,6 +1024,7 @@ function updateHud(dt){
   $('b-block').classList.toggle('on', !!P.blocking); $('b-crouch').classList.toggle('on', !!P.crouch);
   const marks = [{ x:0, z:0, kind:'casa' }]; for (const p of social.players.values()) marks.push({ x:p.x, z:p.z, color:data.clan?.color,
     kind:party.has(p.id) ? 'grupo' : data.clan && p.clanId === data.clan.id ? 'clan' : data.friends?.[p.id] ? 'amigo' : 'outro' });
+  if (data.way){ marks.push({ x:data.way.x, z:data.way.z, kind:'alvo' }); if (Math.hypot(data.way.x - P.pos.x, data.way.z - P.pos.z) < 7){ toast(`Você chegou: ${data.way.nome}`); data.way = null; save(); } }
   drawCompass($('ruler'), { x:P.pos.x, z:P.pos.z, yaw, marks }); $('where').textContent = whereText(P.pos.x, P.pos.z);
   if ((hudT -= dt) > 0) return; hudT = .1;
   const st = stageOf(data.xp), L = levelOf(data.xp);
@@ -975,7 +1049,10 @@ function watchFps(ms){
   if (slow.t/slow.n > 36){ slow.done = true; renderer.setPixelRatio(1); renderer.shadowMap.enabled = false; scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); resize(); toast('Gráficos ajustados para rodar mais leve'); }
   slow.t = slow.n = 0;
 }
+let fpsN = 0, fpsT = 0;
 function frame(now){
+  const cap = video().fps; if (cap && now - last < 1000/cap - 2) return requestAnimationFrame(frame);
+  fpsN++; if (now - fpsT > 500){ $('fps').textContent = Math.round(fpsN*1000/(now - fpsT)) + ' FPS'; fpsN = 0; fpsT = now; }
   watchFps(now - last); const dt = Math.min(.05, Math.max(0, (now-last)/1000)); last = now; clockT += dt;
   area?.update(clockT, dt); updateSky(dt); dust.update(dt);
   if (mode === 'play'){ const sdt = freeze > 0 ? dt*.08 : dt; freeze -= dt; updatePlay(sdt, clockT); updateCamera(dt); updateHud(dt); if ((saveT += dt) > 5){ saveT = 0; save(); } }

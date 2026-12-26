@@ -119,8 +119,8 @@ function state(id, m){
   if (p.st !== stage + kind){ p.snake?.dispose(); p.snake = makePet(kind, stage); p.snake.solid = ctx.solid(); p.snake.place(p.x+1.4, p.z+1); ctx.scene.add(p.snake.group); p.st = stage + kind; }
   const isNew = !p.name;
   Object.assign(p, { name:text(m.name, 14) || 'Jogador', lv:int(m.lv, 100), tx:num(m.x,-210,210), tz:num(m.z,-210,210), y:num(m.y,0,5), face:num(m.f,-1e4,1e4),
-    speed:num(m.v,0,20), guard:!!m.g, dead:!!m.d, clanId:text(m.cid, 24), clanName:text(m.cn, 18), clanColor:m.cc ? color(m.cc) : '', seen:performance.now() });
-  p.label.textContent = `${tag(p.clanName)}${p.name} · Nv ${p.lv}`; p.label.style.color = p.clanColor || '#9fe8ff';
+    speed:num(m.v,0,20), guard:!!m.g, dead:!!m.d, afk:!!m.afk, clanId:text(m.cid, 24), clanName:text(m.cn, 18), clanColor:m.cc ? color(m.cc) : '', seen:performance.now() });
+  p.label.textContent = `${tag(p.clanName)}${p.name} · Nv ${p.lv}${p.afk ? ' · AFK' : ''}`; p.label.style.color = p.clanColor || '#9fe8ff';
   if (p.dead && !p.hero.dead) p.hero.die(); else if (!p.dead && p.hero.dead) p.hero.revive();
   const a = m.act;
   if (Array.isArray(a) && a[0] !== p.seq){ if (!isNew && p.hero.actions[a[1]]) p.hero.act(a[1], num(a[2],0,2,.4), num(a[3],.2,3,1)); p.seq = a[0]; }
@@ -166,7 +166,7 @@ export function update(dt, t, me){
   if (!net) return;
   if ((sendT -= dt) <= 0){ sendT = .1;
     net.send({ t:'eu', from:data.id, name:data.name, x:+me.x.toFixed(2), z:+me.z.toFixed(2), y:+me.y.toFixed(2), f:+me.face.toFixed(2), v:+me.speed.toFixed(1),
-      g:me.guard, d:me.dead, lv:me.lv, st:me.stage, pk:data.petKind, look:data.look, act:lastAct, cid:data.clan?.id || '', cn:data.clan?.name || '', cc:data.clan?.color || '' }); }
+      g:me.guard, d:me.dead, afk:me.afk, lv:me.lv, st:me.stage, pk:data.petKind, look:data.look, act:lastAct, cid:data.clan?.id || '', cn:data.clan?.name || '', cc:data.clan?.color || '' }); }
   if ((clanT -= dt) <= 0){ clanT = 3; if (isStaff() && players.size) net.send({ t:'clan', from:data.id, clan:data.clan }); }
   for (const p of players.values()){
     const k = Math.min(1, dt*10), far = Math.hypot(p.tx-p.x, p.tz-p.z) > 12;

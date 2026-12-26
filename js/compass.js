@@ -12,6 +12,7 @@ export function whereText(x, z){
   return out.join(' · ') || 'Centro da vila';
 }
 const ICON = {
+  alvo(c, x, y){ c.fillStyle = '#ff5468'; c.beginPath(); c.moveTo(x, y+8); c.lineTo(x-6, y-2); c.arc(x, y-2, 6, Math.PI, 0); c.closePath(); c.fill(); c.stroke(); },
   casa(c, x, y){ c.fillStyle = '#ffd666'; c.beginPath(); c.moveTo(x-8,y); c.lineTo(x,y-8); c.lineTo(x+8,y); c.lineTo(x+5.5,y); c.lineTo(x+5.5,y+7); c.lineTo(x-5.5,y+7); c.lineTo(x-5.5,y); c.closePath(); c.fill(); },
   amigo(c, x, y){ c.fillStyle = '#4aa8ff'; c.beginPath(); c.arc(x, y, 5.5, 0, 7); c.fill(); c.stroke(); },
   grupo(c, x, y){ c.fillStyle = '#ffd23e'; c.beginPath(); c.arc(x, y, 5.5, 0, 7); c.fill(); c.stroke(); },

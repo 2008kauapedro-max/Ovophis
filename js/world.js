@@ -138,11 +138,11 @@ export function buildWorld(){
   }
 
   // carrega o que está perto e, mais longe, só para onde a câmera olha
-  function stream(x, z, yaw, budget, onLoad, onUnload){
+  function stream(x, z, yaw, budget, onLoad, onUnload, view = 1){
     const want = [], fx = Math.sin(yaw), fz = Math.cos(yaw);
     for (let cx = -6; cx < 6; cx++) for (let cz = -6; cz < 6; cz++){
       const dx = (cx+.5)*CHUNK - x, dz = (cz+.5)*CHUNK - z, d = Math.hypot(dx,dz), ahead = d ? (dx*fx + dz*fz)/d : 1;
-      const need = d < 55 || (d < 125 && ahead > .45), keep = d < 72 || (d < 140 && ahead > .2);
+      const k = view, need = d < 55*k || (d < 125*k && ahead > .45), keep = d < 72*k || (d < 140*k && ahead > .2);
       const key = cx + ',' + cz;
       if (need && !chunks.has(key)) want.push([d - ahead*20, cx, cz, key]);
       else if (!keep && chunks.has(key)){ const c = chunks.get(key); unload(c); chunks.delete(key); onUnload(key); refresh(); }

@@ -52,10 +52,13 @@ function draw(ctx, info, cx, cz, span){
   if (span < 200) for (const e of info.enemies) if (known(e.x,e.z)) dot(e.x, e.z, e.boss ? 8 : 4, '#ff5468');
   for (const p of info.others || []) dot(p.x, p.z, 5, data.clan && p.clanId === data.clan.id ? '#5ef0a0' : '#5ac8ff');
   ctx.fillStyle = '#ff3b55'; ctx.font = `${W/22}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  for (const [,x,z] of info.bosses) if (known(x,z)) ctx.fillText('★', X(x), Z(z));
+  for (const [,x,z] of info.bosses) if (known(x,z)) star(ctx, X(x), Z(z), ctx.canvas.width/45);
   ctx.strokeStyle = '#fff'; ctx.lineWidth = W/110; ctx.beginPath(); ctx.moveTo(X(info.x), Z(info.z)); ctx.lineTo(X(info.x) + Math.sin(info.yaw)*W*.07, Z(info.z) + Math.cos(info.yaw)*W*.07); ctx.stroke();
+  if (info.way){ ctx.strokeStyle = '#ff5468'; ctx.lineWidth = 3; ctx.setLineDash([8,6]); ctx.beginPath(); ctx.moveTo(X(info.x), Z(info.z)); ctx.lineTo(X(info.way.x), Z(info.way.z)); ctx.stroke(); ctx.setLineDash([]); dot(info.way.x, info.way.z, 8, '#ff5468'); }
   dot(info.x, info.z, 6, '#fff');
   if (span > 200){ ctx.fillStyle = '#fff'; ctx.font = `900 ${W/18}px sans-serif`; for (const [t,x,y] of [['N',W/2,W*.04],['S',W/2,W*.96],['L',W*.96,W/2],['O',W*.04,W/2]]) ctx.fillText(t,x,y); }
 }
 export const drawMini = (ctx, info) => draw(ctx, info, info.x, info.z, 110);
 export const drawFull = (ctx, info) => draw(ctx, info, 0, 0, WORLD*2);
+
+function star(c, x, y, r){ c.beginPath(); for (let i = 0; i < 10; i++){ const a = i*Math.PI/5 - Math.PI/2, k = i % 2 ? r*.45 : r; c.lineTo(x + Math.cos(a)*k, y + Math.sin(a)*k); } c.closePath(); c.fill(); }

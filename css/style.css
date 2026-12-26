@@ -252,3 +252,32 @@ button:disabled{opacity:.4}
   body.editing #b-atk,body.editing #b-jump{display:flex!important;opacity:.3}
   .map{width:190px;height:212px}.map canvas,#mini{width:190px;height:190px}.map span{font-size:13px}
 }
+.gl{width:1.15em;height:1.15em;display:inline-block;vertical-align:-.2em;fill:currentColor;flex:none;filter:drop-shadow(0 1px 1px #0008);pointer-events:none}
+
+/* janela larga: configurações e mapa */
+#modal.wide .sheet{width:min(920px,100%);height:min(620px,100%)}
+#modal.wide #m-body{flex:1;min-height:0;display:grid;grid-template-columns:170px 1fr;gap:12px;overflow:hidden}
+.cfg-tabs,.map-list{display:flex;flex-direction:column;gap:6px;overflow-y:auto;min-height:0}
+.cfg-tabs button,.map-list button{display:flex;align-items:center;gap:8px;text-align:left;border-radius:10px;flex:none}
+.cfg-tabs svg,.map-list svg{width:22px;height:22px;flex:none;fill:currentColor}
+.cfg-tabs button.on,.map-list button.on{border-color:#5ef0a0;background:#4c428a}
+.cfg-page{display:flex;flex-direction:column;gap:9px;overflow-y:auto;min-height:0;padding-right:4px}
+.cfg-page>*{flex:none}
+.opt{display:flex;align-items:center;gap:10px;background:#ffffff12;border-radius:12px;padding:8px 12px}
+.opt>span{flex:1;font-size:14px;font-weight:700}.opt input[type=range]{width:42%;accent-color:#ffb52e}
+.opt output{width:52px;text-align:right;font-weight:900;font-size:13px}.opt .chips{justify-content:flex-end;max-width:68%}
+.map-list h3{margin:6px 0 0;opacity:.7;font-size:12px;text-transform:uppercase}
+.map-list button{padding:7px 9px;font-size:13px}.map-list span{flex:1}.map-list small{opacity:.7;font-size:11px}
+.map-main{display:flex;flex-direction:column;align-items:center;gap:6px;overflow-y:auto;min-height:0}
+.map-main>*{flex:none;margin:0}.map-main .bigmap{width:min(100%,400px,52vh);aspect-ratio:1;height:auto}
+.map-acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+@media (max-width:620px){
+  #modal.wide #m-body{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+  .cfg-tabs{flex-direction:row;overflow-x:auto}.cfg-tabs button{flex-direction:column;gap:2px;font-size:11px;padding:6px 8px}
+  .map-list{max-height:26vh}
+  .opt{flex-wrap:wrap}.opt input[type=range]{width:calc(100% - 66px)}.opt>span{flex-basis:100%}.opt .chips{max-width:100%}
+}
+#fps{position:absolute;right:6px;bottom:2px;font-size:11px;font-weight:900;color:#9fffb0;text-shadow:0 1px 2px #000;pointer-events:none}
+#afk{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);z-index:30;background:#000c;border:2px solid #5ef0a0;border-radius:20px;padding:4px 14px;font-weight:900;font-size:13px;pointer-events:none}
+body.no-feed #feed{display:none}
+body.no-names .lb{font-size:0}

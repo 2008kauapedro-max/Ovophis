@@ -20,7 +20,7 @@ function source(name, vol){
 export function play(name, vol = .6, rate = 1, wait = 0){
   if (!data.sound || !ctx || !buffers[name] || vol < .02) return;
   const now = ctx.currentTime; if (now - (last[name] || -1) < .04) return; last[name] = now;
-  const { s } = source(name, vol); s.playbackRate.value = rate*(.94 + Math.random()*.12); s.start(now + wait);
+  const { s } = source(name, vol*(data.vol ?? 1)); s.playbackRate.value = rate*(.94 + Math.random()*.12); s.start(now + wait);
 }
 // passos: alterna gravações para não soar repetido
 let lastStep = -1;
@@ -28,7 +28,7 @@ export function step(kind, vol){ let i = Math.random()*5|0; if (i === lastStep) 
 // som de fundo que vai e volta suave
 export function ambient(name, vol){
   if (!ctx || !buffers[name]) return;
-  const want = data.sound ? vol : 0;
+  const want = data.sound ? vol*(data.vol ?? 1) : 0;
   let l = loops[name];
   if (!l){ if (!want) return; l = loops[name] = source(name, 0); l.s.loop = true; l.s.loopStart = .06; l.s.loopEnd = buffers[name].duration - .08; l.s.start(); }
   l.g.gain.setTargetAtTime(want, ctx.currentTime, .8);

@@ -53,7 +53,13 @@ function playersTab(b){
 }
 function friendsTab(b){
   const friends = Object.entries(data.friends || {}), blocked = Object.entries(data.blocked || {});
-  if (!friends.length) b.append(H('p', 'note', 'Você ainda não tem amigos. Toque em “+ Amigo” na aba Jogadores.'));
+  const others = [...social.players.values()].filter(p => !data.friends?.[p.id]);
+  b.append(H('h3', '', 'Adicionar amigo'));
+  if (others.length) for (const p of others) b.append(H('div', 'item player', H('span', '', `${p.name} · Nv ${p.lv}`), ui.btn('+ Amigo', () => { ui.addRequest(p.id); ui.toast('Pedido enviado. A pessoa precisa aceitar.'); }, 'primary')));
+  else b.append(H('p', 'note', social.status.s === 'sem' ? 'Sem conexão agora. Tentando de novo…' : 'Ninguém novo na sua sala agora. Mande o link pra pessoa: quando ela entrar, aparece aqui com o botão “+ Amigo”.'));
+  b.append(ui.btn('Copiar link de convite', () => { navigator.clipboard?.writeText(location.href).then(() => ui.toast('Link copiado'), () => ui.toast(location.href)) ?? ui.toast(location.href); }));
+  b.append(H('h3', '', 'Seus amigos'));
+  if (!friends.length) b.append(H('p', 'note', 'Você ainda não tem amigos.'));
   for (const [id, name] of friends){
     const on = social.players.has(id);
     b.append(H('div', 'item player', H('span', '', `${on ? '🟢' : '⚪'} ${name}`), on && ui.btn('Conversar', () => openChat('p', id)), ...(on ? friendButtons(id, name) : []),
