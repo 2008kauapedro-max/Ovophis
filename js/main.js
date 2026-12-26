@@ -30,6 +30,12 @@ const video = () => Object.assign({}, VIDEO, data.video);
 const renderer = new THREE.WebGLRenderer({ canvas:$('game'), antialias:video().aa, powerPreference:'high-performance' });
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 const scene = new THREE.Scene(); scene.environment = Items.studio(renderer); scene.background = new THREE.Color(0x87ceeb); scene.fog = new THREE.Fog(0x87ceeb, 38, 95);
+// céu em degradê: mais fundo no alto, claro no horizonte (mesma cor da neblina)
+const sky = new THREE.Mesh(new THREE.SphereGeometry(150, 24, 14), new THREE.ShaderMaterial({ side:THREE.BackSide, depthWrite:false, fog:false,
+  uniforms:{ low:{ value:new THREE.Color() }, high:{ value:new THREE.Color() } },
+  vertexShader:'varying float h; void main(){ h = normalize(position).y; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+  fragmentShader:'uniform vec3 low; uniform vec3 high; varying float h; void main(){ gl_FragColor = vec4(mix(low, high, smoothstep(0.02, 0.6, h)), 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }' }));
+sky.renderOrder = -1; sky.frustumCulled = false; sky.onBeforeRender = () => {}; scene.add(sky);
 const dust = makeDust(scene), rawPuff = dust.puff;
 dust.puff = (...a) => { if (video().dust) rawPuff(...a); };
 const camera = new THREE.PerspectiveCamera(45, 1, .5, 200);
@@ -1000,6 +1006,7 @@ function updateSky(dt){
   const tint = { vulcao:[0x3a1418,.65], neve:[0xdfeaf5,.45], deserto:[0xffd9a0,.35], pantano:[0x3d5446,.55] }[mode === 'play' ? area?.id : ''];
   if (tint) scene.background.lerp(cb.set(tint[0]), tint[1]);
   scene.fog.color.copy(scene.background);
+  sky.position.copy(camera.position); sky.material.uniforms.low.value.copy(scene.background); sky.material.uniforms.high.value.copy(scene.background).multiply(cb.set(0x6f8fe0));
   sun.color.copy(ca.set(a[2])).lerp(cb.set(b[2]), k); sun.intensity = a[3] + (b[3]-a[3])*k; hemi.intensity = a[4] + (b[4]-a[4])*k;
   const night = THREE.MathUtils.clamp((1.6 - sun.intensity)/1.1, 0, 1);
   stars.material.opacity = night; Items.daylight(1 - night); area?.glows.forEach(g => g.material.opacity = .08 + night*.9);

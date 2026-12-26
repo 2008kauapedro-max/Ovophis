@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { propParts } from './assets.js';
 
+import { tuft } from './flora.js';
 export const AREAS = {
   cidade:  { nome:'Cidade de Aurora', sub:'Zona segura', x:0,    z:0,    ground:0x74b84a, tree:'#3f8f3a', safe:true },
   floresta:{ nome:'Floresta Verde',   sub:'Perigo: se morrer, perde a mochila', x:0, z:105, ground:0x4f9440, tree:'#1f5c2c' },
@@ -73,7 +74,7 @@ const DECOR = {
   floresta:[[['tree_single_A','tree_single_B'],30,4.3,.9],[['trees_A_small','trees_B_small'],5,3.6,1.6],[['rock_single_A','rock_single_C','rock_single_E'],6,.9,0]],
   cidade:  [[['tree_single_A','tree_single_B'],10,4.4,.8],[['rock_single_A','rock_single_C'],4,.6,0]],
   deserto: [[['rock_single_A','rock_single_C','rock_single_E'],12,2.2,.9],[['tree_dead_medium'],3,3,.5]],
-  neve:    [[['tree_single_A','tree_single_B'],12,4.2,.9],[['rock_single_A','rock_single_E'],10,2,.9]],
+  neve:    [[['tree_snow_A','tree_snow_B'],12,4.2,.9],[['rock_single_A','rock_single_E'],10,2,.9]],
   vulcao:  [[['tree_dead_large','tree_dead_medium'],10,4.2,.6],[['rock_single_A','rock_single_C','rock_single_E'],10,1.6,.7],[['gravestone'],3,1.4,.5]],
   pantano: [[['tree_dead_large','tree_dead_medium'],9,3.8,.6],[['trees_B_small'],6,3,1.4],[['rock_single_C'],5,.8,0]],
 };
@@ -91,14 +92,14 @@ export function planChunk(cx, cz){
 }
 
 function tile(name, color){
-  const t = new THREE.TextureLoader().load(`assets/p/${name}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(13, 13); t.anisotropy = 4;
+  const t = new THREE.TextureLoader().load(`assets/p/${name}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(13, 13); t.anisotropy = 16;
   if (color) t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 export function buildWorld(){
   const group = new THREE.Group(), glows = [], npcs = [], spinners = [], clouds = [];
   const city = [], obstacles = [], lavas = [], chunks = new Map();
   const groundMat = lam(0xffffff, { vertexColors:true, map:tile('chao', true), normalMap:tile('chao_n') }), lavaMat = new THREE.MeshBasicMaterial({ color:0xff6b1a }), rimMat = lam(0x23181c);
-  const blade = new THREE.ConeGeometry(.09,.42,4); blade.translate(0,.2,0); const bladeMat = lam(0xffffff);
+  const blade = tuft(); const bladeMat = lam(0xffffff, { vertexColors:true, side:THREE.DoubleSide });
 
   function many(parent, name, list, shadow = true){
     const p = propParts(name), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0,1,0);
@@ -124,8 +125,8 @@ export function buildWorld(){
       for (const [geo2, mat, dy] of [[new THREE.CircleGeometry(l.r,32), lavaMat, 0],[new THREE.RingGeometry(l.r,l.r+.6,32), rimMat, .02]]){ const m = new THREE.Mesh(geo2, mat); m.rotation.x = -Math.PI/2; m.position.set(l.x, y+dy, l.z); g.add(m); }
       const fire = glow(0xff8a30, l.r*1.6); fire.position.set(l.x, y+.5, l.z); g.add(fire); }
     if (plan.biome === 'floresta' || plan.biome === 'cidade' || plan.biome === 'pantano'){
-      const im = new THREE.InstancedMesh(blade, bladeMat, 140), m = new THREE.Matrix4(), c = new THREE.Color(), tones = plan.biome === 'pantano' ? [0x6f7f4a,0x56683a] : [0x6fb23f,0x87c94d,0x5a9c36];
-      let n = 0; for (let i = 0; i < 140; i++){ const x = cx*CHUNK + plan.rand()*CHUNK, z = cz*CHUNK + plan.rand()*CHUNK; if (Math.hypot(x,z) < 10 || nearRoad(x,z)) continue;
+      const im = new THREE.InstancedMesh(blade, bladeMat, 230), m = new THREE.Matrix4(), c = new THREE.Color(), tones = plan.biome === 'pantano' ? [0x6f7f4a,0x56683a] : [0x6fb23f,0x87c94d,0x5a9c36];
+      let n = 0; for (let i = 0; i < 230; i++){ const x = cx*CHUNK + plan.rand()*CHUNK, z = cz*CHUNK + plan.rand()*CHUNK; if (Math.hypot(x,z) < 10 || nearRoad(x,z)) continue;
         m.makeTranslation(x, ground(x,z), z); im.setMatrixAt(n,m); im.setColorAt(n, c.set(tones[(plan.rand()*tones.length)|0])); n++; }
       im.count = n; im.computeBoundingSphere(); g.add(im);
     }
