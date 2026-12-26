@@ -32,7 +32,7 @@ export function accessories(look, bones, mats, chip, meshes){
   const b = BOOTS[look.boots];
   if (b) for (const [s, n] of [[1,'l'],[-1,'r']]){
     const top = at('lowerleg' + n, s*.145, 0, 0); top.add('tube', mat(b[0], b[2]), 0,.27,0, .135,.3,.14); top.add('tube', mat(b[1], b[2]), 0,.42,0, .148,.06,.153); top.done();
-    const foot = at('foot' + n, s*.145, 0, 0); foot.add('ball', mat(b[0], b[2]), 0,.09,.065, .148,.12,.225); foot.add('box', mat(b[1], b[2]), 0,.012,.065, .27,.045,.4); foot.done();
+    const foot = at('foot' + n, s*.145, 0, 0); foot.add('ball', mat(b[0], b[2]), 0,.09,.065, .148,.12,.225); foot.add('tube', mat(b[1], b[2]), 0,.022,.065, .145,.035,.215); foot.add('ball', mat(b[1], b[2]), 0,.03,.065, .152,.03,.226); foot.done();
   }
   const hit = measure(meshes);
   const EYE = 2.14, MOUTH = 1.99;

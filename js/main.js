@@ -12,7 +12,7 @@ import { makePet, petStats, PETS } from './pet.js';
 import { DUNGEONS, buildPortals, buildChests } from './dungeons.js';
 import './noemoji.js';
 import { svg } from './icons.js';
-import { drawCompass, whereText } from './compass.js';
+import { drawCompass, whereText, heading } from './compass.js';
 import { initPanel, openSocial, refreshSocial, setupChat, incoming, openChat, closeChat } from './panel.js';
 import { partImage, petImage } from './thumbs.js';
 import { data, save, wipe } from './save.js';
@@ -255,6 +255,20 @@ function openChest(c){
 function travel(to){ const A = AREAS[to]; place(A.x*.82, A.z*.82, Math.atan2(A.x, A.z)); }
 
 /* ---------- missões ---------- */
+// onde cada missão se resolve: o lugar mais perto de você
+function questSpot(m){
+  if (Quests.isReady(m) || m.type === 'level') return null;
+  const boss = BOSSES.find(b => b[0] === m.goal);
+  if (m.type === 'kill' && boss) return { x:boss[1], z:boss[2], nome:TYPES[m.goal].nome.replace(/^\P{L}+/u, '') };
+  if (m.type === 'dungeon'){ const d = DUNGEONS.find(d => d.id === m.goal); return d && { x:d.x, z:d.z - 3, nome:d.nome }; }
+  const list = m.type === 'reach' ? [m.goal] : Object.keys(POOL).filter(k => POOL[k].includes(m.goal));
+  return list.map(k => ({ x:AREAS[k].x*.82, z:AREAS[k].z*.82, nome:AREAS[k].nome })).sort((a,b) => Math.hypot(a.x-P.pos.x, a.z-P.pos.z) - Math.hypot(b.x-P.pos.x, b.z-P.pos.z))[0] || null;
+}
+function questWhere(m){
+  const s = questSpot(m); if (!s) return '';
+  const d = Math.hypot(s.x - P.pos.x, s.z - P.pos.z);
+  return d < 25 ? `Você já está em ${s.nome}. Procure por perto.` : `${s.nome}: olhe para ${heading(P.pos.x, P.pos.z, s.x, s.z)} e siga uns ${Math.round(d/10)*10} m.`;
+}
 function quest(type, goal, friend){ for (const m of Quests.event(type, goal, lvl(), friend)){ toast(`Missão pronta: ${m.title}. Abra o caderno 📓 para receber.`); play('invite', .7); } hudT = 0; }
 function claim(id){
   if (Quests.active().find(m => m.id === id)?.reward.item && data.bag.length >= 20) return toast('Mochila cheia: libere um espaço');
@@ -268,7 +282,11 @@ function openQuests(){
     b.append(el('p', party.size ? '👥 Você está em grupo: caçadas aceitas agora pedem mais, pagam o dobro e contam o que o grupo matar.' : 'Tudo aqui é opcional. Até 4 de uma vez. Chame um amigo (botão 👥) para missões em grupo.', 'note'));
     const card = (m, ...buttons) => { const r = el('div', undefined, 'item quest' + (m.id[0] === 'h' ? ' epico' : '')), tx = el('span');
       const gain = [`${m.reward.coins} 🪙`, m.reward.xp && `${m.reward.xp} essência`, m.reward.item && Items.info(m.reward.item).nome].filter(Boolean).join(' · ');
-      tx.append(el('b', m.title), el('small', m.text + (m.have !== undefined ? ` (${Math.min(m.have, m.need)}/${m.need})` : '')), el('small', 'Prêmio: ' + gain)); r.append(tx, ...buttons); return r; };
+      tx.append(el('b', m.title), el('small', m.text + (m.have !== undefined ? ` (${Math.min(m.have, m.need)}/${m.need})` : '')));
+      const where = questWhere(m), spot = questSpot(m); if (where) tx.append(el('small', where, 'where-tx'));
+      tx.append(el('small', 'Prêmio: ' + gain)); r.append(tx, ...buttons);
+      if (spot && m.have !== undefined) r.append(btn('Marcar caminho', () => { setWay({ id:'missao', ...spot }); closeModal(); toast(`Siga o marcador vermelho na régua: ${spot.nome}`); }));
+      return r; };
     const mine = Quests.active();
     if (mine.length) b.append(el('h3', 'Aceitas'));
     for (const m of mine) b.append(card(m, Quests.isReady(m) ? btn('Receber', () => claim(m.id), 'primary') : btn(Quests.pinned()?.id === m.id ? '📌' : 'Seguir', () => { Quests.pin(m.id); hudT = 0; openQuests(); }),
@@ -1029,11 +1047,11 @@ function updateHud(dt){
   if ((hudT -= dt) > 0) return; hudT = .1;
   const st = stageOf(data.xp), L = levelOf(data.xp);
   const m = Quests.pinned(), track = $('b-track'); track.classList.toggle('hidden', !m && !isEditing());
-  track.firstElementChild.textContent = m ? m.title : 'Missão'; track.lastElementChild.textContent = m ? (Quests.isReady(m) ? '✅ Toque para receber' : `${Math.min(m.have, m.need)}/${m.need}`) : 'aparece aqui';
+  track.firstElementChild.textContent = m ? m.title : 'Missão'; track.lastElementChild.textContent = m ? (Quests.isReady(m) ? '✅ Toque para receber' : `${Math.min(m.have, m.need)}/${m.need}${questSpot(m) ? ' · ' + heading(P.pos.x, P.pos.z, questSpot(m).x, questSpot(m).z).split(',')[0] : ''}`) : 'aparece aqui';
   $('s-quest').classList.toggle('hidden', !(Quests.active().some(Quests.isReady) || !Quests.active().length));
-  $('s-name').textContent = data.name; $('s-coins').textContent = data.coins; $('s-points').textContent = data.points;
+  $('s-name').textContent = data.name; $('s-lv').textContent = `Nv ${L.lv}`; $('s-coins').textContent = data.coins; $('s-points').textContent = data.points;
   $('s-hp').style.width = P.hp/P.maxHp*100 + '%'; $('s-hptx').textContent = `${Math.ceil(P.hp)} / ${P.maxHp}`;
-  $('s-pet').textContent = `${data.petKind === 'cobra' ? STAGES[st].nome : PETS[data.petKind]} · Nv ${L.lv}`; $('s-php').style.width = pet.hp/pet.max*100 + '%';
+  $('s-pet').textContent = data.petKind === 'cobra' ? `${STAGES[st].nome} (fase ${st+1}/${STAGES.length})` : PETS[data.petKind]; $('s-php').style.width = pet.hp/pet.max*100 + '%';
   $('b-skill').classList.toggle('on', pet.fight); $('b-skill').querySelector('small').textContent = pet.fight ? 'Voltar' : 'Pet'; $('s-xp').style.width = L.need ? L.cur/L.need*100 + '%' : '100%';
   $('s-bag').textContent = data.bag.length; $('s-pot').textContent = potCount(POTS[data.potSel] ? data.potSel : 'heal'); $('b-pot').querySelector('img').style.filter = $('b-pot').querySelector('.ico') ? 'none' : (POTS[data.potSel] || POTS.heal).filter;
   const timers = Object.entries(P.buff || {}).filter(x => x[1] > 0).map(([k, t]) => `${POTS[k].nome.replace('Poção de ', '')} ${Math.ceil(t)}s`).join(' · '); $('buffs').textContent = timers;

@@ -297,3 +297,6 @@ body.no-names .lb{font-size:0}
 /* botões com o nome da função, todos no mesmo roxo */
 #b-block,#b-crouch,#b-jump{background:#3a3264}
 .act small{position:absolute;left:50%;bottom:-3px;transform:translateX(-50%);white-space:nowrap;font-weight:900;line-height:1;text-shadow:0 1px 3px #000,0 0 3px #000;pointer-events:none}
+.lvbadge{font-size:11px;background:#ffb52e;color:#3a1d00;border-radius:8px;padding:0 6px;vertical-align:1px}
+.where-tx{color:#9fe8ff;font-weight:800}
+.item.quest{flex-wrap:wrap}

@@ -11,6 +11,14 @@ export function whereText(x, z){
   if (e) out.push(`${e > 0 ? 'Leste' : 'Oeste'} ${Math.abs(e)}`);
   return out.join(' · ') || 'Centro da vila';
 }
+const FULL = { N:'Norte', NE:'Nordeste', L:'Leste', SE:'Sudeste', S:'Sul', SO:'Sudoeste', O:'Oeste', NO:'Noroeste' };
+// "olhe para Sul, puxando um pouco pro Sudoeste (SO)"
+export function heading(fx, fz, tx, tz){
+  const b = bearing(tx - fx, tz - fz), i = Math.round(b/45) % 8, off = delta(b, i*45), main = NAMES[i];
+  if (Math.abs(off) < 11) return `${FULL[main]} (${main})`;
+  const next = NAMES[(i + (off > 0 ? 1 : 7)) % 8];
+  return `${FULL[main]} (${main}), puxando um pouco pro ${FULL[next]} (${next})`;
+}
 const ICON = {
   alvo(c, x, y){ c.fillStyle = '#ff5468'; c.beginPath(); c.moveTo(x, y+8); c.lineTo(x-6, y-2); c.arc(x, y-2, 6, Math.PI, 0); c.closePath(); c.fill(); c.stroke(); },
   casa(c, x, y){ c.fillStyle = '#ffd666'; c.beginPath(); c.moveTo(x-8,y); c.lineTo(x,y-8); c.lineTo(x+8,y); c.lineTo(x+5.5,y); c.lineTo(x+5.5,y+7); c.lineTo(x-5.5,y+7); c.lineTo(x-5.5,y); c.closePath(); c.fill(); },

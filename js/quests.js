@@ -4,13 +4,13 @@ import { key } from './items.js';
 
 const q = (id, title, text, type, goal, need, reward) => ({ id, title, text, type, goal, need, reward });
 export const STORY = [
-  q('h1','Primeira caçada','Leve seu pet para comer. Saia pela estrada do sul até a floresta.','kill','slime',3,{ coins:12, xp:20 }),
+  q('h1','Primeira caçada','Leve seu pet para comer. Pegue a estrada que vai para o Sul (S na régua) até a floresta.','kill','slime',3,{ coins:12, xp:20 }),
   q('h2','Passos na mata','Os lobos estão rondando a cidade.','kill','lobo',4,{ coins:20, xp:35, item:key('espada',0,1) }),
   q('h3','Teias','Limpe o caminho das aranhas venenosas.','kill','aranha',5,{ coins:28, xp:60, item:key('elmo',1,0) }),
   q('h4','Pet forte','Alimente seu pet até o nível 6.','level','',6,{ coins:48, item:key('peitoral',1,1) }),
   q('h5','O Ancião','Derrote o Ancião da Floresta.','kill','ent',1,{ coins:100, xp:150, item:key('cajado',2,2) }),
   q('h5b','Primeira masmorra','Entre no portal verde da floresta e vença a Cripta da Mata.','dungeon','mata',1,{ coins:120, xp:220, item:key('anel',2,2) }),
-  q('h6','Areia quente','Viaje para o leste, até o Deserto Dourado.','reach','deserto',1,{ coins:32, xp:80 }),
+  q('h6','Areia quente','Siga para o Leste (L na régua) até o Deserto Dourado.','reach','deserto',1,{ coins:32, xp:80 }),
   q('h7','Ferrões','Cace escorpiões no deserto.','kill','escorp',6,{ coins:64, xp:180, item:key('escudo',3,1) }),
   q('h8','O Verme','Derrote o Verme das Dunas.','kill','verme',1,{ coins:160, xp:350, item:key('sabre',3,2) }),
   q('h9','Frio de rachar','Cace lobos do gelo nas Montanhas Geladas.','kill','lobogelo',6,{ coins:104, xp:320, item:key('bota',4,1) }),
