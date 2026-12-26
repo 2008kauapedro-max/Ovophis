@@ -118,3 +118,8 @@ body{font-family:"Nunito",ui-rounded,system-ui,sans-serif}
 #editor .chips button.sw.on{border-color:#fff;box-shadow:0 0 0 3px #ffb52e}
 .e-foot{margin-top:auto;display:flex;gap:8px;justify-content:center}
 @media (orientation:portrait){#editor{left:8px;right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom));width:auto;height:46%}}
+
+/* jogadores online e clã */
+#b-online{position:absolute;left:50%;top:6px;transform:translateX(-50%);pointer-events:auto;padding:5px 12px;font-size:13px;border-radius:20px;white-space:nowrap}
+#in-clan{font:inherit;padding:9px 11px;border-radius:10px;border:0;width:100%;box-sizing:border-box}
+@media (pointer:coarse) and (orientation:portrait){#b-online{top:104px;left:8px;transform:none}}

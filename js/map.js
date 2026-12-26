@@ -50,6 +50,7 @@ function draw(ctx, info, cx, cz, span){
   const dot = (x,z,r,c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(X(x), Z(z), r*W/220, 0, 7); ctx.fill(); };
   for (const n of info.npcs) if (known(n.x,n.z)) dot(n.x, n.z, 5, '#ffd666');
   if (span < 200) for (const e of info.enemies) if (known(e.x,e.z)) dot(e.x, e.z, e.boss ? 8 : 4, '#ff5468');
+  for (const p of info.others || []) dot(p.x, p.z, 5, data.clan && p.clanId === data.clan.id ? '#5ef0a0' : '#5ac8ff');
   ctx.fillStyle = '#ff3b55'; ctx.font = `${W/22}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const [,x,z] of info.bosses) if (known(x,z)) ctx.fillText('★', X(x), Z(z));
   ctx.strokeStyle = '#fff'; ctx.lineWidth = W/110; ctx.beginPath(); ctx.moveTo(X(info.x), Z(info.z)); ctx.lineTo(X(info.x) + Math.sin(info.yaw)*W*.07, Z(info.z) + Math.cos(info.yaw)*W*.07); ctx.stroke();

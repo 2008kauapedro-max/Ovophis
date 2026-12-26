@@ -7,6 +7,7 @@ import { reveal, drawMini, drawFull } from './map.js';
 import { Hero, makeDust, makeSlime, makeWolf, makeEgg } from './actors.js';
 import { Snake, STAGES, stageOf, levelOf } from './snake.js';
 import { data, save, wipe } from './save.js';
+import * as social from './social.js';
 import { initHud, apply as applyHud, startEdit, isEditing } from './hud.js';
 
 const $ = id => document.getElementById(id);
@@ -65,7 +66,7 @@ const LOOT = [ { nome:'Gosma brilhante', r:'comum', v:8 }, { nome:'Osso antigo',
   { nome:'Anel épico', r:'epico', v:90 }, { nome:'Armadura lendária', r:'lendario', v:220 } ];
 
 function newHero(){
-  data.look ||= fromOld(data.skin, data.color);
+  data.look = data.look ? copy(data.look) : fromOld(data.skin, data.color);
   const old = hero; hero = new Hero(data.look, 0, 2.1);
   if (old){ hero.group.position.copy(old.group.position); hero.group.rotation.y = old.group.rotation.y; old.dispose(); }
   scene.add(hero.group);
@@ -299,11 +300,11 @@ function endDuel(win){
 const el = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
 const btn = (text, fn, cls) => { const b = el('button', text, cls); b.onclick = () => { beep(600,.04,'sine'); fn(); }; return b; };
 function openModal(title, fill, locked){
-  keys.clear(); resetJoy(); blockHold = false; waiting = null; if (document.pointerLockElement) document.exitPointerLock();
+  keys.clear(); resetJoy(); blockHold = false; waiting = null; social_open = false; if (document.pointerLockElement) document.exitPointerLock();
   $('m-title').textContent = title; $('m-body').replaceChildren(); fill($('m-body'));
   $('m-close').classList.toggle('hidden', !!locked); $('modal').classList.remove('hidden');
 }
-function closeModal(){ waiting = null; $('modal').classList.add('hidden'); }
+function closeModal(){ waiting = null; social_open = false; $('modal').classList.add('hidden'); }
 $('m-close').onclick = closeModal;
 function itemRow(i, action){ const r = el('div', undefined, 'item ' + LOOT[i].r); r.append(el('span', `${LOOT[i].nome} · ${LOOT[i].v} 🪙`)); if (action) r.append(action); return r; }
 function openBag(){
@@ -475,11 +476,52 @@ addEventListener('wheel', e => { if ($('modal').classList.contains('hidden')) zo
 addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'play') save(); });
 
-const mapInfo = () => ({ x:P.pos.x, z:P.pos.z, yaw, npcs:npcActors, enemies:enemies.filter(e => !e.gone), bosses:BOSSES });
+const mapInfo = () => ({ others:[...social.players.values()], x:P.pos.x, z:P.pos.z, yaw, npcs:npcActors, enemies:enemies.filter(e => !e.gone), bosses:BOSSES });
 function openMap(){
   openModal('Mapa', b => { const c = document.createElement('canvas'); c.width = c.height = 600; c.className = 'bigmap'; b.append(c); drawFull(c.getContext('2d'), mapInfo());
     b.append(el('p','Só aparece o que você já explorou. ● você · ★ chefões já descobertos','note')); });
 }
+
+/* ---------- jogadores online e clã ---------- */
+let online = false, social_open = false;
+function goOnline(){
+  if (online) return; online = true;
+  social.start({ scene, toast, makeLabel, hero:() => hero, solid:() => area.obstacles, changed:socialChanged, invite:askInvite });
+}
+function socialChanged(){
+  const n = social.players.size + 1, s = social.status.s;
+  $('b-online').textContent = s === 'sem' ? '👥 sem conexão' : s === 'ligando' ? '👥 ligando…' : `👥 ${n} online`;
+  if (social_open && !$('modal').classList.contains('hidden') && document.activeElement?.tagName !== 'INPUT') openSocial();
+}
+function askInvite(clan, who){
+  if (!canAct()) return;
+  openModal('Convite de clã', b => {
+    b.append(el('p', `${who} te chamou para o clã ${clan.name}.`));
+    b.append(btn('Entrar no clã', () => { social.accept(clan); openSocial(); }, 'primary big'), btn('Recusar', closeModal));
+  });
+}
+function openSocial(){
+  openModal('Jogadores e clã', b => {
+    const clan = social.myClan(), leader = social.isLeader(), here = [...social.players.values()];
+    b.append(el('p', social.status.s === 'sem' ? 'Sem conexão agora. Tentando de novo…' : `${here.length + 1} no jogo. Quem abrir o mesmo link aparece aqui.`, 'note'));
+    here.forEach(p => { const can = leader && !clan.members[p.id];
+      b.append(Object.assign(el('div', undefined, 'item'), {})); const r = b.lastChild; r.append(el('span', `${social.tag(p.clanName)}${p.name} · Nv ${p.lv}`));
+      if (can) r.append(btn(p.invited ? 'Convidado' : 'Convidar', () => { social.invite(p.id); openSocial(); })); });
+    if (!clan){
+      const name = el('input'); name.maxLength = 18; name.placeholder = 'Nome do clã'; name.id = 'in-clan';
+      b.append(el('p','Criar um clã (você vira o líder)','note'), name, btn('Criar clã', () => { if (!social.createClan(name.value)) return toast('Use pelo menos 3 letras'); openSocial(); }, 'primary'));
+    } else {
+      b.append(el('h3', `Clã ${clan.name}`));
+      for (const [id, nome] of Object.entries(clan.members)){ const r = el('div', undefined, 'item'), on = id === data.id || social.players.has(id);
+        r.append(el('span', `${on ? '🟢' : '⚪'} ${nome}${id === clan.leader ? ' 👑' : ''}`));
+        if (leader && id !== data.id) r.append(btn('Remover', () => { social.kick(id); openSocial(); })); b.append(r); }
+      let armed = false; const out = btn(leader ? 'Desfazer clã' : 'Sair do clã', () => { if (!armed){ armed = true; out.textContent = 'Toque de novo para confirmar'; return; } social.leaveClan(); openSocial(); });
+      b.append(out);
+    }
+  });
+  social_open = true;
+}
+$('b-online').addEventListener('click', () => { if (!isEditing() && canAct()) openSocial(); });
 
 /* ---------- atualização ---------- */
 // empurra para fora de tudo que é sólido; "pes" é a altura dos pés (acima do topo da pedra, passa)
@@ -499,6 +541,7 @@ const turn = (a, b, k) => a + Math.atan2(Math.sin(b-a), Math.cos(b-a))*Math.min(
 
 function updatePlay(dt, t){
   const paused = isEditing() || !$('modal').classList.contains('hidden');
+  social.update(dt, t, { x:P.pos.x, z:P.pos.z, y:P.y, face:P.face, speed:paused || hero.dead ? 0 : Math.hypot(P.vx,P.vz), guard:!!P.blocking && !paused, dead:hero.dead, lv:lvl(), stage:stageOf(data.xp) });
   if (paused){ hero.update(hero.dead ? dt : dt*.4); npcActors.forEach(n => n.hero?.update(dt)); return; }
   P.atkCd -= dt; P.skillCd -= dt; P.dodgeCd -= dt; P.invul -= dt;
   let mx = joy.x, mz = joy.y;
@@ -645,6 +688,7 @@ function updateHud(dt){
     node.style.visibility = vis ? '' : 'hidden'; if (vis){ node.style.left = (v.x+1)/2*innerWidth + 'px'; node.style.top = (1-v.y)/2*innerHeight + 'px'; } };
   for (const e of enemies){ if (e.gone) continue; put(e.label, e.x, e.h, e.z); e.label.lastChild.firstChild.style.width = Math.max(0, e.hp/e.max*100) + '%'; }
   for (const n of npcActors) put(n.label, n.x, 2.8, n.z);
+  for (const p of social.players.values()) put(p.label, p.x, 2.8 + p.y, p.z);
   for (const [id, cd, max] of [['b-skill',P.skillCd,5],['b-dodge',P.dodgeCd,1.4]]) $(id).querySelector('u').style.setProperty('--cd', Math.max(0, cd/max*100) + '%');
   if ((hudT -= dt) > 0) return; hudT = .1;
   const st = stageOf(data.xp), L = levelOf(data.xp);
@@ -666,7 +710,7 @@ function frame(now){
     if (mode === 'edit'){ hero.group.rotation.y = edit.spin; hero.move(0); hero.update(dt); }
     if (mode === 'start' && hero){ hero.group.rotation.y = Math.sin(clockT*.6)*.6; hero.update(dt); }
     if (mode === 'egg') updateEgg(dt); }
-  renderer.render(scene, camera);
+  if (!window.__norender) renderer.render(scene, camera);   // os testes desligam o desenho
   requestAnimationFrame(frame);
 }
 
@@ -693,7 +737,7 @@ function updateEgg(dt){
 function beginPlay(){
   mode = 'play'; $('start').classList.add('hidden'); $('eggs').classList.add('hidden'); $('hud').classList.remove('hidden');
   hero.group.visible = true; P.maxHp = maxHp(); P.hp = P.maxHp;
-  area.group.position.set(0,0,0); npcActors.forEach(n => n.group.visible = true); newSnake(); place(0, 5); applyHud(); requestAnimationFrame(applyHud);
+  area.group.position.set(0,0,0); npcActors.forEach(n => n.group.visible = true); newSnake(); place(0, 5); applyHud(); requestAnimationFrame(applyHud); goOnline();
 }
 $('b-egg').onclick = () => { $('b-egg').classList.add('hidden'); egg.hatch = true; beep(200,.6,'square'); };
 // Android: tela cheia e trava deitado. iPhone não permite, então ensina o atalho.
@@ -722,5 +766,5 @@ loadAll(p => { $('load-bar').style.width = p*100 + '%'; $('load-pc').textContent
   $('splash').classList.add('out'); setTimeout(() => $('splash').remove(), 800);
   $('in-name').value = data.name; $('in-adult').checked = data.adult;
   startLabels();
-  window.__game = { P, data, get area(){ return area; }, get enemies(){ return enemies; }, get hero(){ return hero; }, get mode(){ return mode; }, travel, hurtPlayer, damageEnemy, newSnake, get snake(){ return snake; } };
+  window.__game = { P, data, get area(){ return area; }, get enemies(){ return enemies; }, get hero(){ return hero; }, get mode(){ return mode; }, social, travel, hurtPlayer, damageEnemy, newSnake, get snake(){ return snake; } };
 }).catch(err => { console.error(err); clearInterval(tipTimer); $('load-tx').textContent = 'Não consegui carregar os modelos. Recarregue a página.'; });
