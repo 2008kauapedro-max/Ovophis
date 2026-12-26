@@ -8,6 +8,7 @@ import { Hero, makeDust, makeSlime, makeWolf, makeEgg } from './actors.js';
 import { Snake, STAGES, stageOf, levelOf } from './snake.js';
 import { data, save, wipe } from './save.js';
 import * as social from './social.js';
+import { play, ambient } from './sound.js';
 import { initHud, apply as applyHud, startEdit, isEditing } from './hud.js';
 
 const $ = id => document.getElementById(id);
@@ -48,13 +49,16 @@ addEventListener('resize', resize);
 /* ---------- avisos e som ---------- */
 let toastTimer;
 function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 2200); }
-let actx;
-function beep(f, dur = .09, type = 'square', vol = .05){
-  if (!data.sound) return;
-  try { actx ||= new AudioContext(); if (actx.state === 'suspended') actx.resume();
-    const o = actx.createOscillator(), g = actx.createGain(); o.type = type; o.frequency.value = f;
-    g.gain.setValueAtTime(vol, actx.currentTime); g.gain.exponentialRampToValueAtTime(.001, actx.currentTime + dur);
-    o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + dur); } catch (e) {}
+// quanto mais longe, mais baixo
+const at = (x, z, vol) => vol*Math.max(0, 1 - Math.hypot(x-P.pos.x, z-P.pos.z)/28);
+let footT = 0, nightT = 6;
+function soundscape(dt, speed){
+  const here = area.id, high = ground(P.pos.x, P.pos.z) > 8, night = data.time < .26 || data.time > .8;
+  ambient('windsnow', here === 'neve' || high ? .35 : 0);
+  ambient('wind', here === 'neve' || high ? 0 : here === 'cidade' ? .1 : .22);
+  if ((footT -= dt) <= 0 && speed > 1.2 && P.y === 0){ footT = speed > 4 ? .31 : .46;
+    play(here === 'neve' ? 'stepn' : here === 'floresta' || here === 'pantano' ? 'stepg' : Math.hypot(P.pos.x,P.pos.z) < 12 ? 'steps' : 'step1', speed > 4 ? .34 : .2); }
+  if (night && here !== 'cidade' && (nightT -= dt) <= 0){ nightT = 9 + Math.random()*14; play(Math.random() < .6 ? 'owl' : 'howl', .22); }
 }
 
 /* ---------- jogo ---------- */
@@ -173,10 +177,10 @@ function attack(){
   const dmg = 16 + lvl()*1.6 + stageOf(data.xp)*2, style = part('weapon', data.look.weapon).style, mage = style === 'magic';
   const e = mage ? aimed(15) : nearest(3.6);
   if (e) P.face = Math.atan2(e.x-P.pos.x, e.z-P.pos.z); else if (!touch) P.face = yaw;
-  if (P.y > .25){ P.slam = true; P.atkCd = .6; P.vy = Math.min(P.vy, -6); hero.act('1H_Melee_Attack_Chop', .55, 1.7); beep(200,.12,'sawtooth'); return; }
+  if (P.y > .25){ P.slam = true; P.atkCd = .6; P.vy = Math.min(P.vy, -6); hero.act('1H_Melee_Attack_Chop', .55, 1.7); play('swing3', .7); return; }
   P.combo = P.comboT > 0 ? (P.combo + 1) % 3 : 0; P.comboT = .9; const last = P.combo === 2;
   P.atkCd = last ? .65 : .38;
-  hero.act(COMBOS[style][P.combo], last ? .55 : .42, last ? 1.6 : 1.9); beep(220 + P.combo*70,.07,'sawtooth');
+  hero.act(COMBOS[style][P.combo], last ? .55 : .42, last ? 1.6 : 1.9); play(mage ? 'click' : ['swing1','swing2','swing3'][P.combo], .55);
   if (mage){ P.hitQueue.push({ t:.18, spell:{ face:P.face, dmg: last ? dmg*1.7 : dmg, big:last } }); return; }
   if (!e || Math.hypot(e.x-P.pos.x, e.z-P.pos.z) > 1.4){ const v = last ? 7 : 4; P.vx = Math.sin(P.face)*v; P.vz = Math.cos(P.face)*v; }
   P.hitQueue.push({ t:.2, dmg: last ? dmg*1.6 : dmg, range: last ? 3 : 2.7 });
@@ -190,7 +194,7 @@ function cast({ face, dmg, big }){
   const color = big ? 0xff7ae0 : 0x7ad8ff, obj = new THREE.Group();
   obj.add(new THREE.Mesh(new THREE.IcosahedronGeometry(big ? .34 : .2, 1), new THREE.MeshBasicMaterial({ color })), glow(color, big ? 2.6 : 1.6));
   obj.position.set(P.pos.x + Math.sin(face)*.8, ground(P.pos.x,P.pos.z)+1.3, P.pos.z + Math.cos(face)*.8); scene.add(obj);
-  shots.push({ obj, vx:Math.sin(face)*19, vz:Math.cos(face)*19, life:.85, dmg, big }); beep(big ? 520 : 760, .12, 'triangle', .06);
+  shots.push({ obj, vx:Math.sin(face)*19, vz:Math.cos(face)*19, life:.85, dmg, big }); play('cast', big ? .8 : .5, big ? .9 : 1.35);
 }
 function updateShots(dt){
   for (const o of shots.slice()){
@@ -207,24 +211,24 @@ function updateShots(dt){
 function skill(){
   if (!canAct() || P.skillCd > 0) return;
   const e = nearest(9); if (!e) return toast('Nenhum alvo por perto');
-  P.skillCd = 5; snake.attack({ x:e.x, z:e.z }); beep(140,.25,'sawtooth',.07);
+  P.skillCd = 5; snake.attack({ x:e.x, z:e.z }); play('snake', .8); play('skill', .4, 1.2);
   P.hitQueue.push({ t:.3, dmg:35 + lvl()*4 + stageOf(data.xp)*6, target:e });
 }
 function jump(){
   if (!canAct() || P.y > 0 || P.dodge > 0) return;
-  P.vy = 8.4; P.y = .01; hero.jump(); dust.puff(P.pos.x, P.pos.z, 4, .35); beep(420,.09,'sine');
+  P.vy = 8.4; P.y = .01; hero.jump(); dust.puff(P.pos.x, P.pos.z, 4, .35); play('jump', .45);
 }
-function dodge(){ if (!canAct() || P.dodgeCd > 0) return; P.dodgeCd = 1.4; P.dodge = .28; P.invul = .45; hero.act('Dodge_Forward', .35, 1.4); dust.puff(P.pos.x, P.pos.z, 5, .45); beep(500,.08,'sine'); }
+function dodge(){ if (!canAct() || P.dodgeCd > 0) return; P.dodgeCd = 1.4; P.dodge = .28; P.invul = .45; hero.act('Dodge_Forward', .35, 1.4); dust.puff(P.pos.x, P.pos.z, 5, .45); play('dodge', .6); }
 function potion(){
   if (!canAct()) return;
   if (data.potions <= 0) return toast('Sem poções. Compre no mercado da cidade.');
   if (P.hp >= P.maxHp) return toast('Vida já está cheia');
-  data.potions--; P.hp = Math.min(P.maxHp, P.hp + 50); float(P.pos.x, 2.4, P.pos.z, '+50', '#6dff9c'); beep(700,.2,'sine'); save();
+  data.potions--; P.hp = Math.min(P.maxHp, P.hp + 50); float(P.pos.x, 2.4, P.pos.z, '+50', '#6dff9c'); play('drink', .7); save();
 }
 function damageEnemy(e, dmg){
   if (e.gone) return;
   const crit = Math.random() < .15, v = Math.round(dmg*(crit ? 1.8 : 1)*(.9 + Math.random()*.2));
-  e.hp -= v; float(e.x, e.h*.7, e.z, (crit ? '💥 ' : '') + v, crit ? '#ffd23e' : '#fff'); beep(crit ? 620 : 330, .06);
+  e.hp -= v; float(e.x, e.h*.7, e.z, (crit ? '💥 ' : '') + v, crit ? '#ffd23e' : '#fff'); play(crit ? 'crit' : 'hit', at(e.x, e.z, crit ? .85 : .65));
   const a = Math.atan2(e.x-P.pos.x, e.z-P.pos.z), kb = (e.boss ? 2 : 9)*(crit ? 1.5 : 1);
   e.kx = Math.sin(a)*kb; e.kz = Math.cos(a)*kb; e.hit = 1; if (!e.boss) e.stun = .22;
   dust.puff(e.x - Math.sin(a)*e.r, e.z - Math.cos(a)*e.r, crit ? 8 : 4, .35, .12);
@@ -232,7 +236,9 @@ function damageEnemy(e, dmg){
   if (e.hp > 0){ if (e.hero && !e.wind) e.hero.act('Hit_A', .3, 1.5); return; }
   shake(e.boss ? .7 : .15); freeze = Math.max(freeze, e.boss ? .16 : .06); e.dying = .35; e.gone = e.boss ? 90 : 18; if (e.id) slain.set(e.id, clockT + e.gone); e.wind = 0; e.label.style.display = 'none'; data.kills++;
   if (e.hero) e.hero.die();
+  play('die', at(e.x, e.z, e.boss ? .9 : .55), e.boss ? .7 : 1.15);
   if (e.type === 'rival'){ endDuel(true); return; }
+  play('coin', .45, 1, .2);
   data.coins += e.coin;
   dropAt(e.x, e.z, { essence:e.xp });
   const roll = Math.random();
@@ -250,12 +256,12 @@ function dropAt(x, z, what){
 }
 function collect(d){
   if (d.what.essence){
-    const before = stageOf(data.xp), was = lvl(); data.xp += d.what.essence; float(P.pos.x, 2.6, P.pos.z, `🐍 +${d.what.essence}`, '#d8a8ff'); beep(880,.12,'sine');
-    if (lvl() > was){ P.maxHp = maxHp(); P.hp = P.maxHp; float(P.pos.x, 3.1, P.pos.z, `⬆️ Nível ${lvl()}`, '#ffe45a'); beep(1000,.25,'triangle',.07); }
-    if (stageOf(data.xp) > before){ newSnake(); shake(.4); toast(`Sua cobrinha evoluiu: ${STAGES[stageOf(data.xp)].nome}!`); beep(1200,.5,'triangle',.08); }
+    const before = stageOf(data.xp), was = lvl(); data.xp += d.what.essence; float(P.pos.x, 2.6, P.pos.z, `🐍 +${d.what.essence}`, '#d8a8ff'); play('essence', .5);
+    if (lvl() > was){ P.maxHp = maxHp(); P.hp = P.maxHp; float(P.pos.x, 3.1, P.pos.z, `⬆️ Nível ${lvl()}`, '#ffe45a'); play('levelup', .7); }
+    if (stageOf(data.xp) > before){ newSnake(); shake(.4); toast(`Sua cobrinha evoluiu: ${STAGES[stageOf(data.xp)].nome}!`); play('evolve', .9, 1, .25); }
   } else {
     if (data.bag.length >= 20){ return false; }
-    data.bag.push(d.what.item); toast(`Você pegou: ${LOOT[d.what.item].nome}`); beep(990,.1,'triangle');
+    data.bag.push(d.what.item); toast(`Você pegou: ${LOOT[d.what.item].nome}`); play('pickup', .6);
   }
   save(); return true;
 }
@@ -265,11 +271,11 @@ function hurtPlayer(dmg, from){
   if (from && P.y > .7){ float(P.pos.x, 2.6, P.pos.z, 'Pulou!', '#9fe8ff'); P.invul = .2; return; }
   let kb = from?.boss ? 13 : 6;
   if (P.blocking && from && from.x !== undefined && Math.cos(Math.atan2(from.x-P.pos.x, from.z-P.pos.z) - P.face) > 0){
-    dmg *= .25; kb *= .35; float(P.pos.x, 2.7, P.pos.z, '🛡️ Defendeu', '#9fe8ff'); hero.act('Block_Hit', .25, 1.4); beep(900,.06,'square');
+    dmg *= .25; kb *= .35; float(P.pos.x, 2.7, P.pos.z, '🛡️ Defendeu', '#9fe8ff'); hero.act('Block_Hit', .25, 1.4); play('block', .8);
   }
   if (from?.x !== undefined){ const a = Math.atan2(P.pos.x-from.x, P.pos.z-from.z); P.kx = Math.sin(a)*kb; P.kz = Math.cos(a)*kb; }
   shake(from?.boss ? .6 : .32);
-  P.hp -= dmg; float(P.pos.x, 2.2, P.pos.z, '-' + Math.round(dmg), '#ff5d6e'); beep(110,.15,'sawtooth',.07);
+  P.hp -= dmg; float(P.pos.x, 2.2, P.pos.z, '-' + Math.round(dmg), '#ff5d6e'); play('hurt', .8);
   $('hurt').style.opacity = .7; setTimeout(() => $('hurt').style.opacity = 0, 180); P.invul = .25;
   if (P.hp > 0) return;
   P.hp = 0;
@@ -287,18 +293,18 @@ function respawn(){ closeModal(); hero.revive(); P.hp = P.maxHp; place(0, 5); sa
 function startDuel(){
   if (duel || enemies.some(e => e.type === 'rival')) return;
   const w = makeEnemy('rival', -3, 73); duel = { e:w };
-  P.hp = P.maxHp; toast('Duelo! Vença o lobo do ovo dourado. Não se perde item em duelo.'); beep(300,.4,'triangle',.08);
+  P.hp = P.maxHp; toast('Duelo! Vença o lobo do ovo dourado. Não se perde item em duelo.'); play('invite', .7);
 }
 function endDuel(win){
   const e = duel.e; duel = null; data.points += win ? 20 : -15; P.hp = P.maxHp;
   if (win){ data.coins += 25; data.xp += 25; if (snake.stage !== stageOf(data.xp)) newSnake(); }
-  removeEnemy(e); enemies = enemies.filter(x => x !== e); save();
+  removeEnemy(e); enemies = enemies.filter(x => x !== e); save(); play(win ? 'win' : 'lose', .8);
   toast(win ? 'Você venceu! +20 pontos' : 'Você perdeu o duelo: -15 pontos');
 }
 
 /* ---------- janelas ---------- */
 const el = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
-const btn = (text, fn, cls) => { const b = el('button', text, cls); b.onclick = () => { beep(600,.04,'sine'); fn(); }; return b; };
+const btn = (text, fn, cls) => { const b = el('button', text, cls); b.onclick = () => { play('click', .4); fn(); }; return b; };
 function openModal(title, fill, locked){
   keys.clear(); resetJoy(); blockHold = false; waiting = null; social_open = false; if (document.pointerLockElement) document.exitPointerLock();
   $('m-title').textContent = title; $('m-body').replaceChildren(); fill($('m-body'));
@@ -315,6 +321,7 @@ function openBag(){
   });
 }
 function openBank(){
+  play('chest', .5);
   openModal('Baú seguro', b => {
     b.append(btn(`Guardar tudo (${data.bag.length})`, () => { data.bank.push(...data.bag); data.bag = []; save(); openBank(); }, 'primary'));
     b.append(el('p', `Guardado: ${data.bank.length} item(ns)`, 'note'));
@@ -352,7 +359,7 @@ function closeEditor(){
   done?.();
 }
 function change(fn){
-  const dead = hero.dead; fn(data.look); const pos = hero.group.position.clone(); newHero(); hero.group.position.copy(pos); if (dead) hero.die(); beep(600,.04,'sine'); drawEditor();
+  const dead = hero.dead; fn(data.look); const pos = hero.group.position.clone(); newHero(); hero.group.position.copy(pos); if (dead) hero.die(); play('click', .4); drawEditor();
 }
 function swatches(box, colors, current, onPick){
   box.replaceChildren(...colors.map((c, i) => { const b = btn('', () => onPick(i), 'sw'); b.style.background = c; b.setAttribute('aria-label', 'Cor ' + (i+1)); b.classList.toggle('on', i === current); return b; }));
@@ -562,13 +569,14 @@ function updatePlay(dt, t){
   walk(P.pos, (P.vx + P.kx)*dt, (P.vz + P.kz)*dt, .45, feet());
   const fade = Math.exp(-dt*9); P.kx *= fade; P.kz *= fade;
   const real = dt ? Math.hypot(P.pos.x-bx, P.pos.z-bz)/dt : 0;
+  soundscape(dt, hero.dead ? 0 : real);
   if (P.blocking) P.face = yaw; else if (moving && !busy) P.face = Math.atan2(mx,mz);
   if (P.dodge > 0 && !hero.dead){ P.dodge -= dt; walk(P.pos, Math.sin(P.face)*13*dt, Math.cos(P.face)*13*dt, .45, feet()); }
   P.comboT -= dt;
   if (P.y > 0){
     P.vy -= 25*dt; P.y += P.vy*dt;
-    if (P.y <= 0){ P.y = 0; P.vy = 0; hero.land(); dust.puff(P.pos.x, P.pos.z, 6, .45);
-      if (P.slam){ P.slam = false; if (!hero.dead){ dust.puff(P.pos.x, P.pos.z, 14, 1.3, .22); beep(90,.2,'sawtooth',.08); P.hitQueue.push({ t:0, dmg:28 + lvl()*2.4, range:3, around:true }); } } }
+    if (P.y <= 0){ P.y = 0; P.vy = 0; hero.land(); play('land', .45); dust.puff(P.pos.x, P.pos.z, 6, .45);
+      if (P.slam){ P.slam = false; if (!hero.dead){ dust.puff(P.pos.x, P.pos.z, 14, 1.3, .22); play('boom', .7); P.hitQueue.push({ t:0, dmg:28 + lvl()*2.4, range:3, around:true }); } } }
   }
   if (real > 4 && P.y === 0 && (P.step -= dt) <= 0){ P.step = .17; dust.puff(P.pos.x - Math.sin(P.face)*.3, P.pos.z - Math.cos(P.face)*.3, 1, .15); }
   const before = hero.group.rotation.y, ang = turn(before, P.face, dt*12);
@@ -605,7 +613,7 @@ function updatePlay(dt, t){
     for (const o of enemies){ if (o === e || o.gone) continue; const ax = e.x-o.x, az = e.z-o.z, m = (e.r+o.r)*.8, q = ax*ax + az*az; if (q < m*m && q > 1e-6){ const d = Math.sqrt(q), k = (m-d)*(e.boss ? .1 : .5)/d; e.x += ax*k; e.z += az*k; } }
     if (e.wind > 0){ e.wind -= dt; if (e.wind <= 0){ e.wind = 0; if (d < e.range + .7 + e.r*.3) hurtPlayer(e.dmg, e); if (!enemies.includes(e)) continue; } }
     else if (chase && d > e.range && e.stun <= 0){ walk(e, dx/d*e.sp*dt, dz/d*e.sp*dt, Math.min(1.2, e.r*.8)); e.face = Math.atan2(dx,dz); moving = true; }
-    else if (chase){ e.face = Math.atan2(dx,dz); if (e.cd <= 0){ e.cd = 1.7; e.wind = .5;
+    else if (chase){ e.face = Math.atan2(dx,dz); if (e.cd <= 0){ e.cd = 1.7; e.wind = .5; play(e.boss ? 'roar' : e.type.startsWith('lobo') || e.type.startsWith('golem') || e.type === 'brejo' ? 'growl' : e.type === 'aranha' || e.type === 'escorp' || e.type === 'verme' ? 'snake' : 'swing2', at(e.x, e.z, e.boss ? .8 : .3), e.boss ? .9 : 1.6);
         e.hero?.act(e.type === 'esq' ? 'Unarmed_Melee_Attack_Punch_A' : '2H_Melee_Attack_Chop', .9, 1.2); float(e.x, e.h, e.z, '❗', '#ffd23e'); } }
     else { const hx = e.hx-e.x, hz = e.hz-e.z, hd = Math.hypot(hx,hz); if (hd > .5){ walk(e, hx/hd*2*dt, hz/hd*2*dt, .4); e.face = Math.atan2(hx,hz); moving = true; } else e.hp = Math.min(e.max, e.hp + dt*20); }
     e.hit = Math.max(0, e.hit - dt*6); const q = Math.sin(e.hit*Math.PI)*.16; e.group.scale.set(e.base*(1+q), e.base*(1-q), e.base*(1+q));
@@ -722,15 +730,15 @@ function chooseEgg(){
   const mk = (c, s, x) => { const e = makeEgg(c,s); e.position.set(x,0,0); showroom.add(e); return e; };
   egg = { gold:mk(0xffd23e,0xfff2b0,-1.7), blue:mk(0x6ec6ff,0xffffff,1.7), ugly:mk(0x4a4456,0x23202b,0), time:0, hatch:false };
   egg.gold.visible = egg.blue.visible = true;
-  setTimeout(() => { if (mode !== 'egg') return; egg.gold.visible = false; $('egg-tx').textContent = 'Caio levou o ovo dourado…'; beep(500,.2); }, 1400);
-  setTimeout(() => { if (mode !== 'egg') return; egg.blue.visible = false; $('egg-tx').textContent = 'Só sobrou o ovo feio. Ele é seu.'; $('b-egg').classList.remove('hidden'); beep(300,.3); }, 2800);
+  setTimeout(() => { if (mode !== 'egg') return; egg.gold.visible = false; $('egg-tx').textContent = 'Caio levou o ovo dourado…'; play('click', .5); }, 1400);
+  setTimeout(() => { if (mode !== 'egg') return; egg.blue.visible = false; $('egg-tx').textContent = 'Só sobrou o ovo feio. Ele é seu.'; $('b-egg').classList.remove('hidden'); play('lose', .4); }, 2800);
 }
 function updateEgg(dt){
   if (!egg) return;
   if (!egg.hatch){ egg.ugly.rotation.z = Math.sin(clockT*7)*.06*(Math.sin(clockT*1.7) > 0 ? 1 : 0); return; }
   egg.time += dt; egg.ugly.rotation.z = Math.sin(egg.time*25)*.2*Math.min(1,egg.time);
   if (egg.time > 1.6 && egg.ugly.visible){ egg.ugly.visible = false; egg.baby = new Snake(0); egg.baby.place(0,0); egg.baby.dir = 0; showroom.add(egg.baby.group); egg.baby.group.scale.setScalar(1.6);
-    $('egg-tx').textContent = 'Nasceu uma cobrinha preta!'; beep(1100,.5,'triangle',.08); }
+    $('egg-tx').textContent = 'Nasceu uma cobrinha preta!'; play('evolve', .8); play('snake', .6, 1.4, .3); }
   if (egg.baby) egg.baby.update(dt, clockT, { x:.7*Math.sin(.7), z:1.8*Math.cos(.7) }, 0);
   if (egg.time > 3.8){ egg.baby.dispose(); showroom.clear(); egg = null; data.egg = true; save(); beginPlay(); }
 }
@@ -739,7 +747,7 @@ function beginPlay(){
   hero.group.visible = true; P.maxHp = maxHp(); P.hp = P.maxHp;
   area.group.position.set(0,0,0); npcActors.forEach(n => n.group.visible = true); newSnake(); place(0, 5); applyHud(); requestAnimationFrame(applyHud); goOnline();
 }
-$('b-egg').onclick = () => { $('b-egg').classList.add('hidden'); egg.hatch = true; beep(200,.6,'square'); };
+$('b-egg').onclick = () => { $('b-egg').classList.add('hidden'); egg.hatch = true; play('egg', .9); };
 // Android: tela cheia e trava deitado. iPhone não permite, então ensina o atalho.
 $('b-wide').onclick = async () => {
   try { await document.documentElement.requestFullscreen(); await screen.orientation.lock('landscape'); }
