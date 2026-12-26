@@ -16,6 +16,7 @@ import { svg } from './icons.js';
 import { drawCompass, whereText, heading } from './compass.js';
 import { initPanel, openSocial, refreshSocial, setupChat, incoming, openChat, closeChat } from './panel.js';
 import { partImage, petImage, heroImage } from './thumbs.js';
+import { initSkills, useSkill, updateSkills, skillHud, resetSkills, arc as slashArc, SKILLS } from './skills.js';
 import { initInv, openBag, openBank, openMarket, attrBonus } from './invui.js';
 import { data, save, wipe } from './save.js';
 import * as social from './social.js';
@@ -214,7 +215,7 @@ function makeLabel(text, bar, color){
 const stream = budget => area.stream(P.pos.x, P.pos.z, yaw, budget, spawnChunk, dropChunk, video().view/100);
 // coloca o jogador em um ponto do mundo (começo do jogo e volta para a cidade)
 function place(x, z, face = Math.PI){
-  P.vx = P.vz = P.kx = P.kz = P.y = P.vy = 0; trauma = freeze = 0; P.slam = false; P.comboT = 0; P.heal = 0; P.potCd = 0; P.atkCd = 0; P.hitQueue = []; blockHold = false; duel = null;
+  P.vx = P.vz = P.kx = P.kz = P.y = P.vy = 0; trauma = freeze = 0; P.slam = false; P.comboT = 0; P.heal = 0; P.potCd = 0; P.atkCd = 0; P.hitQueue = []; P.land = null; resetSkills(); blockHold = false; duel = null;
   shots.forEach(o => o.obj.removeFromParent()); shots = []; drops.forEach(d => d.obj.removeFromParent()); drops = [];
   enemies.filter(e => e.type === 'rival').forEach(removeEnemy); enemies = enemies.filter(e => e.type !== 'rival');
   P.pos.set(x,0,z); P.face = yaw = face; stream(99);
@@ -349,11 +350,13 @@ function attack(){
   const w = equipped('weapon'), fast = w?.speed || 1, reach = w?.range || 0;
   const e = mage ? aimed(15) : nearest(3.6 + reach);
   if (e) P.face = Math.atan2(e.x-P.pos.x, e.z-P.pos.z); else if (!touch) P.face = yaw;
-  if (P.y > .25){ P.slam = true; P.atkCd = .9; P.atkMax = .9; P.vy = Math.min(P.vy, -6); hero.act('1H_Melee_Attack_Chop', .55, 1.7); play('swing3', .7); return; }
+  if (P.y > .25){ P.slam = true; P.atkCd = .9; P.atkMax = .9; P.vy = Math.min(P.vy, -6); hero.act('1H_Melee_Attack_Chop', .55, 1.7); hero.swing(.5, 1, 1.3); play('swing3', .7); return; }
   const wait = mage ? (staff() ? 2.2 : 1.5)/fast : 0;
   P.combo = P.comboT > 0 ? (P.combo + 1) % 3 : 0; P.comboT = wait + .9; const last = P.combo === 2;
   P.atkCd = wait || (last ? .7 : .45)/fast; P.atkMax = P.atkCd;
   hero.act(COMBOS[style][P.combo], last ? .55 : .42, last ? 1.6 : 1.9); play(mage ? 'click' : ['swing1','swing2','swing3'][P.combo], .55);
+  const side = P.combo === 1 ? -1 : 1; hero.swing(last ? .55 : .42, side, last ? 1.3 : 1); if (last && !mage) hero.spin(.45, 1);
+  if (!mage) setTimeout(() => { if (!hero.dead) slashArc({ x:P.pos.x, y:P.y, z:P.pos.z }, P.face, last ? 0xffd666 : 0xdfeaff, { r:(last ? 2.8 : 2.2) + reach, sweep:last ? 5 : 2.6, side, tilt:P.combo === 0 ? .45*side : 0 }); }, last ? 150 : 110);
   const power = staff() ? 2.1 : 1.5;
   if (mage){ P.hitQueue.push({ t:.18, spell:{ face:P.face, dmg: dmg*power*(last ? 1.4 : 1), big:last } }); return; }
   if (!e || Math.hypot(e.x-P.pos.x, e.z-P.pos.z) > 1.4){ const v = last ? 7 : 4; P.vx = Math.sin(P.face)*v; P.vz = Math.cos(P.face)*v; }
@@ -564,6 +567,10 @@ const invCtx = { openModal, btn, toast, play, lvl, gear, maxHp, equip, unequip, 
   attrChanged:() => { const before = P.maxHp; P.maxHp = maxHp(); P.hp = Math.min(P.maxHp, P.hp + Math.max(0, P.maxHp - before)); hudT = 0; },
   redraw:() => invCtx.current?.() };
 initInv(invCtx);
+initSkills({ P, scene, canAct, lvl, toast, play, shake, dust, damage:(e, d) => damageEnemy(e, d), shoot:cast, enemies:() => enemies, hero:() => hero, editing:isEditing,
+  keyLabel:id => touch ? '' : keyName(KEYS[id]), stand:() => { if (P.crouch) setCrouch(false); if (P.prone) setProne(false); },
+  aim:() => { const e = nearest(9); if (e) P.face = Math.atan2(e.x-P.pos.x, e.z-P.pos.z); else if (!touch) P.face = yaw; },
+  damageBase:() => (16 + lvl()*1.6 + stageOf(petXp())*2 + gear('atk'))*(buff('power') ? 1.3 : 1) });
 function chips(box, list, current, onPick){
   box.replaceChildren(...list.map(([key, label, color]) => { const b = btn('', () => onPick(key)); if (color){ const d = el('i', undefined, 'dot'); d.style.background = color; b.append(d); }
     b.append(label); b.classList.toggle('on', key === current); return b; }));
@@ -707,7 +714,8 @@ function resetJoy(){ joy.x = joy.y = 0; joy.id = null; $('knob').style.transform
 // cada ação tem uma tecla (ou botão do mouse) que dá para trocar nas opções
 const ACTIONS = [['up','Andar para frente','KeyW'], ['down','Andar para trás','KeyS'], ['left','Andar para a esquerda','KeyA'], ['right','Andar para a direita','KeyD'],
   ['attack','Atacar (ou clique esquerdo)','KeyF'], ['crouch','Agachar','Space'], ['prone','Deitar e rastejar','KeyZ'], ['block','Defender','Mouse2'], ['jump','Pular','KeyC'], ['dodge','Esquivar','ShiftLeft'],
-  ['skill','Pet: atacar / voltar','KeyR'], ['potion','Usar poção','KeyQ'], ['use','Interagir / coletar','KeyE'], ['bag','Mochila','Tab'], ['map','Mapa','KeyM']];
+  ['skill','Pet: atacar / voltar','KeyR'], ['potion','Usar poção','KeyQ'], ['use','Interagir / coletar','KeyE'], ['bag','Mochila','Tab'], ['map','Mapa','KeyM'],
+  ...SKILLS.map((s, i) => ['sk' + (i+1), s.nome, 'Digit' + (i+1)])];
 if (data.keysV !== 4){ data.keys = null; data.keysV = 4; }   // controles novos
 const KEYS = Object.assign(Object.fromEntries(ACTIONS.map(a => [a[0], a[2]])), data.keys);
 const ALT = { Mouse0:'attack', ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right', KeyJ:'attack', KeyI:'bag', KeyK:'skill', ControlLeft:'crouch' };
@@ -760,6 +768,7 @@ function bind(c){
 function start(a){
   if (a === 'up' || a === 'down' || a === 'left' || a === 'right') return keys.add(a);
   if (a.startsWith('combo:')) return comboOf(a)?.acts.forEach(start);
+  if (a.startsWith('sk') && a !== 'skill') return useSkill(+a.slice(2) - 1);
   if (a === 'block'){ blockHold = true; return; }
   if (a === 'crouch') return setCrouch(true);
   if (a === 'prone') return setProne(!P.prone);
@@ -980,12 +989,13 @@ function updatePlay(dt, t){
   if (P.y > 0){
     P.vy -= 25*dt; P.y += P.vy*dt;
     if (P.y <= 0){ P.y = 0; P.vy = 0; hero.land(); play('land', .45); dust.puff(P.pos.x, P.pos.z, 6, .45);
+      if (P.land){ const fn = P.land; P.land = null; if (!hero.dead) fn(); }
       if (P.slam){ P.slam = false; if (!hero.dead){ dust.puff(P.pos.x, P.pos.z, 14, 1.3, .22); play('boom', .7); P.hitQueue.push({ t:0, dmg:28 + lvl()*2.4, range:3, around:true }); } } }
   }
   if (real > 4 && P.y === 0 && (P.step -= dt) <= 0){ P.step = .17; dust.puff(P.pos.x - Math.sin(P.face)*.3, P.pos.z - Math.cos(P.face)*.3, 1, .15); }
   const before = hero.group.rotation.y, ang = turn(before, P.face, dt*12);
   const curve = dt ? Math.atan2(Math.sin(ang-before), Math.cos(ang-before))/dt : 0;
-  hero.pace = P.prone || P.crouch ? real : 0; hero.move(P.prone || P.crouch ? 0 : real); hero.lean(P.prone ? 1.53 : P.crouch ? 0 : P.y > 0 ? .08 : speed/6.2*.13, THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
+  hero.pace = P.prone || P.crouch ? real : 0; hero.move(P.prone || P.crouch ? 0 : real); hero.lean(P.prone ? 1.53 : P.crouch ? 0 : P.y > 0 ? .08 : speed/6.2*.2, THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
   hero.group.position.set(P.pos.x, ground(P.pos.x,P.pos.z) + P.y, P.pos.z); hero.group.rotation.y = ang; hero.update(dt);
   for (const h of P.hitQueue) h.t -= dt;
   for (const h of P.hitQueue.filter(h => h.t <= 0)){
@@ -996,7 +1006,7 @@ function updatePlay(dt, t){
       if (d < h.range + e.r && (h.around || d < 1.2 + e.r || Math.cos(Math.atan2(dx,dz) - P.face) > .2)) damageEnemy(e, h.dmg); });
   }
   P.hitQueue = P.hitQueue.filter(h => h.t > 0);
-  updateShots(dt);
+  updateShots(dt); updateSkills(dt);
   updatePet(dt, t); updateDungeon(dt);
 
   for (const e of enemies.slice()){
@@ -1115,6 +1125,7 @@ function updateHud(dt){
   for (const p of social.players.values()) put(p.label, p.x, 2.8 + p.y, p.z);
   for (const [id, cd, max] of [['b-atk',P.atkCd,P.atkMax||1],['b-pot',P.potCd,POT_CD],['b-skill',pet.down > 0 ? pet.down : P.skillCd, pet.down > 0 ? 20 : 5],['b-dodge',P.dodgeCd,1.4]]){
     const u = $(id).querySelector('u'), n = cd > .95 ? String(Math.ceil(cd)) : ''; u.style.setProperty('--cd', Math.max(0, Math.min(100, cd/max*100)) + '%'); if (u.textContent !== n) u.textContent = n; }
+  skillHud();
   $('b-block').classList.toggle('on', !!P.blocking); $('b-crouch').classList.toggle('on', !!P.crouch); $('b-prone').classList.toggle('on', !!P.prone);
   const marks = [{ x:0, z:0, kind:'casa' }]; for (const p of social.players.values()) marks.push({ x:p.x, z:p.z, color:data.clan?.color,
     kind:party.has(p.id) ? 'grupo' : data.clan && p.clanId === data.clan.id ? 'clan' : data.friends?.[p.id] ? 'amigo' : 'outro' });

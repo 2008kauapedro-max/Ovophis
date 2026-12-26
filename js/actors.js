@@ -51,6 +51,38 @@ export class Hero {
   }
   die(){ this.dead = true; this.busy = 0; this.air = false; this.play('Death_A', .1, true); }
   revive(){ this.guarding = false; this.dead = false; this.air = false; this.busy = 0; this.base = 'Idle'; this.body.rotation.set(0,0,0); this.mixer.stopAllAction(); this.current = null; this.play('Idle', 0); }
+  // golpe: o corpo puxa para trás, estoura para a frente e volta
+  swing(time, side = 1, power = 1){ if (!this.dead) this.sw = { t:0, time, side, power }; }
+  spin(time, turns = 1){ if (!this.dead) this.sp = { t:0, time, turns }; }
+  // soma um giro em torno de um eixo do boneco num osso, sem estragar a animação
+  turnBone(bone, axis, angle){
+    if (!bone || !angle) return; const P = new THREE.Quaternion(), R = new THREE.Quaternion().setFromAxisAngle(axis, angle);
+    (this.saved ||= []).push([bone.quaternion, bone.quaternion.clone()]); bone.parent.getWorldQuaternion(P); bone.quaternion.premultiply(P).premultiply(R).premultiply(P.clone().invert()); bone.updateMatrixWorld(true);
+  }
+  motion(dt){
+    this.tuck = (this.tuck || 0) + ((this.air && !this.dead ? 1 : 0) - (this.tuck || 0))*Math.min(1, dt*10);
+    let yaw = 0, bend = 0, step = 0;
+    if (this.sw){
+      const w = this.sw; w.t += dt; const k = w.t/w.time;
+      if (k >= 1 || this.dead) this.sw = null;
+      else {
+        // 0-25% arma o golpe, 25-55% solta de uma vez, o resto volta
+        const out = x => 1 - (1-x)*(1-x), a = k < .25 ? -out(k/.25) : k < .55 ? -1 + 2.2*out((k-.25)/.3) : 1.2*(1 - (k-.55)/.45);
+        yaw = a*.75*w.side*w.power; bend = (k < .25 ? -.16*out(k/.25) : .34*Math.max(0, 1 - Math.abs(k-.5)*2.6))*w.power; step = Math.sin(Math.PI*Math.min(1, k*1.25))*w.power;
+      }
+    }
+    if (!yaw && !bend && this.tuck < .02) return;
+    this.bones(); this.group.updateMatrixWorld(true);
+    const q = this.group.getWorldQuaternion(new THREE.Quaternion()), up = new THREE.Vector3(0,1,0), side = new THREE.Vector3(1,0,0).applyQuaternion(q);
+    this.turnBone(this.hips, up, yaw*.35); this.turnBone(this.spine, up, yaw*.65); this.turnBone(this.spine, side, bend); this.turnBone(this.neck, up, -yaw*.7);
+    // passo à frente no golpe e pernas recolhidas no pulo
+    const still = !this.air && !(this.pace > .5) && this.base === 'Idle';
+    this.legs.forEach(([thigh, shin], i) => {
+      if (step && still){ this.turnBone(thigh, side, (i ? .35 : -.55)*step); this.turnBone(shin, side, (i ? .2 : .6)*step); }
+      if (this.tuck > .02){ this.turnBone(thigh, side, (i ? -.55 : -1.15)*this.tuck); this.turnBone(shin, side, (i ? 1.2 : 1.5)*this.tuck); }
+    });
+    if (this.tuck > .02) this.armBones.forEach(arm => this.turnBone(arm, side, -.5*this.tuck));
+  }
   update(dt){
     if (this.air && this.floatIn > 0){ this.floatIn -= dt; if (this.floatIn <= 0 && this.busy <= 0) this.play('Jump_Idle', .1); }
     if (this.busy > 0){ this.busy -= dt; if (this.busy <= 0 && !this.dead) this.play(this.rest()); }
@@ -60,6 +92,8 @@ export class Hero {
     for (const [o, v] of this.saved || []) o.copy(v);   // desfaz o ajuste do quadro anterior
     this.saved = null;
     this.mixer.update(dt);
+    this.motion(dt);
+    if (this.sp){ const s = this.sp; s.t += dt; const k = Math.min(1, s.t/s.time); this.body.rotation.y = (1 - Math.pow(1-k, 2))*Math.PI*2*s.turns; if (k >= 1 || this.dead){ this.sp = null; this.body.rotation.y = 0; } }
     this.gait = (this.gait || 0) + dt*(this.pace || 0)*3.4;
     if (this.low > .01) this.squat(this.low);
     this.flat = (this.flat || 0) + ((this.prone && !this.dead ? 1 : 0) - (this.flat || 0))*Math.min(1, dt*9);

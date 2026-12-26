@@ -8,9 +8,9 @@ const NOMES = { deitado:'celular deitado', empe:'celular em pé', pc:'computador
 
 // [distância da esquerda (+) ou da direita (-), distância do topo (+) ou de baixo (-)] em pixels
 const DEF = {
-  deitado:{ prone:[-228,-118], status:[118,36], minimap:[-46,50], menu:[-156,26], joy:[100,-80], atk:[-60,-62], skill:[-136,-40], dodge:[-46,-138], potion:[-122,-102], use:[-240,-42], jump:[-196,-92], block:[-100,-184], chat:[34,152], crouch:[-164,-138], tracker:[92,104] },
-  empe:   { prone:[-230,-112], status:[112,36], minimap:[-46,50], menu:[-70,120], joy:[76,-96], atk:[-52,-80], skill:[-122,-50], dodge:[-44,-156], potion:[-112,-122], use:[-70,-288], jump:[-46,-222], block:[-106,-192], chat:[34,158], crouch:[-166,-218], tracker:[92,112] },
-  pc:     { prone:[-720,-70], status:[150,48], minimap:[-107,122], menu:[-314,36], joy:[120,-110], atk:[-90,-70], skill:[-180,-70], dodge:[-270,-70], potion:[-360,-70], use:[-90,-175], jump:[-450,-70], block:[-540,-70], chat:[40,184], crouch:[-630,-70], tracker:[118,138] },
+  deitado:{ skills:['c',-34], prone:[-228,-118], status:[118,36], minimap:[-46,50], menu:[-156,26], joy:[100,-80], atk:[-60,-62], skill:[-136,-40], dodge:[-46,-138], potion:[-122,-102], use:[-240,-42], jump:[-196,-92], block:[-100,-184], chat:[34,152], crouch:[-164,-138], tracker:[92,104] },
+  empe:   { skills:['c',-308], prone:[-230,-112], status:[112,36], minimap:[-46,50], menu:[-70,120], joy:[76,-96], atk:[-52,-80], skill:[-122,-50], dodge:[-44,-156], potion:[-112,-122], use:[-70,-288], jump:[-46,-222], block:[-106,-192], chat:[34,158], crouch:[-166,-218], tracker:[92,112] },
+  pc:     { skills:['c',-168], prone:[-720,-70], status:[150,48], minimap:[-107,122], menu:[-314,36], joy:[120,-110], atk:[-90,-70], skill:[-180,-70], dodge:[-270,-70], potion:[-360,-70], use:[-90,-175], jump:[-450,-70], block:[-540,-70], chat:[40,184], crouch:[-630,-70], tracker:[118,138] },
 };
 let layout = {}, editing = false, draft = null, selected = null, backup = null;
 const els = () => [...document.querySelectorAll('[data-hud]')];
@@ -19,7 +19,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 function fallback(id){
   const b = box(), d = DEF[profile()][id] || DEF[profile()].block;
-  return { x:(d[0] < 0 ? b.width + d[0] : d[0]) / b.width, y:(d[1] < 0 ? b.height + d[1] : d[1]) / b.height, s:1 };
+  return { x:d[0] === 'c' ? .5 : (d[0] < 0 ? b.width + d[0] : d[0]) / b.width, y:(d[1] < 0 ? b.height + d[1] : d[1]) / b.height, s:1 };
 }
 function fit(el, it){
   const b = box(), w = el.offsetWidth*it.s, h = el.offsetHeight*it.s;
