@@ -115,7 +115,7 @@ export class Snake {
       const a = tr[seg], b = tr[seg+1], k = len ? (want-done)/len : 0, u = i/(RINGS-1);
       const bx = b.x - a.x, bz = b.z - a.z, bl = Math.hypot(bx,bz) || 1;
       const wave = Math.sin(t*5 - i*.34)*s*.75*Math.min(1, u*3);
-      const rise = u < .3 ? Math.pow(1 - u/.3, 1.7)*s*3.6 : 0;
+      const rise = u < .3 ? Math.pow(1 - u/.3, 1.7)*s*3.6*(this.ridden ? .3 : 1) : 0;
       const px = a.x + bx*k - bz/bl*wave, pz = a.z + bz*k + bx/bl*wave;
       pts[i].set(px, 0, pz); this.push(pts[i], s); pts[i].y = ground(pts[i].x,pts[i].z) + s*(1 - u*.55) + rise;
     }

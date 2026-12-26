@@ -44,11 +44,13 @@ export function applyPose(h, dt){
   ease('wSq', tight && h.narrow, 9); ease('wTouch', tight && h.touch, 7); ease('wDuck', tight && h.duck, 9);
   if (h.touch) h.lastTouch = h.touch;
   const squeezed = h.wSq > .02 || h.wDuck > .02;
+  ease('wSprint', h.sprint && !h.dead && !h.air && !h.atk && !h.dash && !h.duck && !h.narrow, 9);
+  ease('wRide', h.riding && !h.dead, 12); ease('wBow', h.drawT > 0 && !h.dead, 20); if (h.drawT > 0) h.drawT -= dt;
   if (!h.sp && (h.wSq > .001 || h.turned)){ h.turned = h.wSq > .001; h.body.rotation.y = h.turned ? -1.2*h.wSq : 0; }
   ease('wRun', running && !h.crouching && !h.prone && !h.narrow, 10); ease('wIdle', still && !h.narrow, 8); ease('wAtk', !!h.atk, 22); ease('wDash', !!h.dash, 24);
   if (h.atk) h.lastPose = sample(HITS[h.atk.i], h.atk.t/h.atk.time);
   if (h.dash) h.lastDash = DASH[h.dash.kind];
-  if (Math.max(h.wRun, h.wIdle, h.wAtk, h.wDash, h.wSq, h.wTouch, h.wDuck) < .02) return;
+  if (Math.max(h.wRun, h.wIdle, h.wAtk, h.wDash, h.wSq, h.wTouch, h.wDuck, h.wSprint, h.wRide, h.wBow) < .02) return;
 
   const find = n => h.body.getObjectByName(n);
   h.rig ||= { up:find('upperarmr'), low:find('lowerarmr'), wrist:find('wristr'), slot:find('handslotr'), upL:find('upperarml'), lowL:find('lowerarml'), wristL:find('wristl') };
@@ -64,6 +66,11 @@ export function applyPose(h, dt){
   const arm = (a, f, b, w) => { aim(r.up, r.low, a, w); aim(r.low, r.wrist, f, w); blade(b, w); };
   const free = (a, f, w) => { aim(r.upL, r.lowL, a, w); aim(r.lowL, r.wristL, f, w); };
 
+  const legs = (front, back, drop, w) => {
+    const feet = () => Math.min(...h.legs.map(l => h.body.worldToLocal(l[2].getWorldPosition(V())).y)), floor = feet();
+    h.legs.forEach(([thigh, shin], i) => { const c = i ? back : front; keep(thigh.quaternion); keep(shin.quaternion); h.turnBone(thigh, side, c[0]*w); h.turnBone(shin, side, c[1]*w); });
+    if (drop){ const rise = feet() - floor, at = h.hips.getWorldPosition(V()); keep(h.hips.position); at.y -= rise*h.body.getWorldScale(V()).y; h.hips.position.copy(h.hips.parent.worldToLocal(at)); h.hips.updateMatrixWorld(true); }
+  };
   // passagens: corpo de lado, arma em pé rente ao corpo, mão apoiando na frente
   const ahead = h.group.getWorldQuaternion(Q());
   const reach = (dir, fore, w) => { if (w < .02 || !r.upL) return; for (const [bone, child, d] of [[r.upL, r.lowL, dir], [r.lowL, r.wristL, fore]]){
@@ -83,6 +90,28 @@ export function applyPose(h, dt){
     twist(h.neck, side, -.2*h.wDuck);
   }
   if (squeezed && h.wSq > .3) return;
+  // disparada: tronco jogado à frente, passada longa e braços bem abertos
+  if (h.wSprint > .02){
+    const run = h.actions.Running_A, s = Math.sin((run.time/run.getClip().duration)*Math.PI*2), w = h.wSprint;
+    legs([-s*.55, Math.max(0, s)*.5], [s*.55, Math.max(0, -s)*.5], false, w);
+    twist(h.spine, side, .22*w); twist(h.neck, side, -.25*w); twist(h.spine, UP, s*.2*w);
+    if (h.heavy){ arm([95,-45], [110,-25], [140,-5], w); free([-35 - s*10, -35 + s*40], [-10, s*55], w); }
+    else { arm([62, -50 - s*35], [30, -20 - s*55], [120,-20], w); free([-62, -50 + s*35], [-30, -20 + s*55], w); }
+    return;
+  }
+  if (h.wRide > .02){
+    const w = h.wRide;
+    h.legs.forEach(([thigh, shin], i) => { keep(thigh.quaternion); keep(shin.quaternion); h.turnBone(thigh, side, -1.35*w); h.turnBone(thigh, UP, (i ? -.45 : .45)*w); h.turnBone(shin, side, 1.3*w); });
+    free([-30,-45], [-8,-10], w); if (!h.heavy) aim(r.up, r.low, [30,-45], w), aim(r.low, r.wrist, [8,-10], w); else arm([70,-50], [40,-20], [150,20], w);
+    return;
+  }
+  // arco: braço do arco esticado, a outra mão puxa a corda até o rosto
+  if (h.wBow > .02){
+    const w = h.wBow;
+    aim(r.upL, r.lowL, [-6,0], w); aim(r.lowL, r.wristL, [4,2], w);
+    aim(r.up, r.low, [105,2], w); aim(r.low, r.wrist, [-55,6], w); twist(h.spine, UP, -.35*w); twist(h.neck, UP, .3*w);
+    return;
+  }
   if (h.wIdle > .02 && h.heavy) arm(IDLE.a, IDLE.f, IDLE.b, h.wIdle);
   if (h.wRun > .02 && h.heavy){
     // a espada fica de lado, quase parada; o braço livre balança junto com a passada
@@ -90,11 +119,6 @@ export function applyPose(h, dt){
     arm(RUN.a, RUN.f, [RUN.b[0], RUN.b[1] + s*3], h.wRun);
     free([-28 - s*8, -48 + s*52], [-5, -5 + s*62], h.wRun);
   }
-  const legs = (front, back, drop, w) => {
-    const feet = () => Math.min(...h.legs.map(l => h.body.worldToLocal(l[2].getWorldPosition(V())).y)), floor = feet();
-    h.legs.forEach(([thigh, shin], i) => { const c = i ? back : front; keep(thigh.quaternion); keep(shin.quaternion); h.turnBone(thigh, side, c[0]*w); h.turnBone(shin, side, c[1]*w); });
-    if (drop){ const rise = feet() - floor, at = h.hips.getWorldPosition(V()); keep(h.hips.position); at.y -= rise*h.body.getWorldScale(V()).y; h.hips.position.copy(h.hips.parent.worldToLocal(at)); h.hips.updateMatrixWorld(true); }
-  };
   if (h.wAtk > .02){
     const p = h.lastPose, w = h.wAtk;
     twist(h.spine, UP, p.twist*.75*w); twist(h.hips, UP, p.twist*.25*w); twist(h.spine, side, p.bend*w); twist(h.neck, UP, -p.twist*.6*w);

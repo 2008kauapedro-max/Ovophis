@@ -406,3 +406,12 @@ body.no-names .lb{font-size:0}
 
 /* no PC agachar, deitar e escudo ficam só no teclado e no mouse */
 @media (pointer:fine){ #b-crouch,#b-block,#b-prone{display:none !important} }
+
+#stamina{position:absolute;width:190px;height:9px;transform:translateX(-50%);background:#0009;border:1px solid #fff5;border-radius:6px;overflow:hidden;opacity:0;pointer-events:none;transition:opacity .25s}
+#stamina.show{opacity:1}
+#stamina i{display:block;height:100%;background:linear-gradient(90deg,#f6b93b,#ffe58a);border-radius:6px}
+#stamina.tired{border-color:#ff3b4e;animation:sta-shake .12s linear infinite, sta-blink .45s steps(2) infinite}
+#stamina.tired i{background:#ff3b4e}
+@keyframes sta-shake{0%{margin-left:-2px}50%{margin-left:2px}100%{margin-left:-2px}}
+@keyframes sta-blink{50%{box-shadow:0 0 12px 3px #ff3b4ecc;background:#5a0d16cc}}
+@media (pointer:fine){ #b-run{display:none !important} }

@@ -16,7 +16,7 @@ import { drawCompass, whereText, heading } from './compass.js';
 import { initPanel, openSocial, refreshSocial, setupChat, incoming, openChat, closeChat } from './panel.js';
 import { partImage, petImage, heroImage } from './thumbs.js';
 import { sentir } from './passagens.js';
-import { initFx, burst, streak, impact, updateFx } from './fx.js';
+import { initFx, burst, streak, impact, sparks, hitFlash, dome, makeTrail, updateFx } from './fx.js';
 import { COMBO_TIME, HIT_AT } from './poses.js';
 import { initSkills, useSkill, updateSkills, skillHud, resetSkills, arc as slashArc, SKILLS } from './skills.js';
 import { initInv, openBag, openBank, openMarket, attrBonus } from './invui.js';
@@ -107,6 +107,7 @@ const weaponStyle = () => equipped('weapon')?.style || part('weapon', data.look.
 function newHero(){
   data.look = data.look ? copy(data.look) : fromOld(data.skin, data.color);
   const worn = {}; for (const slot of ['weapon','shield']){ const it = equipped(slot); if (it) worn[slot] = { obj:Items.model(it.id), y:slot === 'weapon' ? -.12 : 0 }; }
+  if (worn.weapon && equipped('weapon').style === 'bow'){ const bow = new THREE.Group(), inner = worn.weapon.obj; inner.rotation.set(Math.PI/2, 0, 0); bow.add(inner); worn.shield = { obj:bow, y:-.02 }; worn.weapon = { obj:new THREE.Group(), y:0 }; }
   const old = hero; hero = new Hero(Object.assign({}, data.look, { item:worn }), 0, 1.75); hero.setWeapon(weaponStyle() === 'heavy');
   if (old){ hero.group.position.copy(old.group.position); hero.group.rotation.y = old.group.rotation.y; old.dispose(); }
   scene.add(hero.group);
@@ -146,8 +147,12 @@ function updatePet(dt, t){
     else { pet.a += dt*1.6; const r = e.r + .9 + snake.size; goal = { x:e.x + Math.sin(pet.a)*r, z:e.z + Math.cos(pet.a)*r };
       if ((pet.cd -= dt) <= 0 && Math.hypot(e.x-snake.pos.x, e.z-snake.pos.z) < e.r + 2.4 + snake.size*3){ pet.cd = 1.4; snake.attack({ x:e.x, z:e.z }); P.hitQueue.push({ t:.2, dmg:petStats(lvl(), stageOf(petXp())).dmg, target:e, pet:true }); } }
   } else if (petAlive()) pet.hp = Math.min(pet.max, pet.hp + dt*pet.max*(enemies.some(e => !e.gone && e.aggro > 0) ? .02 : .12));
-  goal = petDashStep(dt, goal);
+  if (P.riding && (!petAlive() || hero.dead)) mount(false);
+  if (P.riding){ const ahead = snake.anim ? 0 : Math.min(2, snake.length*.24); snake.ridden = true; goal = { x:P.pos.x + Math.sin(P.face)*ahead, z:P.pos.z + Math.cos(P.face)*ahead };
+    if (snake.anim){ snake.pos.x = goal.x; snake.pos.z = goal.z; snake.dir = hero.group.rotation.y; snake.boost = 0; } else snake.boost = 40; }
+  else goal = petDashStep(dt, goal);
   snake.update(dt, t, P.pos, P.face, goal);
+  if (snake.anim && P.riding){ snake.group.position.y += P.y; snake.anim.update(t + .0001, Math.hypot(P.vx,P.vz) > 1, 0); }
   snake.group.rotation.z = petAlive() ? 0 : .12;
 }
 
@@ -218,7 +223,7 @@ function makeLabel(text, bar, color){
 const stream = budget => area.stream(P.pos.x, P.pos.z, yaw, budget, spawnChunk, dropChunk, video().view/100);
 // coloca o jogador em um ponto do mundo (começo do jogo e volta para a cidade)
 function place(x, z, face = Math.PI){
-  P.vx = P.vz = P.kx = P.kz = P.y = P.vy = 0; trauma = freeze = 0; P.slam = false; P.comboT = 0; P.heal = 0; P.potCd = 0; P.atkCd = 0; P.hitQueue = []; P.land = null; resetSkills(); blockHold = false; duel = null;
+  P.vx = P.vz = P.kx = P.kz = P.y = P.vy = 0; trauma = freeze = 0; P.slam = false; P.comboT = 0; P.heal = 0; P.potCd = 0; P.atkCd = 0; P.hitQueue = []; P.land = null; P.sta = 100; P.tired = false; P.runOn = false; P.riding = false; P.dj = false; resetSkills(); blockHold = false; duel = null;
   shots.forEach(o => o.obj.removeFromParent()); shots = []; drops.forEach(d => d.obj.removeFromParent()); drops = [];
   enemies.filter(e => e.type === 'rival').forEach(removeEnemy); enemies = enemies.filter(e => e.type !== 'rival');
   P.pos.set(x,0,z); P.face = yaw = face; stream(99);
@@ -355,6 +360,9 @@ function attack(){
   const e = mage ? aimed(15) : nearest(3.6 + reach);
   if (e) P.face = Math.atan2(e.x-P.pos.x, e.z-P.pos.z); else if (!touch) P.face = yaw;
   if (P.y > .25){ P.slam = true; P.atkCd = .9; P.atkMax = .9; P.vy = Math.min(P.vy, -6); hero.act('1H_Melee_Attack_Chop', .55, 1.7); hero.swing(.5, 1, 1.3); play('swing3', .7); return; }
+  if (P.riding) mount(false);
+  if (style === 'bow') return shoot(aimed(30), dmg, fast);
+  if (style === 'heavy' && equipped('weapon')?.base === 'martelo') return hammerAttack(e, dmg, fast, reach);
   if (style === 'heavy') return heavyAttack(e, dmg, fast, reach);
   const wait = mage ? (staff() ? 2.2 : 1.5)/fast : 0;
   P.combo = P.comboT > 0 && !P.heavyCombo ? (P.combo + 1) % 3 : 0; P.heavyCombo = false; P.comboT = wait + .9; const last = P.combo === 2;
@@ -379,6 +387,43 @@ function heavyAttack(e, dmg, fast, reach){
   if (!e || Math.hypot(e.x-P.pos.x, e.z-P.pos.z) > 1.4){ const v = last ? 8 : 4.5; setTimeout(() => { if (!hero.dead){ P.vx = Math.sin(P.face)*v; P.vz = Math.cos(P.face)*v; } }, Math.max(0, at*1000 - 90)); }
   P.hitQueue.push({ t:at, dmg:dmg*[1.05, 1.1, 1.2, 1.3, 2][i], range:(last ? 3.6 : 3.1) + reach, big:last, heavy:true, launch:last, around:i === 3 });
 }
+function shoot(e, dmg, fast){
+  if (e) P.face = Math.atan2(e.x-P.pos.x, e.z-P.pos.z); else if (!touch) P.face = yaw;
+  const wait = .8/fast; P.atkCd = P.atkMax = wait; hero.act('Idle', .5, 1); hero.drawT = .42;
+  setTimeout(() => { if (hero.dead || mode !== 'play') return; const y = ground(P.pos.x,P.pos.z) + P.y + 1.3;
+    const obj = new THREE.Group(), mat = c => new THREE.MeshBasicMaterial({ color:c });
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(.02, .02, 1, 6), mat(0x8a5c34)), head = new THREE.Mesh(new THREE.ConeGeometry(.07, .22, 8), mat(0xe4ecf5)), tail = new THREE.Mesh(new THREE.ConeGeometry(.08, .18, 4), mat(0xc0392b));
+    shaft.rotation.x = head.rotation.x = tail.rotation.x = Math.PI/2; head.position.z = .6; tail.position.z = -.45; obj.add(shaft, head, tail);
+    obj.position.set(P.pos.x + Math.sin(P.face)*.7, y, P.pos.z + Math.cos(P.face)*.7); obj.rotation.y = P.face; scene.add(obj);
+    shots.push({ obj, vx:Math.sin(P.face)*34, vz:Math.cos(P.face)*34, life:1, dmg:dmg*1.35, arrow:true }); burst(obj.position.x, y, obj.position.z, P.face, .5); play('swing1', .7, 1.5); }, 260);
+}
+// martelo: giro, varrida e um salto mortal que esmaga o chão
+function hammerAttack(e, dmg, fast, reach){
+  const i = P.combo = P.comboT > 0 && P.heavyCombo ? (P.combo + 1) % 3 : 0; P.heavyCombo = true;
+  const time = [.62, .6, .95][i]/Math.min(1.2, fast); P.comboT = time + .8; P.atkCd = P.atkMax = time*.9;
+  if (i < 2){
+    hero.slash(i ? 0 : 3, time); if (!i) hero.spin(time*.75, 1);
+    setTimeout(() => { if (!hero.dead) play('swing3', .7, .65); }, time*300);
+    P.hitQueue.push({ t:time*(i ? .42 : .5), dmg:dmg*1.35, range:3.2 + reach, big:true, heavy:true, around:!i });
+    return;
+  }
+  hero.slash(4, time); P.vy = 9.2; P.y = Math.max(P.y, .01); hero.jump(); hero.flip(.5); P.invul = Math.max(P.invul, .9); play('jump', .6);
+  P.vx = Math.sin(P.face)*7; P.vz = Math.cos(P.face)*7;
+  P.land = () => { const x = P.pos.x + Math.sin(P.face)*1.6, z = P.pos.z + Math.cos(P.face)*1.6, y = ground(x,z);
+    dome(x, y, z, 4.2, 0xffd08a); sparks(x, y + .3, z, 24); dust.puff(x, z, 24, 2.2, .32); shake(.7); play('boom', .9);
+    enemies.slice().forEach(o => { const d = Math.hypot(o.x-x, o.z-z); if (d < 4 + o.r){ o.bigHit = true; damageEnemy(o, dmg*2.4); if (!o.boss){ o.kx = (o.x-x)/(d || 1)*15; o.kz = (o.z-z)/(d || 1)*15; o.stun = .7; } } }); };
+}
+// montar no pet quando ele já é adulto
+const RIDE_STAGE = 3;
+const canRide = () => snake && petAlive() && stageOf(petXp()) >= RIDE_STAGE;
+function mount(on){
+  if (on && (!canAct() || P.y > 0 || !canRide())){ if (!canRide()) toast(`Dá pra montar quando o pet chegar no nível ${STAGES[RIDE_STAGE].lv}.`); return; }
+  if (on === !!P.riding) return; P.riding = on; snake.ridden = on; setCrouch(false); setProne(false); pet.fight = false;
+  const s = snake; if (s.anim){ s.body.scale.setScalar(s.reach*(on ? 2 : 1)); } else { if (on){ s.base0 = s.size; s.size *= 1.7; s.head.scale.setScalar(1.6); } else { s.size = s.base0; s.head.scale.setScalar(1); } }
+  hero.riding = on; burst(P.pos.x, ground(P.pos.x,P.pos.z) + .8, P.pos.z, P.face, 1.3); dust.puff(P.pos.x, P.pos.z, 8, .8); play('jump', .5);
+}
+// onde o boneco senta
+const seat = () => snake.anim ? snake.reach*1.25 : snake.size*1.8;
 // inimigo mais perto de onde a câmera está olhando
 function aimed(range){
   const cone = e => Math.cos(Math.atan2(e.x-P.pos.x, e.z-P.pos.z) - yaw) > (touch ? -1 : .8);
@@ -392,24 +437,28 @@ function cast({ face, dmg, big }){
 }
 function updateShots(dt){
   for (const o of shots.slice()){
-    o.life -= dt; const p = o.obj.position; p.x += o.vx*dt; p.z += o.vz*dt; p.y = Math.max(p.y - dt*6, ground(p.x,p.z)+1.3); o.obj.rotation.y += dt*9;
+    o.life -= dt; const p = o.obj.position; p.x += o.vx*dt; p.z += o.vz*dt; if (!o.arrow){ p.y = Math.max(p.y - dt*6, ground(p.x,p.z)+1.3); o.obj.rotation.y += dt*9; } else { p.y = Math.max(p.y - dt*.6, ground(p.x,p.z)+.5); if (Math.random() < .5) streak(p.x, p.y, p.z, P.face, 1); }
     const hit = enemies.find(e => !e.gone && Math.hypot(e.x-p.x, e.z-p.z) < e.r + .6);
     const wall = !hit && area.obstacles.some(q => !q.ghost && q.top !== undefined && p.y < q.top && Math.hypot(q.x-p.x, q.z-p.z) < q.r);
     if (wall) dust.puff(p.x, p.z, 5, .4, .14);
     else if (!hit && o.life > 0) continue;
     if (hit){ dust.puff(p.x, p.z, o.big ? 10 : 4, o.big ? 1 : .4, .18);
-      if (o.big) enemies.slice().forEach(e => Math.hypot(e.x-p.x, e.z-p.z) < 2.6 + e.r && damageEnemy(e, o.dmg, false, true)); else damageEnemy(hit, o.dmg); }
+      if (o.big) enemies.slice().forEach(e => Math.hypot(e.x-p.x, e.z-p.z) < 2.6 + e.r && damageEnemy(e, o.dmg, false, true)); else damageEnemy(hit, o.dmg); if (o.arrow){ hitFlash(p.x, p.y, p.z, 0xffffff, .8); sparks(p.x, p.y, p.z, 8); } }
     o.obj.removeFromParent(); shots.splice(shots.indexOf(o), 1);
   }
 }
 function jump(){
-  if (!canAct() || P.y > 0 || P.dodge > 0) return;
+  if (!canAct() || P.dodge > 0) return;
+  if (P.riding){ if (P.y > 0) return; P.vy = 9; P.y = .01; dust.puff(P.pos.x, P.pos.z, 8, .7); return play('jump', .5); }
+  if (P.y > 0){ if (P.dj || P.slam) return; P.dj = true; P.vy = 9; hero.jump(); hero.flip(.42);
+    const y = ground(P.pos.x,P.pos.z) + P.y; dome(P.pos.x, y, P.pos.z, 1.5, 0x9fd8ff); sparks(P.pos.x, y + .2, P.pos.z, 8, 0x9fd8ff); return play('jump', .5, 1.35); }
   setCrouch(false); setProne(false); P.vy = 8.4; P.y = .01; hero.jump(); dust.puff(P.pos.x, P.pos.z, 4, .35); play('jump', .4);
 }
+let trail = null; const TB = new THREE.Vector3(), TT = new THREE.Vector3();
 // dash para a frente, para os lados ou para trás, conforme o que estiver apertando
 const DASH_CD = .75, DASH_TIME = .32;
 function dodge(){
-  if (!canAct() || P.dodgeCd > 0) return; setProne(false); setCrouch(false);
+  if (!canAct() || P.dodgeCd > 0 || P.riding) return; setProne(false); setCrouch(false);
   const moving = Math.hypot(P.mx || 0, P.mz || 0) > .12, dir = moving ? Math.atan2(P.mx, P.mz) : P.face;
   const rel = moving ? Math.atan2(Math.sin(dir - yaw), Math.cos(dir - yaw)) : 0;
   const kind = !moving || Math.abs(rel) < 1.05 ? 'f' : Math.abs(rel) > 2.1 ? 'b' : 's';
@@ -753,7 +802,7 @@ const keys = new Set(), joy = { x:0, y:0, id:null };
 function resetJoy(){ joy.x = joy.y = 0; joy.id = null; $('knob').style.transform = ''; }
 // cada ação tem uma tecla (ou botão do mouse) que dá para trocar nas opções
 const ACTIONS = [['up','Andar para frente','KeyW'], ['down','Andar para trás','KeyS'], ['left','Andar para a esquerda','KeyA'], ['right','Andar para a direita','KeyD'],
-  ['attack','Atacar (ou clique esquerdo)','KeyF'], ['crouch','Agachar','Space'], ['prone','Deitar e rastejar','KeyZ'], ['block','Defender','Mouse2'], ['jump','Pular','KeyC'], ['dodge','Esquivar','ShiftLeft'],
+  ['attack','Atacar (ou clique esquerdo)','KeyF'], ['crouch','Agachar','Space'], ['prone','Deitar e rastejar','KeyZ'], ['block','Defender','Mouse2'], ['jump','Pular','KeyC'], ['dodge','Esquivar (segure para correr)','ShiftLeft'], ['mount','Montar / descer do pet','KeyG'],
   ['skill','Pet: atacar / voltar','KeyR'], ['potion','Usar poção','KeyQ'], ['use','Interagir / coletar','KeyE'], ['bag','Mochila','Tab'], ['map','Mapa','KeyM'],
   ...SKILLS.map((s, i) => ['sk' + (i+1), s.nome, 'Digit' + (i+1)])];
 if (data.keysV !== 4){ data.keys = null; data.keysV = 4; }   // controles novos
@@ -812,9 +861,11 @@ function start(a){
   if (a === 'block'){ blockHold = true; return; }
   if (a === 'crouch') return setCrouch(true);
   if (a === 'prone') return setProne(!P.prone);
-  ({ attack, jump, dodge, skill:petCommand, potion:potDown, use, bag:() => mode === 'play' && canAct() && openBag(), map:() => mode === 'play' && canAct() && openMap() })[a]?.();
+  if (a === 'dodge') keys.add('sprint');
+  if (a === 'run'){ P.runOn = !P.runOn; return; }
+  ({ mount:() => mount(!P.riding), attack, jump, dodge, skill:petCommand, potion:potDown, use, bag:() => mode === 'play' && canAct() && openBag(), map:() => mode === 'play' && canAct() && openMap() })[a]?.();
 }
-function stop(a){ if (a.startsWith('combo:')) return comboOf(a)?.acts.forEach(stop); if (a === 'potion') potUp(); keys.delete(a); if (a === 'block') blockHold = false; if (a === 'crouch') setCrouch(false); }
+function stop(a){ if (a.startsWith('combo:')) return comboOf(a)?.acts.forEach(stop); if (a === 'potion') potUp(); keys.delete(a); if (a === 'dodge') keys.delete('sprint'); if (a === 'block') blockHold = false; if (a === 'crouch') setCrouch(false); }
 addEventListener('keydown', e => {
   if (waiting){ e.preventDefault(); if (!e.repeat) bind(code(e)); return; }
   if (e.target.tagName === 'INPUT' && e.target.type !== 'range' || isEditing()) return;
@@ -880,7 +931,7 @@ jel.addEventListener('pointermove', e => { if (e.pointerId === joy.id) joyMove(e
 for (const t of ['pointerup','pointercancel','lostpointercapture']) jel.addEventListener(t, e => { if (e.pointerId === joy.id) resetJoy(); });
 const press = (id, fn) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); if (!isEditing()) fn(); });
 $('edit-merge').onclick = () => { $('edit-save').click(); openMerge(true); };
-press('b-atk', attack); press('b-skill', petCommand); press('b-crouch', () => setCrouch(!P.crouch)); press('b-prone', () => setProne(!P.prone)); press('b-dodge', dodge); press('b-jump', jump);
+press('b-atk', attack); press('b-skill', petCommand); press('b-crouch', () => setCrouch(!P.crouch)); press('b-prone', () => setProne(!P.prone)); press('b-dodge', dodge); press('b-run', () => start('run')); press('b-mount', () => start('mount')); press('b-jump', jump);
 $('b-pot').addEventListener('pointerdown', e => { e.preventDefault(); if (isEditing()) return; try { $('b-pot').setPointerCapture(e.pointerId); } catch (x) {} potDown(); });
 $('b-pot').addEventListener('pointermove', e => { if (arc.open) aimArc(e.clientX - arc.cx, e.clientY - arc.cy); });
 for (const t of ['pointerup','pointercancel']) $('b-pot').addEventListener(t, potUp);
@@ -1006,6 +1057,14 @@ function hidden(x, z, r){
 }
 const turn = (a, b, k) => a + Math.atan2(Math.sin(b-a), Math.cos(b-a))*Math.min(1,k);
 
+let staEl = null;
+function staminaBar(sprint){
+  staEl ||= $('stamina'); const show = sprint || P.sta < 99.5 || P.tired;
+  staEl.classList.toggle('show', show); staEl.classList.toggle('tired', !!P.tired); if (!show) return;
+  const r = $('skillbar').getBoundingClientRect(), h = $('hud').getBoundingClientRect();
+  staEl.style.left = (r.left + r.width/2 - h.left) + 'px'; staEl.style.top = (r.top - h.top - 14) + 'px';
+  staEl.firstElementChild.style.width = P.sta + '%';
+}
 function updatePlay(dt, t){
   const paused = isEditing() || !$('modal').classList.contains('hidden');
   social.update(dt, t, { x:P.pos.x, z:P.pos.z, y:P.y, face:P.face, speed:paused || hero.dead ? 0 : Math.hypot(P.vx,P.vz), guard:!!P.blocking && !paused, dead:hero.dead, lv:lvl(), stage:stageOf(petXp()), afk:paused, pose:P.prone ? 2 : P.crouch ? 1 : 0 });
@@ -1026,7 +1085,13 @@ function updatePlay(dt, t){
   // embalo: arranca e para aos poucos; analógico pela metade = andar
   const near = hero.dead || P.prone ? {} : sentir(area.obstacles, P.pos.x, P.pos.z, moving ? Math.atan2(mx,mz) : P.face, P.y);
   P.narrow = !!near.narrow; P.duck = !!near.duck; hero.narrow = P.narrow; hero.duck = P.duck; hero.touch = moving ? near.touch : null;
-  const busy = hero.busy > 0 && P.y === 0, max = P.narrow ? 2.4 : P.duck ? 3 : (P.prone ? 1.5 : busy || P.blocking || P.crouch ? 2.4 : 6.2)*(1 + (Math.min(45, gear('spd')) + (buff('speed') ? 30 : 0))/100);
+  const wantRun = !hero.dead && moving && (keys.has('sprint') || P.runOn) && !P.blocking && !P.crouch && !P.prone && !P.narrow && !P.duck && !P.riding;
+  if (!moving) P.runOn = false;
+  P.sta ??= 100; const sprint = wantRun && !P.tired && P.dodge <= 0;
+  if (sprint){ P.sta = Math.max(0, P.sta - 17*dt); P.staWait = .9; if (!P.sta){ P.tired = true; play('click', .8, .5); } }
+  else if ((P.staWait = (P.staWait || 0) - dt) <= 0){ P.sta = Math.min(100, P.sta + (P.tired ? 20 : 30)*dt); if (P.sta >= 35) P.tired = false; }
+  hero.sprint = sprint; staminaBar(sprint);
+  const busy = hero.busy > 0 && P.y === 0, max = P.riding ? 11.5 : sprint ? 9.6 : wantRun && P.tired ? 3.3 : P.narrow ? 2.4 : P.duck ? 3 : (P.prone ? 1.5 : busy || P.blocking || P.crouch ? 2.4 : 6.2)*(1 + (Math.min(45, gear('spd')) + (buff('speed') ? 30 : 0))/100);
   const k = 1 - Math.exp(-dt*(moving ? 11 : 14));
   P.vx += ((moving ? mx*max : 0) - P.vx)*k; P.vz += ((moving ? mz*max : 0) - P.vz)*k;
   if (hero.dead) P.vx = P.vz = 0;
@@ -1043,17 +1108,18 @@ function updatePlay(dt, t){
   P.comboT -= dt;
   if (P.y > 0){
     P.vy -= 25*dt; P.y += P.vy*dt;
-    if (P.y <= 0){ P.y = 0; P.vy = 0; hero.land(); play('land', .45); dust.puff(P.pos.x, P.pos.z, 6, .45);
+    if (P.y <= 0){ P.y = 0; P.vy = 0; P.dj = false; hero.land(); play('land', .45); dust.puff(P.pos.x, P.pos.z, 6, .45);
       if (P.land){ const fn = P.land; P.land = null; if (!hero.dead) fn(); }
       if (P.slam){ P.slam = false; if (!hero.dead){ dust.puff(P.pos.x, P.pos.z, 14, 1.3, .22); play('boom', .7); P.hitQueue.push({ t:0, dmg:28 + lvl()*2.4, range:3, around:true }); } } }
   }
   if (real > 4 && P.y === 0 && (P.step -= dt) <= 0){ P.step = .17; dust.puff(P.pos.x - Math.sin(P.face)*.3, P.pos.z - Math.cos(P.face)*.3, 1, .15); }
   const before = hero.group.rotation.y, ang = turn(before, P.face, dt*12);
   const curve = dt ? Math.atan2(Math.sin(ang-before), Math.cos(ang-before))/dt : 0;
-  hero.pace = P.prone || P.crouch ? real : 0; hero.move(P.prone || P.crouch ? 0 : real); const dashing = P.dodge > 0 ? P.dashKind : null;
-  hero.lean(P.prone ? 1.53 : P.crouch ? 0 : dashing === 'f' ? .75 : dashing === 'b' ? -.3 : dashing ? 0 : P.y > 0 ? .08 : speed/6.2*(hero.heavy ? .34 : .2), dashing === 's' ? P.dashSide*.95 : THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
+  P.sprint = hero.sprint; const low = P.crouch || P.duck && !P.prone && P.dodge <= 0; hero.crouching = low;
+  hero.pace = P.prone || low ? real : 0; hero.move(P.prone || low || P.riding ? 0 : real); const dashing = P.dodge > 0 ? P.dashKind : null;
+  hero.lean(P.prone ? 1.53 : low || P.narrow ? 0 : dashing === 'f' ? .75 : dashing === 'b' ? -.3 : dashing || P.riding ? 0 : P.y > 0 ? .08 : speed/6.2*(P.sprint ? .34 : hero.heavy ? .3 : .2), dashing === 's' ? P.dashSide*.95 : THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
   const hop = dashing === 'b' ? Math.sin(Math.PI*(1 - P.dodge/DASH_TIME))*.9 : 0;
-  hero.group.position.set(P.pos.x, ground(P.pos.x,P.pos.z) + P.y + hop, P.pos.z); hero.group.rotation.y = dashing && dashing !== 'f' ? P.face : ang; hero.update(dt);
+  hero.group.position.set(P.pos.x, ground(P.pos.x,P.pos.z) + P.y + hop + (P.riding ? seat() + Math.abs(Math.sin(t*(speed > 1 ? 9 : 2)))*(speed > 1 ? .12 : .03) - .55 : 0), P.pos.z); hero.group.rotation.y = dashing && dashing !== 'f' ? P.face : ang; hero.update(dt);
   for (const h of P.hitQueue) h.t -= dt;
   for (const h of P.hitQueue.filter(h => h.t <= 0)){
     if (hero.dead) break;
@@ -1061,10 +1127,12 @@ function updatePlay(dt, t){
     else if (h.target){ if (enemies.includes(h.target)) damageEnemy(h.target, h.dmg, h.pet); }
     else enemies.slice().forEach(e => { if (h.big) e.bigHit = true; const dx = e.x-P.pos.x, dz = e.z-P.pos.z, d = Math.hypot(dx,dz);
       if (d < h.range + e.r && (h.around || d < 1.2 + e.r || Math.cos(Math.atan2(dx,dz) - P.face) > .2)){ damageEnemy(e, h.dmg);
-        if (h.heavy) impact(e.x, ground(e.x,e.z) + Math.min(1.4, e.h*.5), e.z); if (h.launch && !e.boss){ e.kx = dx/(d || 1)*17; e.kz = dz/(d || 1)*17; e.stun = .5; } } });
+        { const y = ground(e.x,e.z) + Math.min(1.4, e.h*.5); hitFlash(e.x, y, e.z, h.big ? 0xffb02e : 0xffe08a, h.heavy ? 1.3 : .9); sparks(e.x, y, e.z, h.big ? 16 : 8); if (h.heavy) impact(e.x, y, e.z); if (h.launch) dome(e.x, ground(e.x,e.z), e.z, 3.4); } if (h.launch && !e.boss){ e.kx = dx/(d || 1)*17; e.kz = dz/(d || 1)*17; e.stun = .5; } } });
   }
   P.hitQueue = P.hitQueue.filter(h => h.t > 0);
   updateShots(dt); updateSkills(dt); updateFx(dt);
+  { trail ||= makeTrail(0x8fd0ff); const on = (hero.atk || hero.sw) && !hero.dead && weaponStyle() !== 'magic' && weaponStyle() !== 'bow';
+    if (on && hero.blade(TB, TT)){ hero.group.updateMatrixWorld(true); hero.blade(TB, TT); trail.feed(TB, TT, equipped('weapon')?.base === 'martelo' ? 0xffb04a : 0x8fd0ff); } else trail.feed(null); }
   updatePet(dt, t); updateDungeon(dt);
 
   for (const e of enemies.slice()){
@@ -1208,6 +1276,7 @@ function updateHud(dt){
   $('s-name').textContent = data.name; $('s-lv').textContent = `Nv ${L.lv}`; $('s-coins').textContent = data.coins; $('s-points').textContent = data.points;
   $('s-hp').style.width = P.hp/P.maxHp*100 + '%'; $('s-hptx').textContent = `${Math.ceil(P.hp)} / ${P.maxHp}`;
   $('s-pet').textContent = data.petKind === 'cobra' ? `${STAGES[st].nome} (fase ${st+1}/${STAGES.length})` : PETS[data.petKind]; $('s-php').style.width = pet.hp/pet.max*100 + '%';
+  $('b-run').classList.toggle('on', !!P.runOn); $('b-mount').classList.toggle('hidden', !P.riding && !canRide()); $('b-mount').querySelector('small').textContent = P.riding ? 'Descer' : 'Montar';
   $('b-skill').classList.toggle('on', pet.fight); $('b-skill').querySelector('small').textContent = pet.fight ? 'Voltar' : 'Pet'; $('s-xp').style.width = L.need ? L.cur/L.need*100 + '%' : '100%';
   $('s-bag').textContent = data.bag.length; $('s-pot').textContent = potCount(POTS[data.potSel] ? data.potSel : 'heal'); $('b-pot').querySelector('img').style.filter = $('b-pot').querySelector('.ico') ? 'none' : (POTS[data.potSel] || POTS.heal).filter;
   const timers = Object.entries(P.buff || {}).filter(x => x[1] > 0).map(([k, t]) => `${POTS[k].nome.replace('Poção de ', '')} ${Math.ceil(t)}s`).join(' · '); $('buffs').textContent = timers;
@@ -1301,7 +1370,7 @@ Promise.all([loadAll(p => { $('load-bar').style.width = p*100 + '%'; $('load-pc'
   data.bag = data.bag.map(Items.fromOld).filter(Items.info); data.bank = data.bank.map(Items.fromOld).filter(Items.info);
   $('splash').classList.add('ready');
   await new Promise(r => setTimeout(r, Math.max(700, 2200 - (performance.now() - bornAt))));
-  syncCombos(); loadWorld(); for (const [id, n] of [['b-dodge','dodge'],['b-block','block'],['b-jump','jump'],['b-crouch','crouch'],['b-prone','prone'],['b-quest','quest'],['b-bag','bag'],['b-cfg','cfg'],['b-full','full']]) $(id).insertAdjacentHTML('afterbegin', svg(n)); place(0, 5); $('pot-img').src = Items.icon('potion'); $('b-pot').classList.add('has-img'); $('banner').classList.remove('on'); area.group.position.set(0,0,-12);
+  syncCombos(); loadWorld(); for (const [id, n] of [['b-dodge','dodge'],['b-block','block'],['b-jump','jump'],['b-crouch','crouch'],['b-prone','prone'],['b-run','boots'],['b-mount','pet'],['b-quest','quest'],['b-bag','bag'],['b-cfg','cfg'],['b-full','full']]) $(id).insertAdjacentHTML('afterbegin', svg(n)); place(0, 5); $('pot-img').src = Items.icon('potion'); $('b-pot').classList.add('has-img'); $('banner').classList.remove('on'); area.group.position.set(0,0,-12);
   preview(); clearInterval(tipTimer); $('start').classList.remove('hidden'); $('create').classList.remove('hidden');
   $('splash').classList.add('out'); setTimeout(() => $('splash').remove(), 800);
   $('in-name').value = data.name; $('in-adult').checked = data.adult;

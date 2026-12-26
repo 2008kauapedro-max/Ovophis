@@ -29,6 +29,13 @@ export class Hero {
   }
   // espada grande: maior na mão, com postura, corrida e golpes próprios
   setWeapon(heavy){ this.bladeAxis = bladeAxis(); const slot = this.body.getObjectByName('handslotr'); if (heavy && !this.heavy) slot?.children.forEach(c => c.scale.multiplyScalar(1.35)); this.heavy = heavy; }
+  // onde estão o começo e a ponta da lâmina agora (para o rastro)
+  blade(base, tip){
+    const slot = this.slot ||= this.body.getObjectByName('handslotr'); if (!slot || !this.bladeAxis) return false;
+    const q = slot.getWorldQuaternion(new THREE.Quaternion()), d = this.bladeAxis.clone().applyQuaternion(q).normalize(), L = this.heavy ? 1.55 : 1;
+    slot.getWorldPosition(base); tip.copy(base).addScaledVector(d, L); base.addScaledVector(d, L*.35); return true;
+  }
+  flip(time, turns = 1){ if (!this.dead) this.fl = { t:0, time, turns }; }
   slash(i, time){ if (this.dead) return; this.atk = { i, t:0, time }; this.act('Idle', time, 1); }
   dodge(kind, time){ if (!this.dead) this.dash = { kind, t:0, time }; }
   play(name, fade = .15, once = false, speed = 1){
@@ -105,6 +112,10 @@ export class Hero {
     if (this.low > .01) this.squat(this.low);
     this.flat = (this.flat || 0) + ((this.prone && !this.dead ? 1 : 0) - (this.flat || 0))*Math.min(1, dt*9);
     if (this.flat > .01) this.crawl(this.flat, dt); else if (this.body.position.lengthSq()) this.body.position.set(0,0,0);
+    // mortal no ar, girando em volta da cintura
+    if (this.fl){ const f = this.fl; f.t += dt; const k = Math.min(1, f.t/f.time), ang = k*Math.PI*2*f.turns, h = .9;
+      if (k >= 1 || this.dead){ this.fl = null; this.body.rotation.x = 0; this.body.position.set(0,0,0); }
+      else { this.body.rotation.x = ang; this.body.position.set(0, h*(1 - Math.cos(ang)), -h*Math.sin(ang)); } }
   }
   // deitado de barriga: braços à frente puxando, pernas empurrando
   crawl(k, dt){

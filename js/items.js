@@ -35,6 +35,7 @@ export const BASES = {
   adaga:eq('Adaga','f','weapon',{ style:'sword', k:.85 }), sabre:eq('Sabre','m','weapon',{ style:'sword', k:1.05 }),
   machado:eq('Machado','m','weapon',{ style:'heavy', k:1.15 }), martelo:eq('Martelo','m','weapon',{ style:'heavy', k:1.2 }),
   lanca:eq('Lança','f','weapon',{ style:'heavy', k:1.1 }), foice:eq('Foice','f','weapon',{ style:'heavy', k:1.15 }),
+  arco:eq('Arco','m','weapon',{ style:'bow', k:1 }),
   cajado:eq('Cajado','m','weapon',{ style:'magic', k:1.1 }), varinha:eq('Varinha','f','weapon',{ style:'magic', k:.9 }),
   escudo:eq('Escudo redondo','m','shield',{ def:5 }), broquel:eq('Escudo de brasão','m','shield',{ def:6 }),
   elmo:eq('Elmo','m','head',{ def:4 }), coroa:eq('Coroa','f','head',{ def:2, hp:12 }),

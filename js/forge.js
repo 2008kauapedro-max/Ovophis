@@ -232,6 +232,15 @@ export const SHAPES = {
   anel:table(RINGS, [['liso','Liso',{ hp:12 }],['gema','com Gema',{ crit:5 }],['duplo','Duplo',{ spd:5 }],['espinhos','de Espinhos',{ atk:4 }],['serpente','da Serpente',{ cdmg:20 }]]),
   amuleto:table(AMULETS, [['gota','Gota',{ hp:30 }],['cruz','Sagrado',{ def:1.5 }],['presa','da Presa',{ atk:4 }],['estrela','da Estrela',{ crit:6 }],['olho','do Olho',{ cdmg:25 }],['lua','da Lua',{ spd:6 }]]),
 };
+// arcos: a haste curva, a corda e o punho (o Y é o comprimento da peça)
+const bowDraw = (size, extra) => (p, s) => {
+  const h = size*s;
+  put(p, 'prin', new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(0,-h,0), new THREE.Vector3(0,0,h*.85), new THREE.Vector3(0,h,0)), 24, .036, 8));
+  rod(p, 'cabo', h*1.98, .007, 0, 0); rod(p, 'deta', .26, .05, 0, 0, h*.42);
+  for (const k of [-1,1]){ ball(p, 'deta', .05, 0, h*k); if (extra) cone(p, 'deta', .05, .22, 0, h*k*1.12, 0, 0, k < 0 ? Math.PI : 0); }
+  if (extra) gem(p, .07, 0, 0, h*.42 + .07, 1.4);
+};
+SHAPES.arco = [{ id:'curto', nome:'de Caça', draw:bowDraw(.6) }, { id:'longo', nome:'Longo', mods:{ atk:1.12, speed:.92 }, draw:bowDraw(.8) }, { id:'runico', nome:'Rúnico', mods:{ crit:6 }, draw:bowDraw(.7, true) }];
 const cache = new Map();
 // as peças 3D de um formato (s = tamanho: armas curtas, normais ou longas)
 export function forge(base, i, s = 1){
