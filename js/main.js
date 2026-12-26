@@ -19,7 +19,7 @@ import { sentir } from './passagens.js';
 import { initFx, burst, streak, impact, sparks, hitFlash, dome, makeTrail, updateFx } from './fx.js';
 import { COMBO_TIME, HIT_AT } from './poses.js';
 import { initSkills, useSkill, updateSkills, skillHud, resetSkills, arc as slashArc, SKILLS } from './skills.js';
-import { initInv, openBag, openBank, openMarket, attrBonus } from './invui.js';
+import { initInv, openBag, openBank, visitMarket, attrBonus } from './invui.js';
 import { data, save, wipe } from './save.js';
 import * as social from './social.js';
 import { play, ambient, step } from './sound.js';
@@ -30,8 +30,17 @@ const touch = matchMedia('(pointer:coarse)').matches;
 
 /* ---------- cena ---------- */
 // configurações de vídeo (o que não foi mexido segue o nível de qualidade)
-const VIDEO = { scale:100, shadows:-1, view:100, fov:45, camDist:100, bright:100, contrast:100, sat:100, fps:0, showFps:false, dust:true, aa:true };
-const video = () => Object.assign({}, VIDEO, data.video);
+// os níveis gráficos: resolução máxima, sombra, quanto da grama/flores aparece, se a mata faz sombra e distância de visão
+const LEVELS = {
+  baixa:{ pr:1,    shadow:0,    grass:.25, vegShadow:false, view:80 },
+  media:{ pr:1.25, shadow:1024, grass:.6,  vegShadow:false, view:100 },
+  alta: { pr:2,    shadow:2048, grass:1,   vegShadow:true,  view:120 },
+  ultra:{ pr:2,    shadow:4096, grass:1,   vegShadow:true,  view:140 },
+};
+let autoLow = false;   // o modo Auto caiu para o Baixo porque estava pesado
+const level = () => LEVELS[data.quality] ? data.quality : autoLow ? 'baixa' : touch ? 'media' : 'alta';
+const VIDEO = { scale:100, shadows:-1, view:100, viewSet:false, fov:45, camDist:100, bright:100, contrast:100, sat:100, fps:0, showFps:false, dust:true, aa:true };
+const video = () => { const v = Object.assign({}, VIDEO, data.video); if (!v.viewSet) v.view = LEVELS[level()].view; return v; };
 const renderer = new THREE.WebGLRenderer({ canvas:$('game'), antialias:video().aa, powerPreference:'high-performance' });
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 const scene = new THREE.Scene(); scene.environment = Items.studio(renderer); scene.background = new THREE.Color(0x87ceeb); scene.fog = new THREE.Fog(0x87ceeb, 38, 95);
@@ -64,12 +73,14 @@ function resize(){
   camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
 }
 function setQuality(){
-  const q = data.quality === 'auto' ? (touch ? 'media' : 'alta') : data.quality, v = video();
-  const base = Math.min(devicePixelRatio, q === 'ultra' || q === 'alta' ? 2 : q === 'media' ? 1.25 : 1);
+  const L = LEVELS[level()], v = video();
+  const base = Math.min(devicePixelRatio, L.pr);
   renderer.setPixelRatio(Math.max(.4, Math.min(3, base*v.scale/100)));
-  const size = v.shadows >= 0 ? v.shadows : { baixa:0, media:1024, alta:2048, ultra:4096 }[q];
+  const size = v.shadows >= 0 ? v.shadows : L.shadow;
   renderer.shadowMap.enabled = size > 0; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  if (size && sun.shadow.mapSize.x !== size){ sun.shadow.mapSize.set(size,size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+  if (!size || sun.shadow.mapSize.x !== size){ sun.shadow.map?.dispose(); sun.shadow.map = null; }
+  if (size) sun.shadow.mapSize.set(size,size);
+  area?.setDetail?.(L);
   renderer.toneMappingExposure = v.bright/100;
   $('game').style.filter = v.contrast === 100 && v.sat === 100 ? '' : `contrast(${v.contrast}%) saturate(${v.sat}%)`;
   scene.fog.near = 38*v.view/100; scene.fog.far = 95*v.view/100; camera.far = Math.max(200, 200*v.view/100); camera.fov = v.fov;
@@ -78,7 +89,7 @@ function setQuality(){
   scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
   resize();
 }
-function setVideo(key, value){ data.video = Object.assign(video(), { [key]:value }); save(); setQuality(); }
+function setVideo(key, value){ data.video = Object.assign(video(), { [key]:value }, key === 'view' && { viewSet:true }); save(); setQuality(); }
 addEventListener('resize', resize);
 
 /* ---------- avisos e som ---------- */
@@ -185,7 +196,8 @@ const POOL = { floresta:['slime','slime','lobo','aranha','lobo','aranha','urso']
 const BOSSES = [['ent',-22,128], ['verme',140,26], ['yeti',-30,-140], ['chefe',-135,-10], ['colosso',68,-70]];
 // mais chefões espalhados pelo mundo distante
 for (const far of [700, 1800, 3400]) for (const [t, k] of [['ent',0], ['verme',1.571], ['yeti',3.142], ['chefe',-1.571], ['colosso',2.35]]){ const a = k + (far % 7)*.03; BOSSES.push([t, Math.round(Math.sin(a)*far), Math.round(Math.cos(a)*far)]); }
-const slain = new Map();   // chefões e monstros mortos não voltam na hora
+const RESPAWN = 20*60;   // monstro morto só volta depois de 20 minutos, mesmo fechando o jogo
+const deadUntil = id => data.slain?.[id] || 0;
 // monstros ficam mais fortes (e dão mais essência) quanto mais longe e perigoso o lugar
 const DANGER = { floresta:0, pantano:4, deserto:7, neve:11, vulcao:15 };
 const BOSSLV = { ent:8, verme:18, yeti:26, chefe:34, colosso:45 };
@@ -202,7 +214,8 @@ function makeEnemy(type, x, z){
   e.label = makeLabel(`${e.nome} · Nv ${e.lv}`, true); enemies.push(e); return e;
 }
 function spawnChunk(key, c){
-  const add = (type, x, z, id) => { if ((slain.get(id) || 0) > clockT) return; const e = makeEnemy(type, x, z); e.chunk = key; e.id = id; };
+  const add = (type, x, z, id) => { const e = makeEnemy(type, x, z); e.chunk = key; e.id = id; const until = deadUntil(id);
+    if (until > Date.now()){ e.until = until; e.gone = (until - Date.now())/1000; e.hp = 0; e.group.visible = false; e.label.style.display = 'none'; } };
   for (const [type, x, z] of BOSSES) if (Math.floor(x/40) === c.cx && Math.floor(z/40) === c.cz) add(type, x, z, type + x);
   if (!POOL[c.biome]) return;
   for (let i = 0; i < 2; i++){
@@ -212,7 +225,7 @@ function spawnChunk(key, c){
   }
 }
 function dropChunk(key){ for (const e of enemies.filter(e => e.chunk === key)) removeEnemy(e); enemies = enemies.filter(e => e.chunk !== key); }
-function removeEnemy(e){ e.label.remove(); if (e.hero) e.hero.dispose(); else { e.group.removeFromParent(); e.group.traverse(o => o.material?.dispose()); } }
+function removeEnemy(e){ e.label.remove(); if (e.hero) e.hero.dispose(); else { e.group.traverse(o => o.material?.dispose()); e.anim.dispose(); e.group.removeFromParent(); } }
 function makeLabel(text, bar, color){
   const d = document.createElement('div'); d.className = 'lb'; d.textContent = text; if (color) d.style.color = color;
   if (bar){ const b = document.createElement('div'); b.className = 'bar'; b.innerHTML = '<i style="width:100%"></i>'; d.append(b); }
@@ -234,7 +247,7 @@ function enterBiome(id){
 }
 function loadWorld(){
   initFx(scene);
-  area = buildWorld(); scene.add(area.group);
+  area = buildWorld(); area.setDetail(LEVELS[level()]); scene.add(area.group);
   for (const n of area.npcs){ const h = new Hero(n.kind, n.color, 1.75); h.group.position.set(n.x,0,n.z); h.group.rotation.y = Math.atan2(-n.x,-n.z); scene.add(h.group);
     npcActors.push({ ...n, use:n.label, hero:h, group:h.group, label:makeLabel(n.nome, false, '#ffd666') }); }
   const h = new Hero('barbarian', 5, 1.75); h.group.position.set(-4.5, ground(-4.5,70), 70); h.group.rotation.y = 1.2; scene.add(h.group);
@@ -538,7 +551,8 @@ function damageEnemy(e, dmg, byPet, big){
   dust.puff(e.x - Math.sin(a)*e.r, e.z - Math.cos(a)*e.r, crit ? 8 : 4, .35, .12);
   if (!byPet){ shake(crit ? .34 : .2); freeze = Math.max(freeze, crit ? .09 : .045); }
   if (e.hp > 0){ if (!e.wind){ e.hero?.act('Hit_A', .3, 1.5); e.anim?.hit(); } return; }
-  shake(e.boss ? .7 : .15); freeze = Math.max(freeze, e.boss ? .16 : .06); e.dying = .35; e.gone = e.dg ? 998 : e.boss ? 90 : 18; if (e.id) slain.set(e.id, clockT + e.gone); e.wind = 0; e.label.style.display = 'none'; data.kills++; quest('kill', e.type);
+  shake(e.boss ? .7 : .15); freeze = Math.max(freeze, e.boss ? .16 : .06); e.dying = .35; e.gone = e.dg ? 998 : RESPAWN;
+    if (!e.dg){ e.until = Date.now() + RESPAWN*1000; if (e.id){ const now = Date.now(); data.slain ||= {}; for (const k in data.slain) if (data.slain[k] <= now) delete data.slain[k]; data.slain[e.id] = e.until; save(); } } e.wind = 0; e.label.style.display = 'none'; data.kills++; quest('kill', e.type);
   const bicho = PET_OF[e.type]; if (bicho && !data.hunted[bicho]){ data.hunted[bicho] = true; if (!data.pets[bicho]) toast(`Novo pet liberado para comprar: ${PETS[bicho]} (veja em Personalizar)`); } for (const id of party) social.send(id, 'abate', { k:e.type });
   if (e.hero) e.hero.die(); else e.anim.die();
   play('die', at(e.x, e.z, e.boss ? .9 : .55), e.boss ? .7 : 1.15);
@@ -739,7 +753,7 @@ function openSettings(){
     for (const [id, nome, ic] of CFG_TABS){ const t = btn('', () => { cfgTab = id; openSettings(); }, cfgTab === id ? 'on' : ''); t.innerHTML = svg(ic); t.append(el('span', nome)); nav.append(t); }
     const set = (k, x) => { data[k] = x; save(); setQuality(); };
     if (cfgTab === 'video'){
-      b.append(choice('Qualidade', [['auto','Auto'],['baixa','Leve'],['media','Média'],['alta','Alta'],['ultra','Ultra']], data.quality, k => { data.quality = k; data.video = Object.assign(video(), { scale:100, shadows:-1, view:{ baixa:80, ultra:140 }[k] || 100 }); save(); setQuality(); }),
+      b.append(choice('Qualidade', [['auto','Auto'],['baixa','Baixa'],['media','Média'],['alta','Alta'],['ultra','Ultra']], data.quality, k => { data.quality = k; autoLow = false; data.video = Object.assign(video(), { scale:100, shadows:-1, viewSet:false }); save(); setQuality(); openSettings(); }),
         slide('Resolução (nitidez)', 'scale', 50, 200, 10), slide('Campo de visão (FOV)', 'fov', 40, 90, 1, n => n + '°'), slide('Distância de visão', 'view', 60, 160, 10),
         slide('Distância da câmera', 'camDist', 70, 160, 5), slide('Brilho', 'bright', 60, 160, 5), slide('Contraste', 'contrast', 80, 130, 5), slide('Saturação', 'sat', 50, 160, 5),
         choice('Sombras', [[-1,'Auto'],[0,'Sem'],[1024,'Média'],[2048,'Alta'],[4096,'Ultra']], v.shadows, k => setVideo('shadows', k)),
@@ -788,7 +802,7 @@ function use(){
   if (!canAct() || !nearUse) return;
   const n = nearUse;
   if (n.id === 'drop') take(n.d);
-  else if (n.id === 'mercado') openMarket();
+  else if (n.id === 'mercado') visitMarket();
   else if (n.id === 'bau') openBank();
   else if (n.id === 'roupa') openEditor();
   else if (n.id === 'reviver'){ if (!data.bandages) return toast('Você não tem bandagem. Ela é vendida no mercado.'); reviving = n.who; social.send(n.who, 'reviver'); toast('Levantando...'); }
@@ -1117,7 +1131,7 @@ function updatePlay(dt, t){
   const curve = dt ? Math.atan2(Math.sin(ang-before), Math.cos(ang-before))/dt : 0;
   P.sprint = hero.sprint; const low = P.crouch || P.duck && !P.prone && P.dodge <= 0; hero.crouching = low;
   hero.pace = P.prone || low ? real : 0; hero.move(P.prone || low || P.riding ? 0 : real); const dashing = P.dodge > 0 ? P.dashKind : null;
-  hero.lean(P.prone ? 1.53 : low || P.narrow ? 0 : dashing === 'f' ? .75 : dashing === 'b' ? -.3 : dashing || P.riding ? 0 : P.y > 0 ? .08 : speed/6.2*(P.sprint ? .34 : hero.heavy ? .3 : .2), dashing === 's' ? P.dashSide*.95 : THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
+  hero.lean(P.prone ? 1.53 : low || P.narrow ? 0 : dashing === 'f' ? .75 : dashing === 'b' ? -.3 : dashing || P.riding ? 0 : P.y > 0 ? .08 : (P.sprint ? .09 : speed/6.2*(hero.heavy ? .2 : .14)), dashing === 's' ? P.dashSide*.95 : THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
   const hop = dashing === 'b' ? Math.sin(Math.PI*(1 - P.dodge/DASH_TIME))*.9 : 0;
   hero.group.position.set(P.pos.x, ground(P.pos.x,P.pos.z) + P.y + hop + (P.riding ? seat() + Math.abs(Math.sin(t*(speed > 1 ? 9 : 2)))*(speed > 1 ? .12 : .03) - .55 : 0), P.pos.z); hero.group.rotation.y = dashing && dashing !== 'f' ? P.face : ang; hero.update(dt);
   for (const h of P.hitQueue) h.t -= dt;
@@ -1141,10 +1155,10 @@ function updatePlay(dt, t){
     if (!e.gone) e.group.visible = !off;
     // corpo não atravessa corpo
     if (!e.gone && P.y < e.h*.45){ const dx = P.pos.x-e.x, dz = P.pos.z-e.z, m = e.r + .4, d = Math.hypot(dx,dz); if (d < m && d > .001){ walk(P.pos, dx/d*(m-d), dz/d*(m-d), .45, feet()); } }
-    if (e.gone){ e.gone -= dt; e.hero?.update(dt);
+    if (e.gone){ e.gone = e.dg ? e.gone - dt : Math.max(0, (e.until - Date.now())/1000) || -1; e.hero?.update(dt);
       if (e.dg && e.gone < 997){ removeEnemy(e); enemies = enemies.filter(x => x !== e); continue; }
       if (e.anim){ if (e.dying > 0){ e.dying -= dt; walk(e, e.kx*dt, e.kz*dt, .4); e.group.position.set(e.x, ground(e.x,e.z), e.z); } e.anim.update(clockT, false, 0); }
-      if (e.gone < (e.boss ? 87 : 15.5)) e.group.visible = false;
+      if (e.gone < (e.dg ? 998 : RESPAWN) - (e.boss ? 3 : 2.5)) e.group.visible = false;
       if (e.gone <= 0){ e.gone = 0; e.dying = 0; e.hit = 0; e.kx = e.kz = 0; e.group.scale.setScalar(e.base); e.hp = e.max; e.aggro = 0; e.x = e.hx; e.z = e.hz; e.group.visible = true; e.hero?.revive(); e.anim?.revive(); e.label.style.display = ''; }
       continue; }
     let dx = P.pos.x-e.x, dz = P.pos.z-e.z, d = Math.hypot(dx,dz);
@@ -1289,7 +1303,7 @@ let last = performance.now(), saveT = 0, slow = { t:0, n:0, done:false };
 function watchFps(ms){
   if (slow.done || data.quality !== 'auto' || mode !== 'play' || document.hidden || ms > 500) return;
   slow.t += ms; if (++slow.n < 180) return;
-  if (slow.t/slow.n > 36){ slow.done = true; renderer.setPixelRatio(1); renderer.shadowMap.enabled = false; scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); resize(); toast('Gráficos ajustados para rodar mais leve'); }
+  if (slow.t/slow.n > 36){ slow.done = true; autoLow = true; setQuality(); toast('Gráficos ajustados para rodar mais leve'); }
   slow.t = slow.n = 0;
 }
 let fpsN = 0, fpsT = 0;

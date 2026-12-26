@@ -19,7 +19,7 @@ const RCOL = { comum:'#8b93a8', incomum:'#4fd66a', raro:'#3fa2ff', epico:'#b86cf
 const H = (tag, cls, ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids.filter(k => k !== null && k !== undefined && k !== false)); return n; };
 const art = name => { const t = document.createElement('template'); t.innerHTML = svg(name, 'slot-svg'); return t.content.firstChild; };
 const img = (src, filter) => { const i = H('img'); i.src = src; i.alt = ''; i.draggable = false; if (filter) i.style.filter = filter; return i; };
-const view = { bag:'equip', shop:'buy', cat:'pocoes', mat:0, rar:0, sel:null };
+const view = { bag:'equip', shop:'buy', cat:'pocoes', mat:0, rar:0, sel:null, marks:new Map(), confirm:false };
 let scroll = {};
 
 /* ---------- peças ---------- */
@@ -27,16 +27,18 @@ let scroll = {};
 function slot(thing, empty){
   if (!thing) return H('div', 'slot vazio', empty ? H('small', '', empty) : null);
   const b = H('button', 'slot' + (view.sel === thing.key ? ' on' : ''), thing.svg ? art(thing.svg) : img(thing.img || Items.icon(thing.id), thing.filter),
-    thing.badge ? H('i', '', String(thing.badge)) : null, thing.tag ? H('u', '', thing.tag) : null);
+    thing.badge ? H('i', '', String(thing.badge)) : null, thing.tag ? H('u', '', thing.tag) : null, thing.check === undefined ? null : H('s', thing.check ? 'on' : '', thing.check ? '✓' : ''));
   b.style.setProperty('--r', RCOL[thing.rarity] || RCOL.comum); b.setAttribute('aria-label', thing.name); b.dataset.key = thing.key;
-  b.onclick = () => { if (view.sel === thing.key && thing.quick && Date.now() - b.t < 400) return thing.quick(); G.play('click', .4); view.sel = thing.key; G.redraw(); };
+  b.onclick = () => { if (thing.pick){ G.play('click', .4); view.sel = thing.key; return thing.pick(); } if (view.sel === thing.key && thing.quick && Date.now() - b.t < 400) return thing.quick(); G.play('click', .4); view.sel = thing.key; G.redraw(); };
   b.ondblclick = () => thing.quick?.();
   return b;
 }
 const grid = (name, list, size = 0, cls = '') => { const g = H('div', 'slots ' + cls); g.dataset.scroll = name; for (const t of list) g.append(slot(t)); for (let i = list.length; i < size; i++) g.append(slot(null)); return g; };
 const box = (title, extra, ...kids) => H('section', 'box', H('h4', '', H('span', '', title), extra), ...kids);
 const tabs = (list, current, pick) => H('div', 'rtabs', ...list.map(([k, label]) => { const b = G.btn(label, () => pick(k)); if (k === current) b.className = 'on'; return b; }));
-const go = (k, v) => { view[k] = v; view.sel = null; scroll = {}; G.redraw(); };
+const go = (k, v) => { view[k] = v; view.sel = null; view.marks.clear(); view.confirm = false; scroll = {}; G.redraw(); };
+// abrir o mercado de novo começa sem nada marcado
+export function visitMarket(){ view.marks.clear(); view.confirm = false; view.sel = null; openMarket(); }
 const coins = () => H('b', 'coins', art('coin'), data.coins.toLocaleString('pt-BR'));
 
 const STATS = [['atk','Ataque',''],['def','Defesa',''],['hp','Vida',''],['crit','Crítico','%'],['cdmg','Dano crítico','%'],['spd','Velocidade','%']];
@@ -48,7 +50,7 @@ function itemThing(id, key, extra){
 function detail(thing, hint){
   const d = H('div', 'detail');
   if (!thing){ d.classList.add('nada'); d.append(H('p', '', hint)); return d; }
-  const it = thing.item, head = H('div', 'dhead', slot(Object.assign({}, thing, { quick:null, key:'detalhe', badge:'', tag:'' })),
+  const it = thing.item, head = H('div', 'dhead', slot(Object.assign({}, thing, { quick:null, pick:null, check:undefined, key:'detalhe', badge:'', tag:'' })),
     H('div', '', H('b', '', thing.name), H('small', '', it ? `${it.rarity} · ${Items.SLOTS[it.slot] || 'Material'}${it.lv > 1 ? ` · nível ${it.lv}` : ''}` : thing.sub || '')));
   head.style.setProperty('--r', RCOL[thing.rarity] || RCOL.comum); d.append(head);
   const list = H('ul');
@@ -151,10 +153,27 @@ export function openMarket(){
     const top = tabs([['buy','Comprar'],['sell','Vender']], view.shop, k => go('shop', k));
     if (view.shop === 'sell'){
       if (!data.adult) return b.append(top, H('p', 'note', 'Vender é liberado só para maiores de 18 anos.'));
-      const sell = k => { const v = Items.info(data.bag[k]).value; data.bag.splice(k, 1); data.coins += v; save(); view.sel = null; G.play('coin', .6); G.toast(`Vendido por ${v} moedas`); G.redraw(); };
-      const bag = data.bag.map((id, k) => itemThing(id, 'bag' + k + id, { tag:Items.info(id).value, badge:'', quick:() => sell(k), actions:[[`Vender · ${Items.info(id).value}`, () => sell(k), 'primary']] }));
-      b.append(top, H('div', 'rpg-cols two', box('Sua mochila', H('small', '', `${data.bag.length}/20`), grid('bag', bag, 20)),
-        detail(bag.find(t => t.key === view.sel), 'Toque no item que quer vender. Toque duas vezes para vender direto.')), H('footer', 'rfoot', coins()));
+      for (const [k, id] of view.marks) if (data.bag[k] !== id) view.marks.delete(k);
+      const marked = [...view.marks.keys()].sort((a,b) => a-b), total = marked.reduce((n, k) => n + Items.info(data.bag[k]).value, 0);
+      if (view.confirm && marked.length){
+        const list = H('ul', 'sell-list'); list.dataset.scroll = 'confirm';
+        for (const k of marked){ const it = Items.info(data.bag[k]), li = H('li', '', img(Items.icon(data.bag[k])), H('span', '', `${it.nome}${it.lv > 1 ? ` · nível ${it.lv}` : ''}`, H('small', '', it.rarity)), H('b', '', String(it.value))); li.style.setProperty('--r', RCOL[it.rarity] || RCOL.comum); list.append(li); }
+        const no = G.btn('Cancelar', () => { view.confirm = false; G.redraw(); });
+        const yes = G.btn(`Sim, vender · ${total}`, () => {
+          data.bag = data.bag.filter((id, k) => !view.marks.has(k)); data.coins += total; save();
+          view.marks.clear(); view.confirm = false; view.sel = null; G.play('coin', .6); G.toast(`${marked.length} item(ns) vendido(s) por ${total} moedas`); G.redraw(); }, 'primary');
+        b.append(top, H('div', 'sell-confirm', H('b', '', `Você quer mesmo vender ${marked.length === 1 ? 'este item' : `estes ${marked.length} itens`}?`), H('p', 'note', 'Depois de vender não dá para desfazer.'), list, H('div', 'sell-bar', no, yes)), H('footer', 'rfoot', coins()));
+        return;
+      }
+      view.confirm = false;
+      const bag = data.bag.map((id, k) => { const on = view.marks.has(k), flip = () => { on ? view.marks.delete(k) : view.marks.set(k, id); G.redraw(); };
+        return itemThing(id, 'bag' + k + id, { tag:Items.info(id).value, badge:'', check:on, pick:flip, actions:[[on ? 'Desmarcar' : 'Marcar para vender', flip, 'primary']] }); });
+      const all = G.btn('Marcar todos', () => { data.bag.forEach((id, k) => view.marks.set(k, id)); G.redraw(); });
+      const none = G.btn('Limpar', () => { view.marks.clear(); G.redraw(); });
+      const go_ = G.btn(marked.length ? `Vender ${marked.length} · ${total}` : 'Marque os itens', () => { if (!view.marks.size) return G.toast('Marque o que quer vender'); view.confirm = true; G.redraw(); }, 'primary');
+      if (!marked.length) go_.classList.add('off');
+      b.append(top, H('div', 'rpg-cols two', box('Sua mochila', H('small', '', `${data.bag.length}/20`), grid('bag', bag, 20), H('div', 'sell-bar', all, none, go_)),
+        detail(bag.find(t => t.key === view.sel), 'Toque nos itens para marcar. Depois toque em Vender.')), H('footer', 'rfoot', coins()));
       return;
     }
     const cats = H('nav', 'cats', ...CATS().map(([k, label]) => { const c = G.btn(label, () => go('cat', k)); if (k === view.cat) c.className = 'on'; return c; })); cats.dataset.scroll = 'cats';

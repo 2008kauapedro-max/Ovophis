@@ -415,3 +415,16 @@ body.no-names .lb{font-size:0}
 @keyframes sta-shake{0%{margin-left:-2px}50%{margin-left:2px}100%{margin-left:-2px}}
 @keyframes sta-blink{50%{box-shadow:0 0 12px 3px #ff3b4ecc;background:#5a0d16cc}}
 @media (pointer:fine){ #b-run{display:none !important} }
+
+/* venda em lote */
+.slot s{position:absolute;left:2px;top:2px;width:17px;height:17px;border:2px solid #e8d9b0;border-radius:4px;background:#000a;text-decoration:none;font:900 13px/13px system-ui;color:#10240f;text-align:center;pointer-events:none}
+.slot s.on{background:#5ee07a;border-color:#5ee07a}
+.sell-bar{display:flex;gap:6px;flex:none;position:sticky;bottom:-9px;padding:4px 0;background:#0f0c0a}
+#modal.rpg .sell-bar button{flex:1;padding:9px 6px;font-size:13px}
+.sell-bar button:last-child{flex:2!important}
+.sell-confirm{display:flex;flex-direction:column;gap:8px;min-height:0;flex:1;padding:10px;border:1px solid #c79a45;border-radius:6px;background:#0008}
+.sell-confirm>b{font-size:16px;color:#ffe08a}
+.sell-list{list-style:none;display:flex;flex-direction:column;gap:4px;overflow-y:auto;min-height:60px;flex:1;touch-action:pan-y}
+.sell-list li{display:flex;align-items:center;gap:8px;padding:4px 8px;border-left:3px solid var(--r);background:#ffffff0c;border-radius:4px;font-size:13px}
+.sell-list img{width:34px;height:34px;object-fit:contain}
+.sell-list span{flex:1;min-width:0}.sell-list small{display:block;font-size:11px;color:var(--r)}.sell-list b{color:#ffdc7d}

@@ -163,7 +163,7 @@ export class Hero {
     const at = this.hips.getWorldPosition(new THREE.Vector3()); at.y -= rise*this.body.getWorldScale(V).y; this.hips.position.copy(this.hips.parent.worldToLocal(at)); this.hips.updateMatrixWorld(true);
     bend(this.spine, .3); bend(this.neck, -.26);
   }
-  dispose(){ this.mixer.stopAllAction(); this.mat.dispose(); this.group.removeFromParent(); }
+  dispose(){ this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.body); this.mat.dispose(); this.group.removeFromParent(); }
 }
 
 // Poeirinha dos passos, do pulo e da esquiva (um conjunto fixo, reaproveitado).

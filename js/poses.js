@@ -90,11 +90,11 @@ export function applyPose(h, dt){
     twist(h.neck, side, -.2*h.wDuck);
   }
   if (squeezed && h.wSq > .3) return;
-  // disparada: tronco jogado à frente, passada longa e braços bem abertos
+  // disparada: tronco quase em pé, passada longa e braços bem abertos
   if (h.wSprint > .02){
     const run = h.actions.Running_A, s = Math.sin((run.time/run.getClip().duration)*Math.PI*2), w = h.wSprint;
     legs([-s*.55, Math.max(0, s)*.5], [s*.55, Math.max(0, -s)*.5], false, w);
-    twist(h.spine, side, .22*w); twist(h.neck, side, -.25*w); twist(h.spine, UP, s*.2*w);
+    twist(h.spine, side, .03*w); twist(h.neck, side, -.04*w); twist(h.spine, UP, s*.14*w);
     if (h.heavy){ arm([95,-45], [110,-25], [140,-5], w); free([-35 - s*10, -35 + s*40], [-10, s*55], w); }
     else { arm([62, -50 - s*35], [30, -20 - s*55], [120,-20], w); free([-62, -50 + s*35], [-30, -20 + s*55], w); }
     return;

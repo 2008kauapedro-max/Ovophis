@@ -36,6 +36,6 @@ class Beast {
     this.wind = Math.max(0, (this.wind || 0) - dt);
     this.anim.update(t, moving, this.wind/.55);
   }
-  dispose(){ this.group.removeFromParent(); this.group.traverse(o => { o.material?.dispose(); if (o.geometry && !o.geometry.userData.keep && !o.isSprite) o.geometry.dispose(); }); }
+  dispose(){ this.group.removeFromParent(); this.group.traverse(o => { o.material?.dispose(); if (o.geometry && !o.geometry.userData.keep && !o.isSprite) o.geometry.dispose(); }); this.anim.dispose(); }
 }
 export const makePet = (kind, stage) => kind && kind !== 'cobra' && PETS[kind] ? new Beast(kind, stage) : new Snake(stage);

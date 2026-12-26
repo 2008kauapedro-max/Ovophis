@@ -63,6 +63,7 @@ function recolor(texName, color){
 
 // textura de uma peça: cor da roupa, tom de pele e cor do cabelo (cada um é um quadradinho da paleta)
 const looks = new Map();
+const looksSet = () => new Set(looks.values());
 function partTexture(texName, color, skin, hair){
   const tone = COLORS[color || 0] || COLORS[0], key = [texName, color || 0, skin, hair].join();
   if (looks.has(key)) return looks.get(key);
@@ -138,7 +139,15 @@ function makeLook(look, height){
   const g = new THREE.Group(); root.scale.setScalar(height / base.userData.height); g.add(root);
   const mixer = new THREE.AnimationMixer(root), actions = {};
   for (const a of base.animations) actions[a.name] = mixer.clipAction(a);
-  return { group:g, mixer, actions, mat:{ dispose(){ mats.forEach(m => m.dispose()); } } };
+  // pinturas são compartilhadas entre bonecos: só saem da placa quando o último que usa for embora
+  const maps = new Set(mats.map(m => m.map).filter(t => t && looksSet().has(t)));
+  maps.forEach(t => t.userData.users = (t.userData.users || 0) + 1);
+  const ownGeos = new Set();
+  root.traverse(o => { if (o.isMesh && o.geometry.userData.own) ownGeos.add(o.geometry); });
+  let gone = false;
+  return { group:g, mixer, actions, mat:{ dispose(){ if (gone) return; gone = true;
+    mats.forEach(m => m.dispose()); root.traverse(o => o.skeleton?.dispose()); ownGeos.forEach(x => x.dispose());
+    maps.forEach(t => { if (--t.userData.users <= 0) t.dispose(); }); } } };
 }
 
 export function makeCharacter(kind, colorIndex = 0, height = 2.1){
@@ -155,7 +164,7 @@ export function makeCharacter(kind, colorIndex = 0, height = 2.1){
   const g = new THREE.Group(); root.scale.setScalar(height / src.userData.height); g.add(root);
   const mixer = new THREE.AnimationMixer(root), actions = {};
   for (const a of src.animations) actions[a.name] = mixer.clipAction(a);
-  return { group:g, mixer, actions, mat };
+  return { group:g, mixer, actions, mat:{ dispose(){ mat.dispose(); root.traverse(o => o.skeleton?.dispose()); } } };
 }
 
 const propCache = new Map();

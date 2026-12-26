@@ -3,7 +3,7 @@ import * as THREE from 'three';
 
 const ball = new THREE.SphereGeometry(1, 18, 14), cone = new THREE.ConeGeometry(1, 1, 8);
 // casca do couro cabeludo: cobre o alto e a nuca e deixa o rosto livre
-function shell(tilt, cover){ return new THREE.SphereGeometry(1, 28, 18, 0, Math.PI*2, 0, Math.PI*cover).rotateX(-tilt); }
+function shell(tilt, cover){ const g = new THREE.SphereGeometry(1, 28, 18, 0, Math.PI*2, 0, Math.PI*cover).rotateX(-tilt); g.userData.own = true; return g; }
 const UP = new THREE.Vector3(0,1,0);
 
 export function hairdo(look, { at, hit, mat, taper, V, color }){

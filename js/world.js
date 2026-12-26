@@ -151,13 +151,18 @@ export function buildWorld(){
   const groundMat = lam(0xffffff, { vertexColors:true, map:tile('chao', true), normalMap:tile('chao_n') }), lavaMat = new THREE.MeshBasicMaterial({ color:0xff6b1a }), rimMat = lam(0x23181c);
   const blade = tuft(); const bladeMat = lam(0xffffff, { vertexColors:true, side:THREE.DoubleSide }), flower = flowerGeo();
 
+  // nível de detalhe: quanta grama aparece e se pedras e árvores fazem sombra
+  const detail = { grass:1, vegShadow:true };
+  function apply(g){ g.traverse(o => { if (o.userData.full !== undefined) o.count = Math.round(o.userData.full*detail.grass); else if (o.userData.veg) o.castShadow = detail.vegShadow; }); }
+  function setDetail(d){ detail.grass = d.grass; detail.vegShadow = d.vegShadow; for (const c of chunks.values()) apply(c.g); }
+
   function many(parent, name, list, shadow = true){
     const p = propParts(name), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0,1,0);
     for (const part of p.parts){
       const im = new THREE.InstancedMesh(part.geo, part.mat, list.length);
       list.forEach((it, i) => { const s = it.h / p.height; q.setFromAxisAngle(up, it.rot || 0);
         m.compose(new THREE.Vector3(it.x, it.y ?? ground(it.x,it.z) - .12, it.z), q, new THREE.Vector3(s,s,s)); im.setMatrixAt(i, m); });
-      im.castShadow = shadow; im.receiveShadow = true; im.computeBoundingSphere(); parent.add(im);
+      im.userData.veg = shadow; im.castShadow = shadow && detail.vegShadow; im.receiveShadow = true; im.computeBoundingSphere(); parent.add(im);
     }
   }
 
@@ -183,12 +188,14 @@ export function buildWorld(){
     if (plan.biome === 'floresta' || plan.biome === 'cidade' || plan.biome === 'pantano'){
       const dummy = new THREE.Object3D(), c = new THREE.Color(), pick = list => list[(plan.rand()*list.length)|0];
       const paved = (x,z) => Math.hypot(x,z) < 18 || Math.abs(z) < 3.6 && Math.abs(x) < 57 || Math.abs(x) < 3 && z > 0 && z < 56;
-      const scatter = (geo, count, per, spread, tones, size) => { const im = new THREE.InstancedMesh(geo, bladeMat, count); let n = 0, cx0 = 0, cz0 = 0, tone = 0;
+      const scatter = (geo, count, per, spread, tones, size) => { const im = new THREE.InstancedMesh(geo, bladeMat, count); const made = []; let cx0 = 0, cz0 = 0, tone = 0;
         for (let i = 0; i < count; i++){ if (i % per === 0){ cx0 = cx*CHUNK + plan.rand()*CHUNK; cz0 = cz*CHUNK + plan.rand()*CHUNK; tone = pick(tones); }
           const x = cx0 + (plan.rand()-.5)*spread, z = cz0 + (plan.rand()-.5)*spread; if (paved(x,z) || nearRoad(x,z)) continue;
           dummy.position.set(x, ground(x,z), z); dummy.rotation.y = plan.rand()*6.28; dummy.scale.setScalar(size*(.75 + plan.rand()*.6)); dummy.updateMatrix();
-          im.setMatrixAt(n, dummy.matrix); im.setColorAt(n, c.set(tone)); n++; }
-        im.count = n; im.computeBoundingSphere(); im.receiveShadow = true; g.add(im); };
+          made.push([dummy.matrix.clone(), tone, (made.length*.6180339887) % 1]); }
+        // embaralha a ordem: cortando o final, a grama rareia por igual no pedaço todo
+        made.sort((a, b) => a[2] - b[2]).forEach(([mx, t], n) => { im.setMatrixAt(n, mx); im.setColorAt(n, c.set(t)); });
+        im.count = made.length; im.userData.full = made.length; im.computeBoundingSphere(); im.receiveShadow = true; im.count = Math.round(made.length*detail.grass); g.add(im); };
       const swamp = plan.biome === 'pantano';
       scatter(blade, 620, 6, 2.6, swamp ? [0x6f7f4a,0x56683a] : [0x8fd24a,0xa9e05c,0x74b93c,0xc3dc62], 1);
       scatter(flower, swamp ? 30 : 130, 7, 2, swamp ? [0xb9a7d8] : [0xff4757,0xffd32a,0xffffff,0xc56cf0,0xff7eb3,0xff6b35], 1.15);
@@ -258,6 +265,6 @@ export function buildWorld(){
   staticGroup.add(paving());
   refresh();
 
-  return { group, obstacles, lavas, npcs, glows, chunks, stream, radius:WORLD-6, id:'cidade',
+  return { setDetail, group, obstacles, lavas, npcs, glows, chunks, stream, radius:WORLD-6, id:'cidade',
     update(t, dt){ lavaMat.color.setHSL(.055 + Math.sin(t*2)*.015, 1, .55); clouds.forEach(c => { c.position.x += dt*.6; if (c.position.x > 150) c.position.x = -150; }); } };
 }

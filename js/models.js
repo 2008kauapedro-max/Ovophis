@@ -42,6 +42,8 @@ export function makeModel(name, height, tint){
     },
     hit(){ if (!dead && busy <= 0) busy = Math.min(.35, play('HitReact', true, 1.6)); },
     die(){ dead = true; play('Death', true); },
+    // libera só o que é desta cópia: materiais, esqueleto (textura dos ossos na placa) e animações
+    dispose(){ mixer.stopAllAction(); mixer.uncacheRoot(root); group.removeFromParent(); root.traverse(o => o.skeleton?.dispose()); mats.forEach(m => m.dispose()); },
     revive(){ dead = false; busy = 0; cur?.stop(); cur = null; play(fly ? 'Flying_Idle' : 'Idle'); },
   };
 }

@@ -15,7 +15,7 @@ function taper(a, mid, b, r0, r1 = 0, seg = 18, sides = 12){
     for (let j = 0; j < sides; j++){ const ang = j/sides*Math.PI*2; n.copy(frames.normals[i]).multiplyScalar(Math.cos(ang)).addScaledVector(frames.binormals[i], Math.sin(ang)); pos.push(p.x + n.x*r, p.y + n.y*r, p.z + n.z*r); } }
   for (let i = 0; i < seg; i++) for (let j = 0; j < sides; j++){ const x = i*sides + j, y = i*sides + (j+1)%sides; idx.push(x, y, x + sides, y, y + sides, x + sides); }
   const c = pos.length/3; pos.push(a.x, a.y, a.z); for (let j = 0; j < sides; j++) idx.push(c, (j+1)%sides, j);
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); g.userData.own = true; return g;
 }
 const V = (x,y,z) => new THREE.Vector3(x,y,z);
 // mede o boneco vestido: cada cabeça, roupa e braço tem um tamanho
@@ -80,7 +80,7 @@ export function accessories(look, bones, mats, chip, meshes){
   else if (look.back === 'wings' || look.back === 'batwings'){
     const bat = look.back === 'batwings', sh = new THREE.Shape(); sh.moveTo(0,0);
     for (const [x,y] of bat ? [[.35,.55],[.95,.7],[.82,.2],[.9,-.2],[.6,0],[.5,-.38],[.3,-.1],[0,-.2]] : [[.25,.55],[.75,.8],[1.05,.68],[.8,.45],[.96,.32],[.66,.18],[.78,.02],[.44,-.04],[.5,-.24],[0,-.16]]) sh.lineTo(x,y);
-    const geo = new THREE.ShapeGeometry(sh), m = new THREE.MeshLambertMaterial({ color:tinted('back', bat ? 0x4a2440 : 0xf4f6fb), side:THREE.DoubleSide, emissive:bat ? 0x12050f : 0x22232a }); mats.push(m);
+    const geo = new THREE.ShapeGeometry(sh); geo.userData.own = true; const m = new THREE.MeshLambertMaterial({ color:tinted('back', bat ? 0x4a2440 : 0xf4f6fb), side:THREE.DoubleSide, emissive:bat ? 0x12050f : 0x22232a }); mats.push(m);
     for (const s of [-1,1]){ const o = new THREE.Mesh(geo, m); o.position.set(s*.08,1.55,backZ-.04); o.scale.set(s,1,1); o.rotation.y = s*.35; o.castShadow = true; o.frustumCulled = false; c.g.add(o); }
   }
   c.done();
