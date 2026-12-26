@@ -8,6 +8,9 @@ import { makeSpider, makeScorpion, makeGolem, makeYeti, makeBat, makeWorm, makeE
 import { reveal, drawMini, drawFull } from './map.js';
 import { Hero, makeDust, makeSlime, makeWolf, makeEgg } from './actors.js';
 import { Snake, STAGES, stageOf, levelOf } from './snake.js';
+import { makePet, petStats, PETS } from './pet.js';
+import { DUNGEONS, buildPortals, buildChests } from './dungeons.js';
+import { svg } from './icons.js';
 import { data, save, wipe } from './save.js';
 import * as social from './social.js';
 import { play, ambient, step } from './sound.js';
@@ -79,7 +82,41 @@ function newHero(){
   if (old){ hero.group.position.copy(old.group.position); hero.group.rotation.y = old.group.rotation.y; old.dispose(); }
   scene.add(hero.group);
 }
-function newSnake(){ snake?.dispose(); snake = new Snake(stageOf(data.xp)); snake.solid = area?.obstacles; scene.add(snake.group); snake.place(P.pos.x + 1.4, P.pos.z + 1); }
+function newSnake(){ snake?.dispose(); snake = makePet(data.petKind, stageOf(data.xp)); snake.solid = area?.obstacles; scene.add(snake.group); snake.place(P.pos.x + 1.4, P.pos.z + 1); petIcons(); }
+function petIcons(){ const k = PETS[data.petKind] ? data.petKind : 'cobra', face = k === 'cobra' && stageOf(data.xp) >= 8 ? 'dragao' : k;
+  $('b-skill').querySelector('.ico')?.remove(); $('b-skill').insertAdjacentHTML('afterbegin', svg(face)); $('s-ico').innerHTML = svg(face, 'mini-ico'); }
+// vida do pet e o que ele está fazendo
+const pet = { hp:100, max:100, down:0, fight:false, target:null, cd:0, a:0 };
+const petAlive = () => pet.down <= 0;
+function petReset(){ pet.max = petStats(lvl(), stageOf(data.xp)).hp; pet.hp = pet.max; pet.down = 0; pet.fight = false; pet.target = null; }
+function petCommand(){
+  if (!canAct()) return;
+  if (pet.fight){ pet.fight = false; pet.target = null; toast('Seu pet voltou pra perto de você'); return play('click', .5); }
+  if (!petAlive()) return toast(`Pet desmaiado: volta em ${Math.ceil(pet.down)}s`);
+  const e = nearest(12); if (!e) return toast('Nenhum monstro por perto');
+  pet.fight = true; pet.target = e; play('snake', .8);
+  if (P.skillCd <= 0){ P.skillCd = 5; snake.attack({ x:e.x, z:e.z }); play('skill', .4, 1.2); P.hitQueue.push({ t:.3, dmg:25 + lvl()*3 + stageOf(data.xp)*6, target:e, pet:true }); }
+}
+function petHurt(dmg, from){
+  if (!petAlive()) return;
+  dmg *= .7; pet.hp -= dmg; float(snake.pos.x, 1.8, snake.pos.z, '-' + Math.round(dmg), '#ff9a5c');
+  if (pet.hp > 0) return;
+  pet.hp = 0; pet.down = 20; pet.fight = false; pet.target = null; toast('Seu pet desmaiou! Volta em 20 segundos.'); play('lose', .4);
+}
+function updatePet(dt, t){
+  pet.max = petStats(lvl(), stageOf(data.xp)).hp;
+  if (pet.down > 0){ pet.down -= dt; if (pet.down <= 0){ pet.hp = pet.max*.6; toast('Seu pet acordou'); } }
+  let goal = null;
+  if (pet.fight){
+    let e = pet.target;
+    if (!e || e.gone || !enemies.includes(e) || Math.hypot(e.x-P.pos.x, e.z-P.pos.z) > 22) e = pet.target = nearest(12) || null;
+    if (!e) pet.fight = false;
+    else { pet.a += dt*1.6; const r = e.r + .9 + snake.size; goal = { x:e.x + Math.sin(pet.a)*r, z:e.z + Math.cos(pet.a)*r };
+      if ((pet.cd -= dt) <= 0 && Math.hypot(e.x-snake.pos.x, e.z-snake.pos.z) < e.r + 2.4 + snake.size*3){ pet.cd = 1.4; snake.attack({ x:e.x, z:e.z }); P.hitQueue.push({ t:.2, dmg:petStats(lvl(), stageOf(data.xp)).dmg, target:e, pet:true }); } }
+  } else if (petAlive()) pet.hp = Math.min(pet.max, pet.hp + dt*pet.max*(enemies.some(e => !e.gone && e.aggro > 0) ? .02 : .12));
+  snake.update(dt, t, P.pos, P.face, goal);
+  snake.group.rotation.z = petAlive() ? 0 : .12;
+}
 
 // r = tamanho do corpo, h = altura da barra de vida
 const TYPES = {
@@ -148,7 +185,7 @@ function place(x, z, face = Math.PI){
   shots.forEach(o => o.obj.removeFromParent()); shots = []; drops.forEach(d => d.obj.removeFromParent()); drops = [];
   enemies.filter(e => e.type === 'rival').forEach(removeEnemy); enemies = enemies.filter(e => e.type !== 'rival');
   P.pos.set(x,0,z); P.face = yaw = face; stream(99);
-  snake && snake.place(x + 1.4, z + 1); reveal(x, z); enterBiome(biomeAt(x,z));
+  snake && snake.place(x + 1.4, z + 1); setCrouch(false); pet.fight = false; pet.target = null; reveal(x, z); enterBiome(biomeAt(x,z));
 }
 function enterBiome(id){
   area.id = id; if (mode === 'play') quest('reach', id); const A = AREAS[id]; $('ban-t').textContent = A.nome; $('ban-s').textContent = A.sub; $('banner').classList.add('on'); setTimeout(() => $('banner').classList.remove('on'), 2300);
@@ -159,12 +196,51 @@ function loadWorld(){
     npcActors.push({ ...n, hero:h, group:h.group, label:makeLabel(n.nome, false, '#ffd666') }); }
   const h = new Hero('barbarian', 5, 2.1); h.group.position.set(-4.5, ground(-4.5,70), 70); h.group.rotation.y = 1.2; scene.add(h.group);
   npcActors.push({ id:'rival', x:-4.5, z:70, hero:h, group:h.group, label:makeLabel('Caio · ovo dourado', false, '#ff9d5c'), use:'Desafiar (PvP)' });
+  buildPortals(area.group, area.obstacles); chests = buildChests(area.group);
+  for (const d of DUNGEONS) npcActors.push({ id:'dg', d, x:d.x, z:d.z, group:d.group, top:5.2, label:makeLabel(`${d.nome} · Nv ${d.lv}+`, false, '#8fe0ff'), use:'Entrar na masmorra' });
   npcActors.forEach(n => n.group.visible = false);
+}
+/* ---------- masmorras e baús ---------- */
+let chests = [], run = null;
+function startDungeon(d, floor){
+  if (run) return toast('Você já está numa masmorra');
+  const n = floor ?? data.dungeons?.[d.id] ?? 0;
+  run = { d, floor:n, wave:0, wait:2, team:party.size, list:[] };
+  toast(`${d.nome} · andar ${n+1}. Fique perto do portal!`); play('invite', .8);
+  if (floor === undefined) for (const id of party) social.send(id, 'masmorra', { d:d.id, floor:n });
+}
+function endDungeon(){ if (!run) return; for (const e of run.list) if (enemies.includes(e)){ removeEnemy(e); enemies = enemies.filter(x => x !== e); } run = null; }
+function updateDungeon(dt){
+  for (const c of chests){ c.group.visible = !hidden(c.x, c.z, 2) && !((data.chests?.[c.i] || 0) > Date.now()); }
+  if (!run) return;
+  const { d } = run;
+  if (Math.hypot(P.pos.x-d.x, P.pos.z-d.z) > 30){ endDungeon(); return toast('Você saiu da masmorra'); }
+  if (run.list.some(e => !e.gone)) return;
+  if ((run.wait -= dt) > 0) return;
+  if (run.wave === 3){
+    const lv = d.lv + run.floor*3, coins = Math.round((60 + lv*14)*(run.team ? 1.5 : 1));
+    data.coins += coins; data.dungeons ||= {}; data.dungeons[d.id] = Math.max(data.dungeons[d.id] || 0, run.floor + 1);
+    for (let i = 0; i < 3 + (run.team ? 1 : 0); i++) dropAt(d.x + Math.sin(i*1.8)*3, d.z + Math.cos(i*1.8)*3, { item:Items.loot(lv + 4, i === 0) });
+    feed(Math.round(80 + lv*25)); quest('dungeon', d.id); toast(`Masmorra vencida! +${coins} moedas. Andar ${run.floor+2} liberado.`); play('win', .9); run = null; save(); return;
+  }
+  run.wave++; run.wait = 2.5; const boss = run.wave === 3, count = boss ? 3 : 2 + run.wave + (run.team ? 2 : 0);
+  for (let i = 0; i < count; i++){
+    const a = i*2.4 + run.wave, type = boss && i === 0 ? d.boss : d.pool[(i + run.wave) % d.pool.length], e = makeEnemy(type, d.x + Math.sin(a)*(7 + i%3*2), d.z + Math.cos(a)*(7 + i%3*2));
+    const lv = d.lv + run.floor*3, k = (1 + (lv - e.lv)*.1) * (run.team ? 1.4 : 1), up = Math.max(.5, k);
+    e.lv = lv; e.max = e.hp = Math.round(e.hp*up*(boss && i === 0 ? .7 : 1)); e.dmg = Math.round(e.dmg*Math.max(.6, 1 + (up-1)*.5)); e.dg = true; e.aggro = 600; e.hx = d.x; e.hz = d.z; e.chunk = 'dg';
+    e.label.firstChild.textContent = `${e.nome} · Nv ${lv}`; run.list.push(e);
+  }
+  toast(boss ? 'Chefe!' : `Onda ${run.wave} de 3`); play(boss ? 'roar' : 'growl', .6);
+}
+function openChest(c){
+  data.chests ||= {}; if ((data.chests[c.i] || 0) > Date.now()) return;
+  const lv = Math.max(1, lvl()), coins = 25 + lv*6; data.chests[c.i] = Date.now() + 600000; data.coins += coins;
+  dropAt(c.x + 1.2, c.z + .6, { item:Items.loot(lv + 2) }); play('chest', .8); toast(`Baú escondido! +${coins} moedas`); save();
 }
 function travel(to){ const A = AREAS[to]; place(A.x*.82, A.z*.82, Math.atan2(A.x, A.z)); }
 
 /* ---------- missões ---------- */
-function quest(type, goal){ for (const m of Quests.event(type, goal, lvl())){ toast(`Missão pronta: ${m.title}. Abra o caderno 📓 para receber.`); play('invite', .7); } hudT = 0; }
+function quest(type, goal, friend){ for (const m of Quests.event(type, goal, lvl(), friend)){ toast(`Missão pronta: ${m.title}. Abra o caderno 📓 para receber.`); play('invite', .7); } hudT = 0; }
 function claim(id){
   if (Quests.active().find(m => m.id === id)?.reward.item && data.bag.length >= 20) return toast('Mochila cheia: libere um espaço');
   const r = Quests.finish(id); if (!r) return;
@@ -174,7 +250,7 @@ function claim(id){
 }
 function openQuests(){
   openModal('Caderno de missões', b => {
-    b.append(el('p', 'Tudo aqui é opcional. Você pode levar até 4 de uma vez.', 'note'));
+    b.append(el('p', party.size ? '👥 Você está em grupo: caçadas aceitas agora pedem mais, pagam o dobro e contam o que o grupo matar.' : 'Tudo aqui é opcional. Até 4 de uma vez. Chame um amigo (botão 👥) para missões em grupo.', 'note'));
     const card = (m, ...buttons) => { const r = el('div', undefined, 'item quest' + (m.id[0] === 'h' ? ' epico' : '')), tx = el('span');
       const gain = [`${m.reward.coins} 🪙`, m.reward.xp && `${m.reward.xp} essência`, m.reward.item && Items.info(m.reward.item).nome].filter(Boolean).join(' · ');
       tx.append(el('b', m.title), el('small', m.text + (m.have !== undefined ? ` (${Math.min(m.have, m.need)}/${m.need})` : '')), el('small', 'Prêmio: ' + gain)); r.append(tx, ...buttons); return r; };
@@ -183,7 +259,7 @@ function openQuests(){
     for (const m of mine) b.append(card(m, Quests.isReady(m) ? btn('Receber', () => claim(m.id), 'primary') : btn(Quests.pinned()?.id === m.id ? '📌' : 'Seguir', () => { Quests.pin(m.id); hudT = 0; openQuests(); }),
       btn('✕', () => { Quests.drop(m.id); hudT = 0; openQuests(); })));
     b.append(el('h3', 'Disponíveis'));
-    for (const m of Quests.offered(lvl())) b.append(card(m, btn('Aceitar', () => { if (!Quests.accept(m)) return toast('Termine ou solte uma missão antes'); if (m.type === 'level') quest('level'); if (m.type === 'reach' && area.id === m.goal) quest('reach', m.goal); hudT = 0; openQuests(); }, 'primary')));
+    for (const m of Quests.offered(lvl())) b.append(card(m, btn('Aceitar', () => { if (!Quests.accept(m, party.size > 0)) return toast('Termine ou solte uma missão antes'); if (m.type === 'level') quest('level'); if (m.type === 'reach' && area.id === m.goal) quest('reach', m.goal); hudT = 0; openQuests(); }, 'primary')));
   });
 }
 
@@ -195,6 +271,13 @@ function float(x, y, z, text, color){
 // diferença de nível pesa: o fraco bate pouco no forte e apanha muito mais
 const weak = gap => Math.max(.08, 1/(1 + gap*.28));
 const strong = gap => 1 + Math.min(12, Math.max(0, gap))*.14;
+// agachado atrás de pedra ou árvore, o monstro não te vê
+function covered(e){
+  if (!P.crouch) return false;
+  const dx = P.pos.x-e.x, dz = P.pos.z-e.z, q = dx*dx + dz*dz;
+  return area.obstacles.some(o => { if (o.ghost || o.r < .6 || q < .1) return false; const k = ((o.x-e.x)*dx + (o.z-e.z)*dz)/q; return k > .1 && k < .97 && Math.hypot(e.x + dx*k - o.x, e.z + dz*k - o.z) < o.r; });
+}
+function setCrouch(on){ if (on && (!canAct() || P.y > 0)) return; P.crouch = on; if (hero) hero.crouching = on; $('b-crouch').classList.toggle('on', on); }
 const nearest = range => enemies.filter(e => !e.gone).map(e => [Math.hypot(e.x-P.pos.x, e.z-P.pos.z) - e.r, e]).filter(a => a[0] < range).sort((a,b) => a[0]-b[0])[0]?.[1];
 function canAct(){ return mode === 'play' && !hero.dead && !isEditing() && $('modal').classList.contains('hidden') && !traveling; }
 // três golpes em sequência; o terceiro é mais forte. No ar, vira um golpe de cima pra baixo.
@@ -206,6 +289,7 @@ const COMBOS = {
 const staff = () => equipped('weapon') ? equipped('weapon').base === 'cajado' : data.look.weapon === 'staff';
 function attack(){
   if (!canAct() || P.atkCd > 0 || P.slam) return;
+  if (P.crouch) setCrouch(false);
   const dmg = 16 + lvl()*1.6 + stageOf(data.xp)*2 + gear('atk'), style = weaponStyle(), mage = style === 'magic';
   const e = mage ? aimed(15) : nearest(3.6);
   if (e) P.face = Math.atan2(e.x-P.pos.x, e.z-P.pos.z); else if (!touch) P.face = yaw;
@@ -242,15 +326,9 @@ function updateShots(dt){
     o.obj.removeFromParent(); shots.splice(shots.indexOf(o), 1);
   }
 }
-function skill(){
-  if (!canAct() || P.skillCd > 0) return;
-  const e = nearest(9); if (!e) return toast('Nenhum alvo por perto');
-  P.skillCd = 5; snake.attack({ x:e.x, z:e.z }); play('snake', .8); play('skill', .4, 1.2);
-  P.hitQueue.push({ t:.3, dmg:35 + lvl()*4 + stageOf(data.xp)*6, target:e });
-}
 function jump(){
   if (!canAct() || P.y > 0 || P.dodge > 0) return;
-  P.vy = 8.4; P.y = .01; hero.jump(); dust.puff(P.pos.x, P.pos.z, 4, .35); play('jump', .4);
+  setCrouch(false); P.vy = 8.4; P.y = .01; hero.jump(); dust.puff(P.pos.x, P.pos.z, 4, .35); play('jump', .4);
 }
 function dodge(){ if (!canAct() || P.dodgeCd > 0) return; P.dodgeCd = 1.4; P.dodge = .28; P.invul = .45; hero.act('Dodge_Forward', .35, 1.4); dust.puff(P.pos.x, P.pos.z, 5, .45); play('dodge', .6); }
 const POT_CD = 14, POT_MAX = 5, potPrice = () => 40 + (lvl()-1)*3;
@@ -262,18 +340,19 @@ function potion(){
   const gain = Math.round(P.maxHp*.35);
   data.potions--; P.potCd = POT_CD; P.heal = gain; P.healRate = gain/3; float(P.pos.x, 2.4, P.pos.z, '+' + gain, '#6dff9c'); play('drink', .7); save();
 }
-function damageEnemy(e, dmg){
+function damageEnemy(e, dmg, byPet){
   if (e.gone) return;
   const crit = Math.random() < .15, gap = Math.max(0, e.lv - lvl()), v = Math.max(1, Math.round(dmg*weak(gap)*(crit ? 1.8 : 1)*(.9 + Math.random()*.2)));
   e.hp -= v; float(e.x, e.h*.7, e.z, (crit ? '💥 ' : '') + v, crit ? '#ffd23e' : '#fff'); play(crit ? 'crit' : 'hit', at(e.x, e.z, crit ? .85 : .65));
   // quem apanha passa a perseguir, mesmo de longe
   e.aggro = 9;
+  if (!byPet && pet.fight) pet.target = e;
   const a = Math.atan2(e.x-P.pos.x, e.z-P.pos.z), firm = e.boss || gap >= 3, kb = firm ? 0 : (crit ? 4 : 2.2);
   e.kx = Math.sin(a)*kb; e.kz = Math.cos(a)*kb; e.hit = 1; if (!firm && e.stunCd <= 0){ e.stun = .18; e.stunCd = 2.5; }
   dust.puff(e.x - Math.sin(a)*e.r, e.z - Math.cos(a)*e.r, crit ? 8 : 4, .35, .12);
-  shake(crit ? .34 : .2); freeze = Math.max(freeze, crit ? .09 : .045);
+  if (!byPet){ shake(crit ? .34 : .2); freeze = Math.max(freeze, crit ? .09 : .045); }
   if (e.hp > 0){ if (e.hero && !e.wind) e.hero.act('Hit_A', .3, 1.5); return; }
-  shake(e.boss ? .7 : .15); freeze = Math.max(freeze, e.boss ? .16 : .06); e.dying = .35; e.gone = e.boss ? 90 : 18; if (e.id) slain.set(e.id, clockT + e.gone); e.wind = 0; e.label.style.display = 'none'; data.kills++; quest('kill', e.type);
+  shake(e.boss ? .7 : .15); freeze = Math.max(freeze, e.boss ? .16 : .06); e.dying = .35; e.gone = e.dg ? 998 : e.boss ? 90 : 18; if (e.id) slain.set(e.id, clockT + e.gone); e.wind = 0; e.label.style.display = 'none'; data.kills++; quest('kill', e.type); for (const id of party) social.send(id, 'abate', { k:e.type });
   if (e.hero) e.hero.die();
   play('die', at(e.x, e.z, e.boss ? .9 : .55), e.boss ? .7 : 1.15);
   if (e.type === 'rival'){ endDuel(true); return; }
@@ -281,7 +360,7 @@ function damageEnemy(e, dmg){
   data.coins += Math.max(1, Math.round(e.coin*.6));
   dropAt(e.x, e.z, { essence:e.xp });
   if (e.boss) dropAt(e.x+1, e.z, { item:Items.loot(e.lv, true) });
-  else if (Math.random() < .4) dropAt(e.x+.8, e.z+.4, { item:Items.loot(e.lv) });
+  else if (Math.random() < (e.lv < 8 ? .28 : .42)) dropAt(e.x+.8, e.z+.4, { item:Items.loot(e.lv) });
   save();
 }
 function dropAt(x, z, what){
@@ -296,9 +375,9 @@ function dropAt(x, z, what){
   drops.push({ obj, x, z, what, t:0 });
 }
 function feed(n){
-  const before = stageOf(data.xp), was = lvl(); data.xp += n; float(P.pos.x, 2.6, P.pos.z, `🐍 +${n}`, '#d8a8ff'); play('essence', .5);
+  const before = stageOf(data.xp), was = lvl(); data.xp += n; float(P.pos.x, 2.6, P.pos.z, `✨ +${n}`, '#d8a8ff'); play('essence', .5);
   if (lvl() > was){ P.maxHp = maxHp(); P.hp = P.maxHp; float(P.pos.x, 3.1, P.pos.z, `⬆️ Nível ${lvl()}`, '#ffe45a'); play('levelup', .7); quest('level'); }
-  if (stageOf(data.xp) > before){ newSnake(); shake(.4); toast(`Sua cobrinha evoluiu: ${STAGES[stageOf(data.xp)].nome}!`); play('evolve', .9, 1, .25); }
+  if (stageOf(data.xp) > before){ newSnake(); shake(.4); toast(data.petKind === 'cobra' ? `Sua cobrinha evoluiu: ${STAGES[stageOf(data.xp)].nome}!` : `Seu ${PETS[data.petKind]} ficou maior e mais forte!`); play('evolve', .9, 1, .25); }
 }
 function collect(d){
   if (d.what.essence){
@@ -323,7 +402,7 @@ function hurtPlayer(dmg, from){
   P.hp -= dmg; float(P.pos.x, 2.2, P.pos.z, '-' + Math.round(dmg), '#ff5d6e'); play('hurt', .8);
   $('hurt').style.opacity = .7; setTimeout(() => $('hurt').style.opacity = 0, 180); P.invul = .25;
   if (P.hp > 0) return;
-  P.hp = 0; P.heal = 0;
+  P.hp = 0; P.heal = 0; setCrouch(false); pet.fight = false; pet.target = null;
   if (duel){ endDuel(false); return; }
   hero.die();
   const lost = biomeAt(P.pos.x, P.pos.z) === 'cidade' ? 0 : data.bag.length; if (lost) data.bag = [];
@@ -333,7 +412,7 @@ function hurtPlayer(dmg, from){
     body.append(btn('Voltar para a cidade', respawn, 'primary big'));
   }, true), 900);
 }
-function respawn(){ closeModal(); hero.revive(); P.hp = P.maxHp; place(0, 5); save(); }
+function respawn(){ closeModal(); hero.revive(); P.hp = P.maxHp; endDungeon(); petReset(); place(0, 5); save(); }
 
 function startDuel(){
   if (duel || enemies.some(e => e.type === 'rival')) return;
@@ -363,6 +442,7 @@ function itemRow(id, ...actions){
   img.src = Items.icon(id); img.alt = ''; tx.append(el('b', it.nome), el('small', id === 'potion' ? 'Cura 35% em 3s' : [Items.stats(it), it.lv > 1 ? `Nv ${it.lv}` : '', `${it.value} 🪙`].filter(Boolean).join(' · ')));
   r.append(img, tx, ...actions.filter(Boolean)); return r;
 }
+function grid(b){ const g = el('div', undefined, 'grid'); b.append(g); return g; }
 function refit(){ const hp = P.maxHp; P.maxHp = maxHp(); P.hp = Math.max(1, Math.min(P.maxHp, P.hp + Math.max(0, P.maxHp - hp))); newHero(); hero.group.position.set(P.pos.x, ground(P.pos.x,P.pos.z), P.pos.z); save(); }
 function equip(k){
   const id = data.bag[k], it = Items.info(id); if (it.lv > lvl()) return toast(`Precisa de nível ${it.lv}`);
@@ -372,9 +452,9 @@ function unequip(slot){ if (data.bag.length >= 20) return toast('Mochila cheia')
 function openBag(){
   openModal('Mochila', b => {
     b.append(el('h3', 'Equipado'), el('p', `⚔️ +${gear('atk')}  🛡️ +${gear('def')}  ❤️ +${gear('hp')}`, 'note'));
-    for (const slot in Items.SLOTS) if (data.equip[slot]) b.append(itemRow(data.equip[slot], btn('Tirar', () => unequip(slot))));
+    const eqg = grid(b); for (const slot in Items.SLOTS) if (data.equip[slot]) eqg.append(itemRow(data.equip[slot], btn('Tirar', () => unequip(slot))));
     b.append(el('h3', `Guardado com você (${data.bag.length}/20)`), el('p', 'Se morrer fora da cidade, perde o que não estiver equipado.', 'note'));
-    data.bag.forEach((id, k) => b.append(itemRow(id, Items.SLOTS[Items.info(id).slot] ? btn('Usar', () => equip(k), 'primary') : null)));
+    const bg = grid(b); data.bag.forEach((id, k) => bg.append(itemRow(id, Items.SLOTS[Items.info(id).slot] ? btn('Usar', () => equip(k), 'primary') : null)));
     if (!data.bag.length) b.append(el('p', 'Vazia. Cace monstros para achar itens.'));
   });
 }
@@ -383,7 +463,7 @@ function openBank(){
   openModal('Baú seguro', b => {
     b.append(btn(`Guardar tudo (${data.bag.length})`, () => { data.bank.push(...data.bag); data.bag = []; save(); openBank(); }, 'primary'));
     b.append(el('p', `Guardado: ${data.bank.length} item(ns)`, 'note'));
-    data.bank.slice(0, 60).forEach((id, k) => b.append(itemRow(id, btn('Pegar', () => { if (data.bag.length >= 20) return toast('Mochila cheia'); data.bank.splice(k,1); data.bag.push(id); save(); openBank(); }))));
+    const kg = grid(b); data.bank.slice(0, 60).forEach((id, k) => kg.append(itemRow(id, btn('Pegar', () => { if (data.bag.length >= 20) return toast('Mochila cheia'); data.bank.splice(k,1); data.bag.push(id); save(); openBank(); }))));
   });
 }
 const shop = { tab:'buy', base:'espada', rar:0 };
@@ -394,7 +474,7 @@ function openMarket(){
     b.append(el('p', `Seu saldo: ${data.coins} 🪙 (moeda do jogo) · ${Items.TOTAL} itens no jogo`, 'note'), tabs);
     if (shop.tab === 'sell'){
       if (!data.adult) return b.append(el('p', '🔒 Vender é liberado só para maiores de 18 anos.'));
-      data.bag.forEach((id, k) => b.append(itemRow(id, btn('Vender', () => { data.bag.splice(k,1); data.coins += Items.info(id).value; save(); openMarket(); }))));
+      const sg = grid(b); data.bag.forEach((id, k) => sg.append(itemRow(id, btn(`Vender +${Items.info(id).value} 🪙`, () => { data.bag.splice(k,1); data.coins += Items.info(id).value; save(); openMarket(); }))));
       if (!data.bag.length) b.append(el('p', 'Nada na mochila para vender.'));
       return;
     }
@@ -404,8 +484,8 @@ function openMarket(){
     chips(bases, Object.entries(Items.BASES).filter(([, v]) => Items.SLOTS[v.slot]).map(([id, v]) => [id, v.nome]), shop.base, k => go('base', k));
     chips(rars, [[0,'Comum'],[1,'Incomum'],[2,'Raro']], shop.rar, k => go('rar', k));
     b.append(bases, rars, el('p', 'Épicos e lendários só caindo de monstro.', 'note'));
-    Items.MATS.forEach((m, i) => { const id = Items.key(shop.base, i, shop.rar), it = Items.info(id), locked = it.lv > lvl() + 4;
-      b.append(itemRow(id, btn(locked ? `🔒 Nv ${it.lv}` : `${it.price} 🪙`, () => {
+    const mg = grid(b); Items.MATS.forEach((m, i) => { const id = Items.key(shop.base, i, shop.rar), it = Items.info(id), locked = it.lv > lvl() + 4;
+      mg.append(itemRow(id, btn(locked ? `🔒 Nv ${it.lv}` : `${it.price} 🪙`, () => {
         if (locked) return toast(`Libera perto do nível ${it.lv}`); if (data.coins < it.price) return toast('Moedas insuficientes');
         if (data.bag.length >= 20) return toast('Mochila cheia'); data.coins -= it.price; data.bag.push(id); save(); play('coin', .6); toast('Comprado! Equipe na mochila.'); openMarket(); }))); });
   });
@@ -415,7 +495,7 @@ function chips(box, list, current, onPick){
     b.append(label); b.classList.toggle('on', key === current); return b; }));
 }
 /* ---------- criador de boneco ---------- */
-const TABS = [['skin','Pele'],['head','Cabeça'],['hair','Cabelo'],['torso','Roupa'],['arms','Braços'],['legs','Pernas'],['hat','Chapéu'],['cape','Capa'],['weapon','Arma'],['shield','Escudo']];
+const TABS = [['skin','Pele'],['head','Cabeça'],['hair','Cabelo'],['torso','Roupa'],['arms','Braços'],['legs','Pernas'],['hat','Chapéu'],['cape','Capa'],['weapon','Arma'],['shield','Escudo'],['pet','Pet']];
 const COLORABLE = ['head','torso','arms','legs','hat','cape'];
 let edit = null;   // { tab, done, spin }
 function openEditor(done){
@@ -443,9 +523,10 @@ function drawEditor(){
   const opts = $('e-opts'), cols = $('e-colors'); opts.replaceChildren(); cols.replaceChildren();
   if (t === 'skin') swatches(opts, SKINS, L.skin, i => change(l => l.skin = i));
   else if (t === 'hair') swatches(opts, HAIRS, L.hair, i => change(l => l.hair = i));
+  else if (t === 'pet') chips(opts, Object.entries(PETS), data.petKind, k => { data.petKind = k; save(); if (snake) newSnake(); drawEditor(); play('click', .4); });
   else chips(opts, PARTS[t].map(p => [p.id, p.nome]), L[t], k => change(l => { l[t] = k; if (t === 'hat' && k !== 'none' && l.head === 'hooded') l.head = 'rogue'; if (t === 'head' && k === 'hooded') l.hat = 'none'; }));
   if (COLORABLE.includes(t) && L[t] !== 'none') swatches(cols, COLORS.map(c => c.chip), L.colors[t] || 0, i => change(l => l.colors[t] = i));
-  $('e-hint').textContent = t === 'weapon' ? 'A arma muda o jeito de atacar. Cajado e varinha lançam feitiços.' : cols.childElementCount ? 'Cor da peça (a primeira é a original)' : '';
+  $('e-hint').textContent = t === 'pet' ? 'Todos têm a mesma força e viram um bichão gigante. Escolha o que você curte.' : t === 'weapon' ? 'A arma muda o jeito de atacar. Cajado e varinha lançam feitiços.' : cols.childElementCount ? 'Cor da peça (a primeira é a original)' : '';
 }
 $('e-ok').onclick = closeEditor;
 $('e-rand').onclick = () => change(() => data.look = random());
@@ -453,6 +534,8 @@ $('e-rand').onclick = () => change(() => data.look = random());
 function openSettings(){
   openModal('Opções', b => {
     b.append(btn('✋ Personalizar botões (HUD)', () => { closeModal(); keys.clear(); resetJoy(); startEdit(); }, 'primary'));
+    if (touch){ const j = el('div', undefined, 'chips'); chips(j, [['fixo','Fixo no lugar'],['livre','Livre (aparece onde tocar)']], data.joyMode, k => { data.joyMode = k; save(); applyHud(); openSettings(); }); b.append(el('p','Analógico','note'), j); }
+    b.append(btn('🎓 Ver o tutorial de novo', () => { closeModal(); tutorial(0); }));
     const q = el('div', undefined, 'chips');
     chips(q, [['auto','Auto'],['baixa','Leve'],['media','Média'],['alta','Bonita']], data.quality, k => { data.quality = k; save(); setQuality(); openSettings(); });
     b.append(el('p','Gráficos (se travar, use Leve)','note'), q);
@@ -466,6 +549,7 @@ function openSettings(){
     }
     const sens = el('input'); sens.type = 'range'; sens.min = .4; sens.max = 2.2; sens.step = .1; sens.value = data.sens || 1; sens.oninput = () => { data.sens = +sens.value; save(); };
     b.append(el('p', touch ? 'Sensibilidade da câmera (arraste na tela para girar)' : 'Sensibilidade do mouse', 'note'), sens);
+    b.append(el('p','Ícones: game-icons.net (CC BY 3.0)','note'));
     let armed = false; const r = btn('Apagar progresso', () => { if (!armed){ armed = true; r.textContent = 'Toque de novo para apagar tudo'; return; } wipe(); location.reload(); });
     b.append(r);
   });
@@ -478,6 +562,8 @@ function use(){
   else if (n.id === 'bau') openBank();
   else if (n.id === 'roupa') openEditor();
   else if (n.id === 'rival') startDuel();
+  else if (n.id === 'dg') startDungeon(n.d);
+  else if (n.id === 'chest') openChest(n.c);
 }
 
 /* ---------- controles ---------- */
@@ -485,10 +571,11 @@ const keys = new Set(), joy = { x:0, y:0, id:null };
 function resetJoy(){ joy.x = joy.y = 0; joy.id = null; $('knob').style.transform = ''; }
 // cada ação tem uma tecla (ou botão do mouse) que dá para trocar nas opções
 const ACTIONS = [['up','Andar para frente','KeyW'], ['down','Andar para trás','KeyS'], ['left','Andar para a esquerda','KeyA'], ['right','Andar para a direita','KeyD'],
-  ['attack','Atacar','Mouse0'], ['block','Defender / coletar','Mouse2'], ['jump','Pular','Space'], ['dodge','Esquivar','ShiftLeft'],
-  ['skill','Ataque da cobra','KeyF'], ['potion','Usar poção','KeyQ'], ['use','Interagir / coletar','KeyE'], ['bag','Mochila','KeyI'], ['map','Mapa','KeyM']];
+  ['attack','Atacar (ou clique esquerdo)','KeyF'], ['crouch','Agachar','Space'], ['block','Defender / coletar','Mouse2'], ['jump','Pular','KeyC'], ['dodge','Esquivar','ShiftLeft'],
+  ['skill','Pet: atacar / voltar','KeyR'], ['potion','Usar poção','KeyQ'], ['use','Interagir / coletar','KeyE'], ['bag','Mochila','KeyI'], ['map','Mapa','KeyM']];
+if (data.keysV !== 3){ data.keys = null; data.keysV = 3; }   // controles novos
 const KEYS = Object.assign(Object.fromEntries(ACTIONS.map(a => [a[0], a[2]])), data.keys);
-const ALT = { ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right', KeyJ:'attack', KeyK:'skill' };
+const ALT = { Mouse0:'attack', ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right', KeyJ:'attack', KeyK:'skill', ControlLeft:'crouch' };
 const actionOf = code => ACTIONS.find(a => KEYS[a[0]] === code)?.[0] || ALT[code];
 const NAMES = { Mouse0:'Botão esquerdo', Mouse1:'Botão do meio', Mouse2:'Botão direito', Space:'Espaço', ShiftLeft:'Shift', ControlLeft:'Ctrl', AltLeft:'Alt' };
 function keyName(c){ return NAMES[c] || c.replace(/^(Key|Digit)/, '').replace('Arrow', 'Seta '); }
@@ -502,9 +589,10 @@ function bind(c){
 function start(a){
   if (a === 'up' || a === 'down' || a === 'left' || a === 'right') return keys.add(a);
   if (a === 'block'){ if (nearUse && canAct()) return use(); blockHold = true; return; }
-  ({ attack, jump, dodge, skill, potion, use, bag:() => mode === 'play' && canAct() && openBag(), map:() => mode === 'play' && canAct() && openMap() })[a]?.();
+  if (a === 'crouch') return setCrouch(true);
+  ({ attack, jump, dodge, skill:petCommand, potion, use, bag:() => mode === 'play' && canAct() && openBag(), map:() => mode === 'play' && canAct() && openMap() })[a]?.();
 }
-function stop(a){ keys.delete(a); if (a === 'block') blockHold = false; }
+function stop(a){ keys.delete(a); if (a === 'block') blockHold = false; if (a === 'crouch') setCrouch(false); }
 addEventListener('keydown', e => {
   if (waiting){ e.preventDefault(); if (!e.repeat) bind(code(e)); return; }
   if (e.target.tagName === 'INPUT' && e.target.type !== 'range' || isEditing()) return;
@@ -529,7 +617,12 @@ addEventListener('mousemove', e => {
 });
 // no celular: arrastar o dedo na tela (fora dos botões) gira a câmera
 let look = null;
-$('game').addEventListener('pointerdown', e => { if ((e.pointerType !== 'mouse' || mode === 'edit') && !look) look = { id:e.pointerId, x:e.clientX, y:e.clientY }; });
+$('game').addEventListener('pointerdown', e => {
+  if (data.joyMode === 'livre' && e.pointerType !== 'mouse' && mode === 'play' && !isEditing() && joy.id === null && e.clientX < innerWidth*.45){
+    const el = document.querySelector('.joy'); el.style.left = e.clientX + 'px'; el.style.top = e.clientY + 'px'; joy.id = e.pointerId; joyMove(e); return; }
+  if ((e.pointerType !== 'mouse' || mode === 'edit') && !look) look = { id:e.pointerId, x:e.clientX, y:e.clientY }; });
+addEventListener('pointermove', e => { if (data.joyMode === 'livre' && e.pointerId === joy.id) joyMove(e); });
+for (const t of ['pointerup','pointercancel']) addEventListener(t, e => { if (data.joyMode === 'livre' && e.pointerId === joy.id){ resetJoy(); applyHud(); } });
 addEventListener('pointermove', e => { if (!look || e.pointerId !== look.id) return; if (mode === 'edit'){ edit.spin += (e.clientX - look.x)*.012; look.x = e.clientX; return; } if (mode !== 'play' || isEditing()) return; turnCamera(e.clientX - look.x, e.clientY - look.y, .008); look.x = e.clientX; look.y = e.clientY; });
 for (const t of ['pointerup','pointercancel']) addEventListener(t, e => { if (look && e.pointerId === look.id) look = null; });
 addEventListener('keyup', e => { const a = actionOf(code(e)); if (a) stop(a); });
@@ -545,7 +638,7 @@ jel.addEventListener('pointerdown', e => { if (isEditing()) return; joy.id = e.p
 jel.addEventListener('pointermove', e => { if (e.pointerId === joy.id) joyMove(e); });
 for (const t of ['pointerup','pointercancel','lostpointercapture']) jel.addEventListener(t, e => { if (e.pointerId === joy.id) resetJoy(); });
 const press = (id, fn) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); if (!isEditing()) fn(); });
-press('b-atk', attack); press('b-skill', skill); press('b-dodge', dodge); press('b-jump', jump); press('b-pot', potion);
+press('b-atk', attack); press('b-skill', petCommand); press('b-crouch', () => setCrouch(!P.crouch)); press('b-dodge', dodge); press('b-jump', jump); press('b-pot', potion);
 const tap = (id, fn) => $(id).addEventListener('click', () => { if (!isEditing()) fn(); });
 // pointerup: funciona mesmo com o outro dedo segurando o analógico
 $('b-use').addEventListener('pointerup', () => { if (!isEditing()) use(); }); tap('b-bag', openBag); tap('b-quest', openQuests); tap('b-track', openQuests); $('mini').addEventListener('pointerup', () => { if (!isEditing() && canAct()) openMap(); }); tap('b-cfg', openSettings);
@@ -566,11 +659,26 @@ function openMap(){
 let online = false, social_open = false;
 function goOnline(){
   if (online) return; online = true;
-  social.start({ scene, toast, makeLabel, hero:() => hero, solid:() => area.obstacles, changed:socialChanged, invite:askInvite });
+  social.start({ scene, toast, makeLabel, hero:() => hero, solid:() => area.obstacles, changed:socialChanged, invite:askInvite, party:onParty });
+}
+const party = new Set();   // quem está fazendo missão com você
+function addFriend(id, name){ data.friends ||= {}; data.friends[id] = name; save(); }
+function ask(title, text, yes, fn){ if (!canAct()) return; openModal(title, b => b.append(el('p', text), btn(yes, fn, 'primary big'), btn('Agora não', closeModal))); }
+const asked = new Set();
+function onParty(id, name, m){
+  if (m.t === 'amizade') ask('Pedido de amizade', `${name} quer ser seu amigo.`, 'Aceitar', () => { addFriend(id, name); social.send(id, 'amigo'); closeModal(); });
+  else if (m.t === 'amigo' && asked.has('a' + id)){ addFriend(id, name); toast(`${name} agora é seu amigo`); }
+  else if (m.t === 'grupo') ask('Convite de grupo', `${name} te chamou para fazer missões junto.`, 'Entrar no grupo', () => { party.add(id); social.send(id, 'grupo-ok'); closeModal(); toast('Você entrou no grupo'); });
+  else if (m.t === 'grupo-ok' && asked.has('g' + id)){ party.add(id); toast(`${name} entrou no seu grupo`); socialChanged(); }
+  else if (!party.has(id)) return;
+  else if (m.t === 'grupo-sai'){ party.delete(id); toast(`${name} saiu do grupo`); }
+  else if (m.t === 'abate' && TYPES[m.k]) quest('kill', m.k, true);
+  else if (m.t === 'masmorra'){ const d = DUNGEONS.find(x => x.id === m.d), f = Math.max(0, Math.min(30, m.floor|0)); if (d) ask('Masmorra em grupo', `${name} entrou na ${d.nome}, andar ${f+1}.`, 'Ir junto', () => { closeModal(); place(d.x*.93, d.z*.93, Math.atan2(d.x, d.z)); startDungeon(d, f); }); }
 }
 function socialChanged(){
+  for (const id of party) if (!social.players.has(id)) party.delete(id);
   const n = social.players.size + 1, s = social.status.s;
-  $('b-online').textContent = s === 'sem' ? '👥 sem conexão' : s === 'ligando' ? '👥 ligando…' : `👥 ${n} online`;
+  $('b-online').innerHTML = svg('people', 'mini-ico') + (s === 'sem' ? ' sem conexão' : s === 'ligando' ? ' ligando…' : ` ${n} online`);
   if (social_open && !$('modal').classList.contains('hidden') && document.activeElement?.tagName !== 'INPUT') openSocial();
 }
 function askInvite(clan, who){
@@ -585,8 +693,12 @@ function openSocial(){
     const clan = social.myClan(), leader = social.isLeader(), here = [...social.players.values()];
     b.append(el('p', social.status.s === 'sem' ? 'Sem conexão agora. Tentando de novo…' : `${here.length + 1} no jogo. Quem abrir o mesmo link aparece aqui.`, 'note'));
     here.forEach(p => { const can = leader && !clan.members[p.id];
-      b.append(Object.assign(el('div', undefined, 'item'), {})); const r = b.lastChild; r.append(el('span', `${social.tag(p.clanName)}${p.name} · Nv ${p.lv}`));
+      b.append(Object.assign(el('div', undefined, 'item'), {})); const r = b.lastChild; r.classList.add('player'); r.append(el('span', `${data.friends?.[p.id] ? '⭐ ' : ''}${social.tag(p.clanName)}${p.name} · Nv ${p.lv}`));
+      if (!data.friends?.[p.id]) r.append(btn('+ Amigo', () => { asked.add('a' + p.id); social.send(p.id, 'amizade'); toast('Pedido enviado'); }));
+      r.append(party.has(p.id) ? btn('Sair do grupo', () => { party.delete(p.id); social.send(p.id, 'grupo-sai'); openSocial(); }) : btn('Chamar pra missão', () => { asked.add('g' + p.id); social.send(p.id, 'grupo'); toast('Convite enviado'); }, 'primary'));
       if (can) r.append(btn(p.invited ? 'Convidado' : 'Convidar', () => { social.invite(p.id); openSocial(); })); });
+    const friends = Object.entries(data.friends || {});
+    if (friends.length){ b.append(el('h3', 'Amigos')); for (const [id, nome] of friends) b.append(el('p', `${social.players.has(id) ? '🟢' : '⚪'} ${nome}`)); }
     if (!clan){
       const name = el('input'); name.maxLength = 18; name.placeholder = 'Nome do clã'; name.id = 'in-clan';
       b.append(el('p','Criar um clã (você vira o líder)','note'), name, btn('Criar clã', () => { if (!social.createClan(name.value)) return toast('Use pelo menos 3 letras'); openSocial(); }, 'primary'));
@@ -639,7 +751,7 @@ function updatePlay(dt, t){
   P.blocking = blockHold && !hero.dead && P.y === 0 && P.dodge <= 0; hero.guard(P.blocking);
   const moving = !hero.dead && len > .12;
   // embalo: arranca e para aos poucos; analógico pela metade = andar
-  const busy = hero.busy > 0 && P.y === 0, max = busy || P.blocking ? 2.2 : 6.2;
+  const busy = hero.busy > 0 && P.y === 0, max = busy || P.blocking || P.crouch ? 2.4 : 6.2;
   const k = 1 - Math.exp(-dt*(moving ? 11 : 14));
   P.vx += ((moving ? mx*max : 0) - P.vx)*k; P.vz += ((moving ? mz*max : 0) - P.vz)*k;
   if (hero.dead) P.vx = P.vz = 0;
@@ -660,19 +772,19 @@ function updatePlay(dt, t){
   if (real > 4 && P.y === 0 && (P.step -= dt) <= 0){ P.step = .17; dust.puff(P.pos.x - Math.sin(P.face)*.3, P.pos.z - Math.cos(P.face)*.3, 1, .15); }
   const before = hero.group.rotation.y, ang = turn(before, P.face, dt*12);
   const curve = dt ? Math.atan2(Math.sin(ang-before), Math.cos(ang-before))/dt : 0;
-  hero.move(real); hero.lean(P.y > 0 ? .08 : speed/6.2*.13, THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
+  hero.move(real); hero.lean(P.crouch ? .34 : P.y > 0 ? .08 : speed/6.2*.13, THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
   hero.group.position.set(P.pos.x, ground(P.pos.x,P.pos.z) + P.y, P.pos.z); hero.group.rotation.y = ang; hero.update(dt);
   for (const h of P.hitQueue) h.t -= dt;
   for (const h of P.hitQueue.filter(h => h.t <= 0)){
     if (hero.dead) break;
     if (h.spell) cast(h.spell);
-    else if (h.target){ if (enemies.includes(h.target)) damageEnemy(h.target, h.dmg); }
+    else if (h.target){ if (enemies.includes(h.target)) damageEnemy(h.target, h.dmg, h.pet); }
     else enemies.slice().forEach(e => { const dx = e.x-P.pos.x, dz = e.z-P.pos.z, d = Math.hypot(dx,dz);
       if (d < h.range + e.r && (h.around || d < 1.2 + e.r || Math.cos(Math.atan2(dx,dz) - P.face) > .2)) damageEnemy(e, h.dmg); });
   }
   P.hitQueue = P.hitQueue.filter(h => h.t > 0);
   updateShots(dt);
-  snake.update(dt, t, P.pos, P.face);
+  updatePet(dt, t); updateDungeon(dt);
 
   for (const e of enemies.slice()){
     const off = !e.gone && hidden(e.x, e.z, e.r);
@@ -681,18 +793,22 @@ function updatePlay(dt, t){
     // corpo não atravessa corpo
     if (!e.gone && P.y < e.h*.45){ const dx = P.pos.x-e.x, dz = P.pos.z-e.z, m = e.r + .4, d = Math.hypot(dx,dz); if (d < m && d > .001){ walk(P.pos, dx/d*(m-d), dz/d*(m-d), .45, feet()); } }
     if (e.gone){ e.gone -= dt; e.hero?.update(dt);
+      if (e.dg && e.gone < 997){ removeEnemy(e); enemies = enemies.filter(x => x !== e); continue; }
       if (!e.hero){ if (e.dying > 0){ e.dying -= dt; const k = Math.max(.01, e.dying/.35); e.group.scale.set(e.base*(2-k)*.8, e.base*k, e.base*(2-k)*.8); walk(e, e.kx*dt, e.kz*dt, .4); e.group.position.set(e.x, ground(e.x,e.z), e.z); } else e.group.visible = false; }
       else if (e.gone < (e.type === 'chefe' ? 87 : 15.5)) e.group.visible = false;
       if (e.gone <= 0){ e.gone = 0; e.dying = 0; e.hit = 0; e.kx = e.kz = 0; e.group.scale.setScalar(e.base); e.hp = e.max; e.aggro = 0; e.x = e.hx; e.z = e.hz; e.group.visible = true; e.hero?.revive(); e.label.style.display = ''; }
       continue; }
-    const dx = P.pos.x-e.x, dz = P.pos.z-e.z, d = Math.hypot(dx,dz);
+    let dx = P.pos.x-e.x, dz = P.pos.z-e.z, d = Math.hypot(dx,dz);
+    const hid = covered(e), dp = Math.hypot(snake.pos.x-e.x, snake.pos.z-e.z), onPet = pet.fight && petAlive() && (hid || dp < d);
+    if (onPet){ dx = snake.pos.x-e.x; dz = snake.pos.z-e.z; d = dp; }
+    if (hid && !onPet && e.type !== 'rival') e.aggro = 0;
     e.aggro -= dt; const leash = Math.hypot(e.x-e.hx, e.z-e.hz);
-    const chase = !hero.dead && biomeAt(P.pos.x, P.pos.z) !== 'cidade' && (d < 10 + e.r*3 && leash < 22 || e.aggro > 0 && leash < 34) || !hero.dead && e.type === 'rival';
+    const chase = !hero.dead && biomeAt(P.pos.x, P.pos.z) !== 'cidade' && (onPet || !hid && d < (10 + e.r*3)*(P.crouch ? .45 : 1) && leash < 22 || e.aggro > 0 && leash < 34) || !hero.dead && e.type === 'rival';
     let moving = false;
     e.cd -= dt; e.stun -= dt; e.stunCd -= dt;
     if (e.kx || e.kz){ walk(e, e.kx*dt, e.kz*dt, Math.min(1.2, e.r*.8)); const f = Math.exp(-dt*10); e.kx *= f; e.kz *= f; if (Math.abs(e.kx) + Math.abs(e.kz) < .05) e.kx = e.kz = 0; }
     for (const o of enemies){ if (o === e || o.gone) continue; const ax = e.x-o.x, az = e.z-o.z, m = (e.r+o.r)*.8, q = ax*ax + az*az; if (q < m*m && q > 1e-6){ const d = Math.sqrt(q), k = (m-d)*(e.boss ? .1 : .5)/d; e.x += ax*k; e.z += az*k; } }
-    if (e.wind > 0){ e.wind -= dt; if (e.wind <= 0){ e.wind = 0; if (d < e.range + .7 + e.r*.3) hurtPlayer(e.dmg*strong(e.lv - lvl()), e); if (!enemies.includes(e)) continue; } }
+    if (e.wind > 0){ e.wind -= dt; if (e.wind <= 0){ e.wind = 0; if (d < e.range + .7 + e.r*.3){ if (onPet) petHurt(e.dmg*strong(e.lv - lvl()), e); else if (!hid) hurtPlayer(e.dmg*strong(e.lv - lvl()), e); else float(P.pos.x, 2.2, P.pos.z, 'Escondido!', '#9fe8ff'); } if (!enemies.includes(e)) continue; } }
     else if (chase && d > e.range && e.stun <= 0){ const run = e.aggro > 0 && d > 6 ? Math.max(e.sp*1.5, 4.6) : e.sp; walk(e, dx/d*run*dt, dz/d*run*dt, Math.min(1.2, e.r*.8)); e.face = Math.atan2(dx,dz); moving = true; }
     else if (chase){ e.face = Math.atan2(dx,dz); if (e.cd <= 0){ e.cd = 1.7; e.wind = .5; play(e.boss ? 'roar' : e.type.startsWith('lobo') || e.type.startsWith('golem') || e.type === 'brejo' ? 'growl' : e.type === 'aranha' || e.type === 'escorp' || e.type === 'verme' ? 'snake' : 'swing2', at(e.x, e.z, e.boss ? .8 : .3), e.boss ? .9 : 1.6);
         e.hero?.act(e.type === 'esq' ? 'Unarmed_Melee_Attack_Punch_A' : '2H_Melee_Attack_Chop', .9, 1.2); float(e.x, e.h, e.z, '❗', '#ffd23e'); } }
@@ -719,6 +835,7 @@ function updatePlay(dt, t){
   nearUse = null; let best = 3.2;
   for (const n of npcActors){ const d = Math.hypot(n.x-P.pos.x, n.z-P.pos.z); if (d < best && !(n.id === 'rival' && duel)){ best = d; nearUse = n; } }
   let close = 2.4;
+  for (const c of chests){ const k = Math.hypot(c.x-P.pos.x, c.z-P.pos.z); if (k < 2.6 && !((data.chests?.[c.i] || 0) > Date.now())) nearUse = { id:'chest', c, use:'Abrir baú' }; }
   for (const d of drops){ if (d.what.essence) continue; const k = Math.hypot(d.x-P.pos.x, d.z-P.pos.z); if (k < close){ close = k; nearUse = { id:'drop', d, use:'Coletar' }; } }
   const u = $('b-use'); u.classList.toggle('off', !nearUse || hero.dead);
   if (nearUse) u.textContent = (nearUse.label && typeof nearUse.label === 'string' ? nearUse.label : nearUse.use) + (touch ? '' : ` (${keyName(KEYS.use)})`);
@@ -777,9 +894,9 @@ function updateHud(dt){
   const put = (node, x, y, z) => { v.set(x, y + ground(x,z), z).project(camera); const vis = Math.hypot(x-P.pos.x, z-P.pos.z) < 45 && v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
     node.style.visibility = vis ? '' : 'hidden'; if (vis){ node.style.left = (v.x+1)/2*innerWidth + 'px'; node.style.top = (1-v.y)/2*innerHeight + 'px'; } };
   for (const e of enemies){ if (e.gone) continue; put(e.label, e.x, e.h, e.z); const gap = e.lv - lvl(); e.label.style.color = gap >= 6 ? '#ff5468' : gap >= 3 ? '#ffb02e' : ''; e.label.lastChild.firstChild.style.width = Math.max(0, e.hp/e.max*100) + '%'; }
-  for (const n of npcActors) put(n.label, n.x, 2.8, n.z);
+  for (const n of npcActors) put(n.label, n.x, n.top || 2.8, n.z);
   for (const p of social.players.values()) put(p.label, p.x, 2.8 + p.y, p.z);
-  for (const [id, cd, max] of [['b-atk',P.atkCd,P.atkMax||1],['b-pot',P.potCd,POT_CD],['b-skill',P.skillCd,5],['b-dodge',P.dodgeCd,1.4]]) $(id).querySelector('u').style.setProperty('--cd', Math.max(0, cd/max*100) + '%');
+  for (const [id, cd, max] of [['b-atk',P.atkCd,P.atkMax||1],['b-pot',P.potCd,POT_CD],['b-skill',pet.down,20],['b-dodge',P.dodgeCd,1.4]]) $(id).querySelector('u').style.setProperty('--cd', Math.max(0, cd/max*100) + '%');
   if ((hudT -= dt) > 0) return; hudT = .1;
   const st = stageOf(data.xp), L = levelOf(data.xp);
   const m = Quests.pinned(), track = $('b-track'); track.classList.toggle('hidden', !m && !isEditing());
@@ -787,7 +904,8 @@ function updateHud(dt){
   $('s-quest').classList.toggle('hidden', !(Quests.active().some(Quests.isReady) || !Quests.active().length));
   $('s-name').textContent = data.name; $('s-coins').textContent = data.coins; $('s-points').textContent = data.points;
   $('s-hp').style.width = P.hp/P.maxHp*100 + '%'; $('s-hptx').textContent = `${Math.ceil(P.hp)} / ${P.maxHp}`;
-  $('s-pet').textContent = `🐍 ${STAGES[st].nome} · Nv ${L.lv}`; $('s-xp').style.width = L.need ? L.cur/L.need*100 + '%' : '100%';
+  $('s-pet').textContent = `${data.petKind === 'cobra' ? STAGES[st].nome : PETS[data.petKind]} · Nv ${L.lv}`; $('s-php').style.width = pet.hp/pet.max*100 + '%';
+  $('b-skill').classList.toggle('on', pet.fight); $('b-skill').querySelector('small').textContent = pet.fight ? 'Voltar' : 'Pet'; $('s-xp').style.width = L.need ? L.cur/L.need*100 + '%' : '100%';
   $('s-bag').textContent = data.bag.length; $('s-pot').textContent = data.potions;
   const mins = Math.floor(data.time*1440), night = data.time < .26 || data.time > .8;
   $('clock').textContent = `${night ? '🌙' : '☀️'} ${String(mins/60|0).padStart(2,'0')}:${String(mins%60).padStart(2,'0')}`;
@@ -828,15 +946,30 @@ function updateEgg(dt){
   if (!egg) return;
   if (!egg.hatch){ egg.ugly.rotation.z = Math.sin(clockT*7)*.06*(Math.sin(clockT*1.7) > 0 ? 1 : 0); return; }
   egg.time += dt; egg.ugly.rotation.z = Math.sin(egg.time*25)*.2*Math.min(1,egg.time);
-  if (egg.time > 1.6 && egg.ugly.visible){ egg.ugly.visible = false; egg.baby = new Snake(0); egg.baby.place(0,0); egg.baby.dir = 0; showroom.add(egg.baby.group); egg.baby.group.scale.setScalar(1.6);
-    $('egg-tx').textContent = 'Nasceu uma cobrinha preta!'; play('evolve', .8); play('snake', .6, 1.4, .3); }
+  if (egg.time > 1.6 && egg.ugly.visible){ egg.ugly.visible = false; egg.baby = makePet(data.petKind, 0); egg.baby.place(0,0); egg.baby.dir = 0; showroom.add(egg.baby.group); egg.baby.group.scale.setScalar(1.6);
+    $('egg-tx').textContent = data.petKind === 'cobra' ? 'Nasceu uma cobrinha preta!' : `Nasceu um filhote: ${PETS[data.petKind]}!`; play('evolve', .8); play('snake', .6, 1.4, .3); }
   if (egg.baby) egg.baby.update(dt, clockT, { x:.7*Math.sin(.7), z:1.8*Math.cos(.7) }, 0);
   if (egg.time > 3.8){ egg.baby.dispose(); showroom.clear(); egg = null; data.egg = true; save(); beginPlay(); }
+}
+const STEPS = () => [
+  ['Bem-vindo, ' + data.name + '!', touch ? 'Ande com o analógico da esquerda e arraste o dedo na tela para girar a câmera. Em ⚙️ dá para deixar o analógico livre.' : 'Ande com W A S D e gire com o mouse. F ou clique esquerdo ataca, Espaço agacha, C pula. Tab abre as opções, onde você troca as teclas.', 'joy'],
+  ['Seu pet luta', 'Perto de um monstro, toque no botão do pet: ele vai, rodeia e tira a atenção de você. Toque de novo para ele voltar. Ele tem vida própria: se apanhar demais, desmaia por 20 segundos.', 'b-skill'],
+  ['Agache para sumir', 'Agachado atrás de uma pedra ou árvore o monstro te perde de vista.', 'b-crouch'],
+  ['Missões e masmorras', 'O caderno guarda missões, só faz se quiser. Os portais coloridos no mapa são masmorras, e há baús escondidos.', 'b-quest'],
+  ['Cuidado fora da cidade', 'Se morrer lá fora, perde a mochila. Guarde no baú. Monstro com nome laranja ou vermelho é forte demais para você.', 'status'],
+];
+function tutorial(i){
+  const list = STEPS(), [title, text, target] = list[i];
+  document.querySelectorAll('.spot').forEach(n => n.classList.remove('spot'));
+  const done = () => { document.querySelectorAll('.spot').forEach(n => n.classList.remove('spot')); data.tutorial = true; save(); closeModal(); };
+  (document.getElementById(target) || document.querySelector(`[data-hud="${target}"]`))?.classList.add('spot');
+  openModal(title, b => b.append(el('p', text), el('p', `${i+1} de ${list.length}`, 'note'), btn(i < list.length-1 ? 'Próximo' : 'Jogar!', () => i < list.length-1 ? tutorial(i+1) : done(), 'primary big'), ...(i < list.length-1 ? [btn('Pular tutorial', done)] : [])), true);
 }
 function beginPlay(){
   mode = 'play'; $('start').classList.add('hidden'); $('eggs').classList.add('hidden'); $('hud').classList.remove('hidden');
   hero.group.visible = true; newHero(); P.maxHp = maxHp(); P.hp = P.maxHp;
-  area.group.position.set(0,0,0); npcActors.forEach(n => n.group.visible = true); newSnake(); place(0, 5); applyHud(); requestAnimationFrame(applyHud); goOnline();
+  area.group.position.set(0,0,0); npcActors.forEach(n => n.group.visible = true); newSnake(); petReset(); place(0, 5); applyHud(); requestAnimationFrame(applyHud); goOnline();
+  if (!data.tutorial && !window.__noTutorial) setTimeout(() => mode === 'play' && tutorial(0), 900);
 }
 $('b-egg').onclick = () => { $('b-egg').classList.add('hidden'); egg.hatch = true; play('egg', .9); };
 // Android: tela cheia e trava deitado. iPhone não permite, então ensina o atalho.
@@ -861,10 +994,10 @@ Promise.all([loadAll(p => { $('load-bar').style.width = p*100 + '%'; $('load-pc'
   data.bag = data.bag.map(Items.fromOld).filter(Items.info); data.bank = data.bank.map(Items.fromOld).filter(Items.info);
   $('splash').classList.add('ready');
   await new Promise(r => setTimeout(r, Math.max(700, 2200 - (performance.now() - bornAt))));
-  loadWorld(); place(0, 5); $('pot-img').src = Items.icon('potion'); $('b-pot').classList.add('has-img'); $('banner').classList.remove('on'); area.group.position.set(0,0,-12);
+  loadWorld(); for (const [id, n] of [['b-dodge','dodge'],['b-block','block'],['b-jump','jump'],['b-crouch','crouch'],['b-quest','quest'],['b-bag','bag'],['b-cfg','cfg'],['b-full','full']]) $(id).insertAdjacentHTML('afterbegin', svg(n)); place(0, 5); $('pot-img').src = Items.icon('potion'); $('b-pot').classList.add('has-img'); $('banner').classList.remove('on'); area.group.position.set(0,0,-12);
   preview(); clearInterval(tipTimer); $('start').classList.remove('hidden'); $('create').classList.remove('hidden');
   $('splash').classList.add('out'); setTimeout(() => $('splash').remove(), 800);
   $('in-name').value = data.name; $('in-adult').checked = data.adult;
   startLabels();
-  window.__game = { renderer, scene, camera, P, data, get area(){ return area; }, get enemies(){ return enemies; }, get hero(){ return hero; }, get mode(){ return mode; }, social, travel, hurtPlayer, damageEnemy, newSnake, get snake(){ return snake; } };
+  window.__game = { dungeons:DUNGEONS, pet, petCommand, startDungeon, get run(){ return run; }, party, renderer, scene, camera, P, data, get area(){ return area; }, get enemies(){ return enemies; }, get hero(){ return hero; }, get mode(){ return mode; }, social, travel, hurtPlayer, damageEnemy, newSnake, get snake(){ return snake; } };
 }).catch(err => { console.error(err); clearInterval(tipTimer); $('load-tx').textContent = 'Não consegui carregar os modelos. Recarregue a página.'; });

@@ -71,12 +71,14 @@ export const stats = it => [it.atk && `⚔️ +${it.atk}`, it.def && `🛡️ +$
 // itens do jogo antigo (guardados por número)
 export const fromOld = v => typeof v === 'number' ? ['gosma.0.0','osso.0.0','espada.4.2','anel.5.3','peitoral.5.4'][v] || 'osso.0.0' : v;
 
-// o que o monstro solta: material conforme o nível dele, raridade na sorte
+// o que o monstro solta: quanto mais forte o monstro, melhor o material e a raridade
+const ODDS = [ [8,[88,11,1,0,0]], [14,[68,25,6.5,.5,0]], [24,[46,34,16,3.5,.5]], [999,[30,35,25,8.5,1.5]] ];
 export function loot(lv, boss){
-  const top = Math.max(0, MATS.reduce((a, m, i) => m.lv <= lv + 2 ? i : a, 0)), roll = Math.random();
-  const rar = boss ? (roll < .55 ? 3 : 4) : roll < .62 ? 0 : roll < .84 ? 1 : roll < .95 ? 2 : roll < .99 ? 3 : 4;
-  const all = Object.keys(BASES), pool = !boss && Math.random() < .45 ? all.filter(JUNK) : all.filter(b => !JUNK(b));
-  return key(pool[Math.random()*pool.length|0], Math.max(0, top - (boss || Math.random() < .6 ? 0 : 1)), rar);
+  const top = Math.max(0, MATS.reduce((a, m, i) => m.lv <= lv + 1 ? i : a, 0));
+  const odds = boss ? (lv < 15 ? [0,35,50,14,1] : lv < 30 ? [0,0,55,40,5] : [0,0,30,50,20]) : ODDS.find(o => lv < o[0])[1];
+  let roll = Math.random()*100, rar = 0; while (rar < 4 && (roll -= odds[rar]) >= 0) rar++;
+  const all = Object.keys(BASES), junk = !boss && Math.random() < (lv < 8 ? .65 : lv < 20 ? .45 : .3), pool = all.filter(b => JUNK(b) === junk);
+  return key(pool[Math.random()*pool.length|0], Math.max(0, top - (boss || Math.random() < .55 ? 0 : 1)), rar);
 }
 
 /* ---------- 3D ---------- */

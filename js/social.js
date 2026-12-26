@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { connect } from './net.js';
 import { Hero } from './actors.js';
-import { Snake, STAGES } from './snake.js';
+import { STAGES } from './snake.js';
+import { makePet, PETS } from './pet.js';
 import { ground } from './world.js';
 import { PARTS, SKINS, HAIRS, copy } from './look.js';
 import { data, save } from './save.js';
@@ -50,6 +51,7 @@ function receive(m){
   if (m.t === 'tchau') return remove(from);
   const clan = data.clan, p = players.get(from);
   if (m.to && m.to !== data.id) return;
+  if (m.to && p && ['amizade','amigo','grupo','grupo-ok','grupo-sai','abate','masmorra'].includes(m.t)) return ctx.party(from, p.name, m);
   if (m.t === 'convite' && m.to){ const c = cleanClan(m.clan); if (c && c.leader === from && !clan) ctx.invite(c, p?.name || 'Alguém'); }
   else if (m.t === 'aceito' && m.to && isLeader() && m.clanId === clan.id && p?.invited){ clan.members[from] = p.name; p.invited = false; publish(); ctx.toast(`${p.name} entrou no clã`); }
   else if (m.t === 'sai' && m.to && isLeader() && m.clanId === clan.id && clan.members[from]){ const n = clan.members[from]; delete clan.members[from]; publish(); ctx.toast(`${n} saiu do clã`); }
@@ -70,9 +72,10 @@ function state(id, m){
     players.set(id, p);
   }
   if (p.key !== key){ p.hero?.dispose(); p.hero = new Hero(look, 0, 2.1); p.hero.group.position.set(p.x, ground(p.x,p.z), p.z); ctx.scene.add(p.hero.group); p.key = key; }
-  if (p.st !== stage){ p.snake?.dispose(); p.snake = new Snake(stage); p.snake.solid = ctx.solid(); p.snake.place(p.x+1.4, p.z+1); ctx.scene.add(p.snake.group); p.st = stage; }
+  const kind = PETS[m.pk] ? m.pk : 'cobra';
+  if (p.st !== stage + kind){ p.snake?.dispose(); p.snake = makePet(kind, stage); p.snake.solid = ctx.solid(); p.snake.place(p.x+1.4, p.z+1); ctx.scene.add(p.snake.group); p.st = stage + kind; }
   const isNew = !p.name;
-  Object.assign(p, { name:text(m.name, 14) || 'Jogador', lv:int(m.lv, 99), tx:num(m.x,-210,210), tz:num(m.z,-210,210), y:num(m.y,0,5), face:num(m.f,-1e4,1e4),
+  Object.assign(p, { name:text(m.name, 14) || 'Jogador', lv:int(m.lv, 100), tx:num(m.x,-210,210), tz:num(m.z,-210,210), y:num(m.y,0,5), face:num(m.f,-1e4,1e4),
     speed:num(m.v,0,20), guard:!!m.g, dead:!!m.d, clanId:text(m.cid, 24), clanName:text(m.cn, 18), seen:performance.now() });
   p.label.textContent = `${tag(p.clanName)}${p.name} · Nv ${p.lv}`;
   if (p.dead && !p.hero.dead) p.hero.die(); else if (!p.dead && p.hero.dead) p.hero.revive();
@@ -102,11 +105,12 @@ export function leaveClan(){
   data.clan = null; save(); ctx.changed();
 }
 
+export const send = (to, t, extra) => net?.send(Object.assign({}, extra, { t, from:data.id, to }));
 export function update(dt, t, me){
   if (!net) return;
   if ((sendT -= dt) <= 0){ sendT = .1;
     net.send({ t:'eu', from:data.id, name:data.name, x:+me.x.toFixed(2), z:+me.z.toFixed(2), y:+me.y.toFixed(2), f:+me.face.toFixed(2), v:+me.speed.toFixed(1),
-      g:me.guard, d:me.dead, lv:me.lv, st:me.stage, look:data.look, act:lastAct, cid:data.clan?.id || '', cn:data.clan?.name || '' }); }
+      g:me.guard, d:me.dead, lv:me.lv, st:me.stage, pk:data.petKind, look:data.look, act:lastAct, cid:data.clan?.id || '', cn:data.clan?.name || '' }); }
   if ((clanT -= dt) <= 0){ clanT = 3; if (isLeader() && players.size) net.send({ t:'clan', from:data.id, clan:data.clan }); }
   for (const p of players.values()){
     const k = Math.min(1, dt*10), far = Math.hypot(p.tx-p.x, p.tz-p.z) > 12;

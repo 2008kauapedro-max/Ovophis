@@ -24,20 +24,22 @@
   <div data-hud="status" class="card">
     <div class="row"><b id="s-name">Davi</b><span>🪙 <b id="s-coins">0</b></span></div>
     <div class="bar hp"><i id="s-hp"></i><em id="s-hptx"></em></div>
-    <div class="row small"><span id="s-pet">🐍 Filhote</span><span>🏆 <b id="s-points">0</b></span></div>
+    <div class="row small"><span><i id="s-ico"></i> <span id="s-pet">Filhote</span></span><span>🏆 <b id="s-points">0</b></span></div>
+    <div class="bar php"><i id="s-php"></i></div>
     <div class="bar xp"><i id="s-xp"></i></div>
   </div>
   <div data-hud="minimap" class="map"><canvas id="mini" width="220" height="220"></canvas><span id="clock">☀️ 08:00</span></div>
   <button data-hud="tracker" id="b-track" class="hidden"><b></b><span></span></button>
   <button id="b-online" aria-label="Jogadores e clã">👥 ligando…</button>
-  <div data-hud="menu" class="menu"><button id="b-quest" aria-label="Missões">📓<sup id="s-quest" class="hidden">!</sup></button><button id="b-bag" aria-label="Mochila">🎒<sup id="s-bag">0</sup></button><button id="b-full" aria-label="Tela cheia">⛶</button><button id="b-cfg" aria-label="Opções">⚙️</button></div>
+  <div data-hud="menu" class="menu"><button id="b-quest" aria-label="Missões"><sup id="s-quest" class="hidden">!</sup></button><button id="b-bag" aria-label="Mochila"><sup id="s-bag">0</sup></button><button id="b-full" aria-label="Tela cheia"></button><button id="b-cfg" aria-label="Opções"></button></div>
   <div data-hud="joy" class="joy"><i id="knob"></i></div>
   <button data-hud="atk" class="act big" id="b-atk" aria-label="Atacar"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 17.5 3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2M14.5 6.5 18 3h3v3l-3.500 3.500M5 14l4 4M7 17l-3 3M3 19l2 2"/></svg><small>Clique</small><u></u></button>
-  <button data-hud="skill" class="act" id="b-skill">🐍<small>F</small><u></u></button>
-  <button data-hud="dodge" class="act" id="b-dodge">💨<small>Shift</small><u></u></button>
-  <button data-hud="block" class="act" id="b-block" aria-label="Defender">🛡️</button>
-  <button data-hud="jump" class="act" id="b-jump" aria-label="Pular">⤴️<small>Espaço</small></button>
-  <button data-hud="potion" class="act" id="b-pot"><img id="pot-img" alt="">🧪<small>Q</small><sup id="s-pot">3</sup><u></u></button>
+  <button data-hud="skill" class="act" id="b-skill"><small>Pet</small><u></u></button>
+  <button data-hud="dodge" class="act" id="b-dodge"><small>Shift</small><u></u></button>
+  <button data-hud="block" class="act" id="b-block" aria-label="Defender"></button>
+  <button data-hud="jump" class="act" id="b-jump" aria-label="Pular"><small>C</small></button>
+  <button data-hud="crouch" class="act" id="b-crouch" aria-label="Agachar"><small>Espaço</small></button>
+  <button data-hud="potion" class="act" id="b-pot"><img id="pot-img" alt=""><small>Q</small><sup id="s-pot">3</sup><u></u></button>
   <button data-hud="use" class="use" id="b-use">Interagir</button>
 </div>
 

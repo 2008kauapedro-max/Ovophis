@@ -53,7 +53,8 @@ export class Hero {
     if (this.air && this.floatIn > 0){ this.floatIn -= dt; if (this.floatIn <= 0 && this.busy <= 0) this.play('Jump_Idle', .1); }
     if (this.busy > 0){ this.busy -= dt; if (this.busy <= 0 && !this.dead) this.play(this.rest()); }
     this.squash = Math.max(0, this.squash - dt*6);
-    const q = Math.sin(this.squash*Math.PI)*.12, k = this.size; this.body.scale.set(k*(1+q*.6), k*(1-q), k*(1+q*.6));
+    const q = Math.sin(this.squash*Math.PI)*.12, k = this.size; this.low = (this.low || 0) + ((this.crouching && !this.dead ? 1 : 0) - (this.low || 0))*Math.min(1, dt*12);
+    this.body.scale.set(k*(1+q*.6 + this.low*.06), k*(1-q - this.low*.3), k*(1+q*.6 + this.low*.06));
     this.mixer.update(dt);
   }
   dispose(){ this.mixer.stopAllAction(); this.mat.dispose(); this.group.removeFromParent(); }

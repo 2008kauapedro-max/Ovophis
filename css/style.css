@@ -152,3 +152,22 @@ body{font-family:"Nunito",ui-rounded,system-ui,sans-serif}
 .item.quest{align-items:center}
 @media (pointer:coarse){#b-track{width:148px;font-size:11px;padding:4px 8px}}
 @media (pointer:coarse) and (orientation:portrait){#b-online{top:134px}}
+
+/* silhuetas */
+.ico{width:56%;height:56%;fill:#fff;pointer-events:none;filter:drop-shadow(0 1px 2px #0009)}
+.act .ico,.menu .ico{display:block;margin:0 auto}
+.menu .ico{width:62%;height:62%}
+.menu button{position:relative}
+.mini-ico{width:14px;height:14px;fill:currentColor;vertical-align:-2px}
+.act.on{outline:3px solid #ffc94a;outline-offset:1px}
+#b-pot.has-img .ico{display:none}
+.bar.php{height:5px;margin-top:3px}.bar.php i{background:#ffa53a}
+.spot{outline:4px solid #ffe45a!important;outline-offset:4px;z-index:60}
+/* itens em cartões */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:8px}
+.grid .item{flex-direction:column;align-items:center;text-align:center;justify-content:flex-start;gap:4px;margin:0;padding:8px}
+.grid .item img{width:76px;height:76px}
+.grid .item span{display:flex;flex-direction:column;flex:1;align-items:center}
+.grid .item button{width:100%;margin-top:auto}
+.item.player{flex-wrap:wrap;gap:6px}
+#b-skill .ico{width:74%;height:74%}

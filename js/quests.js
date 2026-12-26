@@ -4,11 +4,12 @@ import { key } from './items.js';
 
 const q = (id, title, text, type, goal, need, reward) => ({ id, title, text, type, goal, need, reward });
 export const STORY = [
-  q('h1','Primeira caçada','Leve a cobrinha para comer. Saia pela estrada do sul até a floresta.','kill','slime',3,{ coins:30, xp:20 }),
+  q('h1','Primeira caçada','Leve seu pet para comer. Saia pela estrada do sul até a floresta.','kill','slime',3,{ coins:30, xp:20 }),
   q('h2','Passos na mata','Os lobos estão rondando a cidade.','kill','lobo',4,{ coins:50, xp:35, item:key('espada',0,1) }),
   q('h3','Teias','Limpe o caminho das aranhas venenosas.','kill','aranha',5,{ coins:70, xp:60, item:key('elmo',1,0) }),
-  q('h4','Cobra forte','Alimente sua cobrinha até o nível 8.','level','',8,{ coins:120, item:key('peitoral',1,1) }),
+  q('h4','Pet forte','Alimente seu pet até o nível 6.','level','',6,{ coins:120, item:key('peitoral',1,1) }),
   q('h5','O Ancião','Derrote o Ancião da Floresta.','kill','ent',1,{ coins:250, xp:150, item:key('cajado',2,2) }),
+  q('h5b','Primeira masmorra','Entre no portal verde da floresta e vença a Cripta da Mata.','dungeon','mata',1,{ coins:300, xp:220, item:key('anel',2,2) }),
   q('h6','Areia quente','Viaje para o leste, até o Deserto Dourado.','reach','deserto',1,{ coins:80, xp:80 }),
   q('h7','Ferrões','Cace escorpiões no deserto.','kill','escorp',6,{ coins:160, xp:180, item:key('escudo',3,1) }),
   q('h8','O Verme','Derrote o Verme das Dunas.','kill','verme',1,{ coins:400, xp:350, item:key('sabre',3,2) }),
@@ -37,16 +38,19 @@ export const active = () => Object.values(state().active);
 export const isReady = m => m.have >= m.need;
 export const pinned = () => { const s = state(); return s.active[s.pinned] || active()[0] || null; };
 export const pin = id => { state().pinned = id; save(); };
-export function accept(m){
+// em grupo a missão pede mais e paga o dobro
+export function accept(m, group){
   const s = state(); if (active().length >= 4) return false;
-  s.active[m.id] = Object.assign({ have:0 }, m); s.pinned = m.id; save(); return true;
+  const a = s.active[m.id] = Object.assign({ have:0 }, m);
+  if (group && a.type === 'kill'){ a.group = true; a.title = '👥 ' + a.title; if (a.need > 1) a.need = Math.ceil(a.need*1.6); a.reward = Object.assign({}, a.reward, { coins:a.reward.coins*2, xp:Math.round((a.reward.xp || 0)*1.6) }); a.text += ` (em grupo: ${a.need})`; }
+  s.pinned = m.id; save(); return true;
 }
 export function drop(id){ delete state().active[id]; save(); }
 // avisa o que aconteceu no jogo; devolve as missões que acabaram de ficar prontas
-export function event(type, goal, level){
+export function event(type, goal, level, friend){
   const ready = [];
   for (const m of active()){
-    if (m.type !== type || isReady(m)) continue;
+    if (m.type !== type || isReady(m) || friend && !m.group) continue;
     if (type === 'level') m.have = Math.min(m.need, level); else if (m.goal === goal) m.have++; else continue;
     if (isReady(m)) ready.push(m);
   }

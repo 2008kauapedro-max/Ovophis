@@ -3,11 +3,11 @@ import * as THREE from 'three';
 import { glow, ground } from './world.js';
 
 export const STAGES = [
-  { nome:'Filhote', lv:1 }, { nome:'Serpente', lv:4 }, { nome:'Serpente Sombria', lv:8 }, { nome:'Víbora de Chifres', lv:13 },
-  { nome:'Naja Real', lv:19 }, { nome:'Serpente de Gelo', lv:26 }, { nome:'Serpente de Fogo', lv:33 }, { nome:'Serpente Alada', lv:41 },
-  { nome:'Dragão Negro', lv:50 }, { nome:'Dragão Primordial', lv:60 } ];
-export const MAXLV = 60;
-const cost = l => Math.round(30 + 12*Math.pow(l, 1.6));   // essência para sair do nível l
+  { nome:'Filhote', lv:1 }, { nome:'Serpente', lv:4 }, { nome:'Serpente Sombria', lv:9 }, { nome:'Víbora de Chifres', lv:15 },
+  { nome:'Naja Real', lv:22 }, { nome:'Serpente de Gelo', lv:30 }, { nome:'Serpente de Fogo', lv:40 }, { nome:'Serpente Alada', lv:52 },
+  { nome:'Dragão Negro', lv:68 }, { nome:'Dragão Primordial', lv:85 } ];
+export const MAXLV = 100;
+const cost = l => Math.round(60 + 22*Math.pow(l, 1.85));   // essência para sair do nível l
 // devolve o nível, quanto já juntou dentro dele e quanto falta
 export function levelOf(xp){ let lv = 1; while (lv < MAXLV && xp >= cost(lv)){ xp -= cost(lv); lv++; } return { lv, cur:xp, need:lv < MAXLV ? cost(lv) : 0 }; }
 export const stageOf = xp => { const { lv } = levelOf(xp); let i = STAGES.length - 1; while (lv < STAGES[i].lv) i--; return i; };
@@ -35,7 +35,7 @@ function part(parent, geo, mat, x, y, z, sx, sy = sx, sz = sx){
 export class Snake {
   constructor(stage){
     this.group = new THREE.Group(); this.stage = stage;
-    const s = this.size = .18 + stage*.017; this.length = s*(18 + stage*1.1);
+    const s = this.size = .18 + stage*.038; this.length = s*(17 + stage*.55);
     const [back, belly, trim, eye, aura] = LOOK[stage];
     const skin = std(back), under = std(belly), deco = std(trim, stage >= 2 ? { emissive:trim, emissiveIntensity:.45 } : {});
 
@@ -96,8 +96,8 @@ export class Snake {
   // empurra um ponto para fora das pedras, árvores e casas
   push(v, r){ for (const o of this.solid || []){ if (o.ghost) continue; const dx = v.x-o.x, dz = v.z-o.z, m = o.r + r, q = dx*dx + dz*dz; if (q < m*m && q > 1e-6){ const d = Math.sqrt(q); v.x = o.x + dx/d*m; v.z = o.z + dz/d*m; } } }
   attack(target){ this.lunge = .45; this.target = target; }
-  update(dt, t, owner, facing){
-    let tx = owner.x - Math.sin(facing + 1.15)*2.6, tz = owner.z - Math.cos(facing + 1.15)*2.6;
+  update(dt, t, owner, facing, goal){
+    let tx = goal ? goal.x : owner.x - Math.sin(facing + 1.15)*2.6, tz = goal ? goal.z : owner.z - Math.cos(facing + 1.15)*2.6;
     if (this.lunge > 0){ this.lunge -= dt; tx = this.target.x; tz = this.target.z; }
     const dx = tx - this.pos.x, dz = tz - this.pos.z, d = Math.hypot(dx,dz);
     if (d > 14){ this.place(tx,tz); return; }
