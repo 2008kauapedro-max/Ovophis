@@ -37,12 +37,23 @@ function appearance(c, onChange){
 function friendButtons(id, name){
   const out = [];
   if (!data.friends?.[id]) out.push(ui.btn('+ Amigo', () => { ui.addRequest(id); ui.toast('Pedido enviado'); }));
-  out.push(ui.party.has(id) ? ui.btn('Sair do grupo', () => { ui.party.delete(id); social.send(id, 'grupo-sai'); render(); }) : ui.btn('Chamar pra missão', () => { ui.invitePartner(id); ui.toast('Convite enviado'); }, 'primary'));
+  out.push(ui.party.has(id) ? ui.btn('Sair do grupo', () => { ui.leaveParty(); render(); }) : ui.btn('Chamar pra missão', () => { ui.invitePartner(id); ui.toast('Convite enviado'); }, 'primary'));
   return out;
+}
+function copyLink(){ navigator.clipboard?.writeText(location.href).then(() => ui.toast('Link copiado'), () => ui.toast(location.href)) ?? ui.toast(location.href); }
+function roomBox(b){
+  const code = social.room();
+  b.append(H('h3', '', code ? `Sala ${code}` : 'Sala pública'), H('p', 'note', code ? 'Só entra quem tiver o código ou o link.' : 'Todo mundo que abre o link cai aqui.'));
+  const go = c => { social.join(c); render(); };
+  if (code) b.append(ui.btn('Copiar link da sala', copyLink, 'primary'), ui.btn('Voltar pra sala pública', () => go('')));
+  else b.append(ui.btn('Criar sala só minha', () => { go(social.newRoomCode()); copyLink(); }, 'primary'));
+  const input = H('input'); input.maxLength = 20; input.placeholder = 'Código de um amigo'; input.id = 'in-room';
+  b.append(H('div', 'item player', input, ui.btn('Entrar', () => { if (input.value.trim().length < 4) return ui.toast('Digite o código'); go(input.value); })), H('h3', '', 'Quem está aqui'));
 }
 function playersTab(b){
   const here = [...social.players.values()], clan = social.myClan();
-  b.append(H('p', 'note', social.status.s === 'sem' ? 'Sem conexão agora. Tentando de novo…' : `${here.length + 1} no jogo. Quem abrir o mesmo link aparece aqui.`));
+  b.append(H('p', 'note', social.status.s === 'sem' ? 'Sem conexão agora. Tentando de novo…' : `${here.length + 1} nesta sala.`));
+  roomBox(b);
   for (const p of here){
     const r = H('div', 'item player', H('span', '', `${data.friends?.[p.id] ? '⭐ ' : ''}${social.tag(p.clanName)}${p.name} · Nv ${p.lv}`), ...friendButtons(p.id, p.name),
       ui.btn('Conversar', () => openChat('p', p.id)));
@@ -57,7 +68,7 @@ function friendsTab(b){
   b.append(H('h3', '', 'Adicionar amigo'));
   if (others.length) for (const p of others) b.append(H('div', 'item player', H('span', '', `${p.name} · Nv ${p.lv}`), ui.btn('+ Amigo', () => { ui.addRequest(p.id); ui.toast('Pedido enviado. A pessoa precisa aceitar.'); }, 'primary')));
   else b.append(H('p', 'note', social.status.s === 'sem' ? 'Sem conexão agora. Tentando de novo…' : 'Ninguém novo na sua sala agora. Mande o link pra pessoa: quando ela entrar, aparece aqui com o botão “+ Amigo”.'));
-  b.append(ui.btn('Copiar link de convite', () => { navigator.clipboard?.writeText(location.href).then(() => ui.toast('Link copiado'), () => ui.toast(location.href)) ?? ui.toast(location.href); }));
+  b.append(ui.btn('Copiar link de convite', copyLink));
   b.append(H('h3', '', 'Seus amigos'));
   if (!friends.length) b.append(H('p', 'note', 'Você ainda não tem amigos.'));
   for (const [id, name] of friends){

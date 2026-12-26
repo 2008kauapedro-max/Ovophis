@@ -153,9 +153,11 @@ Limites que continuam:
 - Se o dono da sala trapacear, todos acreditam nele. O relógio dele é o que vale.
 - Um convidado ainda pode mentir a própria posição, nível e dano (até o teto).
 - Moedas, XP, itens e inventário ficam no aparelho e podem ser editados.
-- Masmorras e duelo continuam individuais.
+- O duelo continua individual.
 - Ao trocar o dono da sala, as mortes ficam, mas a vida parcial dos monstros volta ao cheio.
 - Ao entrar numa sala vale o mundo dela: um monstro que você matou sozinho pode aparecer vivo.
+
+Acrescentado no mesmo dia **[CT]** (3 jogadores num servidor local): missão aceita aparece para o grupo; grupo de 3 ligado entre todos; progresso de caça dividido; masmorra com os mesmos monstros e prêmio para os três; sala só com código. **[NT]** Progresso dividido em missão de chegar num lugar; quem abriu a masmorra sair no meio. Missão de nível do pet continua individual.
 - Sem conexão, o jogo funciona como antes.
 
 Para autoridade de verdade é preciso um servidor sempre ligado com banco de dados e login. Isso pode ter custo e não foi contratado.

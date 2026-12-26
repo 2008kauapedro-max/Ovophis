@@ -433,3 +433,5 @@ body.no-names .lb{font-size:0}
 #devpanel{position:fixed;left:8px;top:50%;transform:translateY(-50%);z-index:60;margin:0;padding:8px 10px;border-radius:8px;background:#000c;color:#8dffb0;font:11px/1.35 ui-monospace,monospace;pointer-events:none;white-space:pre}
 #gpu-lost{position:fixed;inset:0;z-index:80;display:grid;place-content:center;gap:12px;text-align:center;background:#16122bee;color:#fff;font-weight:800;padding:20px}
 #gpu-lost button{justify-self:center}
+
+#in-room{flex:1;min-width:0;padding:10px 12px;border-radius:10px;border:1px solid #ffffff33;background:#00000055;color:#fff;font:inherit;text-transform:uppercase}

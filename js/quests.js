@@ -46,6 +46,35 @@ export function accept(m, group){
   s.pinned = m.id; save(); return true;
 }
 export function drop(id){ delete state().active[id]; save(); }
+/* ---------- missão dividida com o grupo ---------- */
+// marca como do grupo e devolve o que mandar pro amigo (missão de nível do pet é de cada um)
+export function share(id){
+  const m = state().active[id]; if (!m || m.type === 'level' || isReady(m)) return null;
+  m.group = true; if (!m.title.startsWith('👥')) m.title = '👥 ' + m.title; save();
+  return { id:m.id.replace(/^g:/, ''), goal:m.goal, need:m.need, have:m.have };
+}
+// monta a missão a partir das listas daqui: do amigo só vêm o número dela e o andamento (nunca o prêmio)
+export function incoming(o, lv){
+  const s = state(); if (!o || typeof o.id !== 'string') return null;
+  const i = STORY.findIndex(x => x.id === o.id); let m;
+  if (i >= 0){ m = Object.assign({}, STORY[i]); if (i < s.story) m.reward = { coins:Math.round(m.reward.coins/2) }; }   // já fez: ajuda e ganha metade
+  else {
+    const h = HUNTS.find(h => h[0] === o.goal); if (!h || !/^c\d+-\d$/.test(o.id)) return null;
+    const need = Math.max(1, Math.min(20, o.need|0));
+    m = q('g:' + o.id, `Caçada: ${h[1]}`, '', 'kill', h[0], need, { coins:Math.round(need*(2 + lv*.4)*1.25), xp:need*(3 + Math.round(lv*1.5)) });
+  }
+  if (m.type === 'level') return null;
+  m.need = m.type === 'kill' ? Math.max(1, Math.min(60, o.need|0 || m.need)) : m.need;
+  m.text = i >= 0 ? m.text : `Derrote ${m.need} ${m.title.replace('Caçada: ', '').toLowerCase()}.`;
+  m.title = '👥 ' + m.title; m.have = Math.max(0, Math.min(m.need - 1, o.have|0)); m.group = true;
+  return m;
+}
+export function join(m){
+  const s = state(), mine = s.active[m.id];
+  if (mine){ mine.group = true; mine.need = m.need; mine.have = Math.min(m.need, Math.max(mine.have, m.have)); if (!mine.title.startsWith('👥')) mine.title = '👥 ' + mine.title; }
+  else { if (active().length >= 4) return false; s.active[m.id] = m; }
+  s.pinned = m.id; save(); return true;
+}
 // avisa o que aconteceu no jogo; devolve as missões que acabaram de ficar prontas
 export function event(type, goal, level, friend){
   const ready = [];
@@ -59,6 +88,7 @@ export function event(type, goal, level, friend){
 export function finish(id){
   const s = state(), m = s.active[id]; if (!m || !isReady(m)) return null;
   delete s.active[id]; s.done++;
-  if (id[0] === 'h') s.story++; else if (!active().some(a => a.id.startsWith(`c${s.seed}-`))) s.seed++;
+  if (id[0] === 'h'){ if (STORY[s.story]?.id === id) s.story++; }
+  else if (id[0] === 'c' && !active().some(a => a.id.startsWith(`c${s.seed}-`))) s.seed++;
   save(); return m.reward;
 }

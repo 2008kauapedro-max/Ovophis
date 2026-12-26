@@ -48,11 +48,26 @@ export function toggleBlock(id, name){ data.blocked ||= {}; if (data.blocked[id]
 
 export function start(c){
   ctx = c; data.id ||= newId(); if (data.clan) data.clan = cleanClan(data.clan); save();
-  const code = text(new URLSearchParams(location.search).get('sala'), 20).replace(/[^\w-]/g, '');
-  net = connect({ room:'ovophis-jogo-7f3a-v2-' + (code || 'geral'), id:data.id, onMessage:receive, onLeave:remove, onStatus:s => { status.s = s; ctx.changed(); } });
+  const asked = new URLSearchParams(location.search).get('sala');
+  if (asked !== null){ data.room = cleanRoom(asked); save(); }
+  open();
   // o boneco repete nos outros aparelhos o golpe que você deu
   const act = ctx.hero().constructor.prototype.act;
   ctx.hero().constructor.prototype.act = function(name, time, speed){ if (this === ctx.hero()){ lastAct = [++actSeq, name, time, speed]; sendT = 0; } return act.call(this, name, time, speed); };
+}
+
+/* ---------- salas ---------- */
+const cleanRoom = c => String(c || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20);
+export const room = () => data.room || '';
+function open(){
+  net = connect({ room:'ovophis-jogo-7f3a-v2-' + (room() || 'geral'), id:data.id, onMessage:receive, onLeave:remove, onStatus:s => { status.s = s; ctx.changed(); } });
+}
+export const newRoomCode = () => Array.from({ length:6 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random()*31|0]).join('');
+// troca de sala sem recarregar o jogo ('' = sala pública)
+export function join(code){
+  data.room = cleanRoom(code); save();
+  const url = new URL(location.href); if (data.room) url.searchParams.set('sala', data.room); else url.searchParams.delete('sala'); history.replaceState(null, '', url);
+  net?.close(); remove(null); status.s = 'ligando'; full = 0; open(); ctx.switched?.(); ctx.changed();
 }
 
 function remove(id){
@@ -98,7 +113,7 @@ function receive(m){
   if (m.to && m.to !== data.id) return;
   if (m.t === 'chat') return heard(from, m);
   if (isBlocked(from) && ['amizade','grupo','convite','masmorra'].includes(m.t)) return;
-  if (m.to && p && ['amizade','amigo','grupo','grupo-ok','grupo-sai','abate','masmorra','reviver','reviveu'].includes(m.t)) return ctx.party(from, p.name, m);
+  if (m.to && p && ['amizade','amigo','grupo','grupo-ok','grupo-sai','grupo-lista','missao','prog','abate','masmorra','dg','dg-aqui','dghit','dgfim','reviver','reviveu'].includes(m.t)) return ctx.party(from, p.name, m);
   if (m.t === 'convite' && m.to){ const c = cleanClan(m.clan); if (c && isStaff(from, c) && !clan && !c.banned[data.id]) ctx.invite(c, p?.name || 'Alguém'); }
   else if (m.t === 'aceito' && m.to && isStaff() && m.clanId === clan.id && p?.invited && !clan.banned[from]){ clan.members[from] = p.name; p.invited = false; publish(); ctx.toast(`${p.name} entrou no clã`); }
   else if (m.t === 'sai' && isStaff() && m.clanId === clan.id && clan.members[from] !== undefined){ const n = clan.members[from]; delete clan.members[from]; delete clan.admins[from]; publish(); ctx.toast(`${n} saiu do clã`); }
