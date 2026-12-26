@@ -640,9 +640,10 @@ function choice(label, options, value, fn){
 const toggle = (label, value, fn) => choice(label, [[true,'Ligado'],[false,'Desligado']], value, fn);
 const pct = n => n + '%';
 function openSettings(){
+  const old = $('m-body').querySelector('.cfg-page'), at = old && old.dataset.tab === cfgTab && !$('modal').classList.contains('hidden') ? old.scrollTop : 0;
   openModal('Configurações', body => {
     const nav = el('nav', undefined, 'cfg-tabs'), b = el('div', undefined, 'cfg-page'), v = video(), slide = (label, key, min, max, step, show = pct) => slider(label, v[key], min, max, step, show, n => setVideo(key, n));
-    for (const [id, nome, ic] of CFG_TABS){ const t = btn('', () => { cfgTab = id; openSettings(); $('m-body').querySelector('.cfg-page').scrollTop = 0; }, cfgTab === id ? 'on' : ''); t.innerHTML = svg(ic); t.append(el('span', nome)); nav.append(t); }
+    for (const [id, nome, ic] of CFG_TABS){ const t = btn('', () => { cfgTab = id; openSettings(); }, cfgTab === id ? 'on' : ''); t.innerHTML = svg(ic); t.append(el('span', nome)); nav.append(t); }
     const set = (k, x) => { data[k] = x; save(); setQuality(); };
     if (cfgTab === 'video'){
       b.append(choice('Qualidade', [['auto','Auto'],['baixa','Leve'],['media','Média'],['alta','Alta'],['ultra','Ultra']], data.quality, k => { data.quality = k; data.video = Object.assign(video(), { scale:100, shadows:-1, view:{ baixa:80, ultra:140 }[k] || 100 }); save(); setQuality(); }),
@@ -655,14 +656,18 @@ function openSettings(){
       if (document.documentElement.requestFullscreen) b.append(btn('Tela cheia', () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()));
       b.append(btn('Restaurar vídeo padrão', () => { data.video = null; data.quality = 'auto'; save(); setQuality(); openSettings(); }));
     } else if (cfgTab === 'audio'){
-      b.append(toggle('Som', data.sound, k => set('sound', k)), slider('Volume', Math.round((data.vol ?? 1)*100), 0, 100, 5, pct, n => set('vol', n/100)));
+      b.append(toggle('Som', data.sound, k => set('sound', k)), slider('Volume geral', Math.round((data.vol ?? 1)*100), 0, 100, 5, pct, n => set('vol', n/100)),
+        ...[['passos','Passos e pulos'],['golpes','Golpes e poderes'],['dano','Dano e defesa'],['monstros','Monstros'],['ambiente','Vento e bichos ao longe'],['menus','Menus, moedas e itens']].map(([id, nome]) =>
+          slider(nome, Math.round((data.vols?.[id] ?? 1)*100), 0, 100, 5, pct, n => { (data.vols ||= {})[id] = n/100; save(); })));
     } else if (cfgTab === 'controles'){
-      b.append(slider(touch ? 'Sensibilidade da câmera' : 'Sensibilidade do mouse', data.sens || 1, .4, 2.2, .1, n => n.toFixed(1) + 'x', n => { data.sens = n; save(); }),
+      const quem = touch ? 'da câmera' : 'do mouse';
+      b.append(slider(`Sensibilidade ${quem} para os lados (X)`, sensOf('X'), .2, 3, .1, n => n.toFixed(1) + 'x', n => { data.sensX = n; save(); }),
+        slider(`Sensibilidade ${quem} para cima e baixo (Y)`, sensOf('Y'), .2, 3, .1, n => n.toFixed(1) + 'x', n => { data.sensY = n; save(); }),
         toggle('Inverter câmera na vertical', !!data.invertY, k => set('invertY', k)));
       if (touch) b.append(choice('Analógico', [['fixo','Fixo no lugar'],['livre','Onde tocar']], data.joyMode, k => { data.joyMode = k; save(); applyHud(); }));
       b.append(btn('Mover e redimensionar os botões (HUD)', () => { closeModal(); keys.clear(); resetJoy(); startEdit(); }, 'primary'));
       if (!touch){
-        b.append(el('p','Clique na tecla e aperte a nova. Tab abre as configurações e Esc solta o mouse.','note'));
+        b.append(el('p','Clique na tecla e aperte a nova (pode ser o Tab). Esc solta o mouse e abre as configurações.','note'));
         for (const [id, nome] of ACTIONS){ const r = el('div', undefined, 'item'), k = btn(waiting === id ? 'Aperte…' : keyName(KEYS[id]), () => { setTimeout(() => { waiting = id; k.textContent = 'Aperte…'; }, 0); }); r.append(el('span', nome), k); b.append(r); }
         b.append(btn('Voltar controles ao padrão', () => { for (const x of ACTIONS) KEYS[x[0]] = x[2]; data.keys = KEYS; save(); openSettings(); }));
       }
@@ -671,11 +676,12 @@ function openSettings(){
         toggle('Mensagens do chat na tela', data.showChat, k => set('showChat', k)), btn('Ver o tutorial de novo', () => { closeModal(); tutorial(0); }),
         el('p', 'Com um menu aberto você fica AFK: os monstros param e os outros jogadores veem “AFK” no seu nome.', 'note'));
     } else {
-      b.append(btn('Créditos', () => openModal('Créditos', c => c.append(el('p', 'Quem fez de graça as artes que o jogo usa. A licença pede que o nome deles apareça aqui.'),
-        el('p', 'Ícones: game-icons.net (CC BY 3.0)', 'note'), el('p', 'Bonecos e cenário: KayKit, de Kay Lousberg (CC0)', 'note'), btn('Voltar', openSettings)))), btn('Apagar progresso', confirmWipe, 'danger'));
+      b.append(btn('Apagar progresso', confirmWipe, 'danger'),
+        el('p', 'Os desenhos dos ícones são de uso grátis, do site game-icons.net (licença CC BY 3.0, que pede para citar o nome).', 'note'));
     }
-    body.append(nav, b);
+    b.dataset.tab = cfgTab; body.append(nav, b);
   }, false, true);
+  $('m-body').querySelector('.cfg-page').scrollTop = at;
 }
 function confirmWipe(){
   openModal('Apagar tudo?', b => {
@@ -703,10 +709,10 @@ function resetJoy(){ joy.x = joy.y = 0; joy.id = null; $('knob').style.transform
 // cada ação tem uma tecla (ou botão do mouse) que dá para trocar nas opções
 const ACTIONS = [['up','Andar para frente','KeyW'], ['down','Andar para trás','KeyS'], ['left','Andar para a esquerda','KeyA'], ['right','Andar para a direita','KeyD'],
   ['attack','Atacar (ou clique esquerdo)','KeyF'], ['crouch','Agachar','Space'], ['prone','Deitar e rastejar','KeyZ'], ['block','Defender / coletar','Mouse2'], ['jump','Pular','KeyC'], ['dodge','Esquivar','ShiftLeft'],
-  ['skill','Pet: atacar / voltar','KeyR'], ['potion','Usar poção','KeyQ'], ['use','Interagir / coletar','KeyE'], ['bag','Mochila','KeyI'], ['map','Mapa','KeyM']];
-if (data.keysV !== 3){ data.keys = null; data.keysV = 3; }   // controles novos
+  ['skill','Pet: atacar / voltar','KeyR'], ['potion','Usar poção','KeyQ'], ['use','Interagir / coletar','KeyE'], ['bag','Mochila','Tab'], ['map','Mapa','KeyM']];
+if (data.keysV !== 4){ data.keys = null; data.keysV = 4; }   // controles novos
 const KEYS = Object.assign(Object.fromEntries(ACTIONS.map(a => [a[0], a[2]])), data.keys);
-const ALT = { Mouse0:'attack', ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right', KeyJ:'attack', KeyK:'skill', ControlLeft:'crouch' };
+const ALT = { Mouse0:'attack', ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right', KeyJ:'attack', KeyI:'bag', KeyK:'skill', ControlLeft:'crouch' };
 const actionOf = code => ACTIONS.find(a => KEYS[a[0]] === code)?.[0] || ALT[code];
 const NAMES = { Mouse0:'Botão esquerdo', Mouse1:'Botão do meio', Mouse2:'Botão direito', Space:'Espaço', ShiftLeft:'Shift', ControlLeft:'Ctrl', AltLeft:'Alt' };
 function keyName(c){ return NAMES[c] || c.replace(/^(Key|Digit)/, '').replace('Arrow', 'Seta '); }
@@ -714,7 +720,7 @@ const code = e => e.code.replace(/^(Shift|Control|Alt)Right$/, '$1Left');
 let waiting = null;   // ação esperando uma tecla nova
 function bind(c){
   const act = waiting; waiting = null;
-  if (c !== 'Escape' && c !== 'Tab'){ const other = ACTIONS.find(a => KEYS[a[0]] === c)?.[0]; if (other) KEYS[other] = KEYS[act]; KEYS[act] = c; data.keys = KEYS; save(); }
+  if (c !== 'Escape'){ const other = ACTIONS.find(a => KEYS[a[0]] === c)?.[0]; if (other) KEYS[other] = KEYS[act]; KEYS[act] = c; data.keys = KEYS; save(); }
   openSettings();
 }
 function start(a){
@@ -728,10 +734,18 @@ function stop(a){ if (a === 'potion') potUp(); keys.delete(a); if (a === 'block'
 addEventListener('keydown', e => {
   if (waiting){ e.preventDefault(); if (!e.repeat) bind(code(e)); return; }
   if (e.target.tagName === 'INPUT' && e.target.type !== 'range' || isEditing()) return;
-  if (e.code === 'Tab'){ e.preventDefault(); if (mode === 'play' && !hero.dead && !e.repeat) $('modal').classList.contains('hidden') ? openSettings() : closeModal(); return; }
+  if (e.code === 'Tab') e.preventDefault();
   if (e.code === 'Enter' && mode === 'play' && canAct() && !e.repeat && e.target.tagName !== 'BUTTON'){ e.preventDefault(); keys.clear(); if (document.pointerLockElement) document.exitPointerLock(); openChat(); $('c-in').focus(); return; }
-  if (e.code === 'Escape'){ closeChat(); if (!hero?.dead) closeModal(); return; }
+  if (e.code === 'Escape'){
+    if (performance.now() - escAt < 400 || e.repeat) return;
+    const typing = document.activeElement?.id === 'c-in'; closeChat();
+    if (hero?.dead) return;
+    if (!$('modal').classList.contains('hidden')) closeModal(); else if (!typing && mode === 'play') openSettings();
+    return;
+  }
   const a = actionOf(code(e)); if (!a) return;
+  // a mesma tecla que abre a mochila ou o mapa também fecha
+  if ((a === 'bag' || a === 'map') && !$('modal').classList.contains('hidden')){ e.preventDefault(); if (!e.repeat) closeModal(); return; }
   e.preventDefault(); if (!e.repeat) start(a);
 });
 addEventListener('mousedown', e => {
@@ -744,8 +758,15 @@ addEventListener('mousedown', e => {
 }, true);
 addEventListener('mouseup', e => { const a = actionOf('Mouse' + e.button); if (a) stop(a); });
 const free = () => mode === 'play' && $('modal').classList.contains('hidden') && !isEditing();
-document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement && !free()){ document.exitPointerLock(); keys.clear(); blockHold = false; } });
-function turnCamera(dx, dy, k){ const v = k*(data.sens || 1); yaw -= dx*v; pitch = THREE.MathUtils.clamp(pitch + (data.invertY ? -dy : dy)*v*.8, .06, 1.15); }
+let escAt = -1000, locked = false;
+document.addEventListener('pointerlockchange', () => {
+  const had = locked; locked = !!document.pointerLockElement;
+  if (locked && !free()){ document.exitPointerLock(); keys.clear(); blockHold = false; }
+  // o navegador usa o Esc para soltar o mouse: aproveita e abre as configurações
+  else if (had && !locked && free() && !hero.dead && document.activeElement?.id !== 'c-in'){ escAt = performance.now(); keys.clear(); blockHold = false; openSettings(); }
+});
+const sensOf = axis => data['sens' + axis] ?? data.sens ?? 1;
+function turnCamera(dx, dy, k){ yaw -= dx*k*sensOf('X'); pitch = THREE.MathUtils.clamp(pitch + (data.invertY ? -dy : dy)*k*sensOf('Y')*.8, .06, 1.15); }
 addEventListener('mousemove', e => {
   if (mode !== 'play' || touch || !$('modal').classList.contains('hidden')) return;
   if (arc.open){ if (document.pointerLockElement){ arc.dx += e.movementX; arc.dy += e.movementY; const d = Math.hypot(arc.dx, arc.dy); if (d > 80){ arc.dx *= 80/d; arc.dy *= 80/d; } aimArc(arc.dx, arc.dy); } else aimArc(e.clientX - arc.cx, e.clientY - arc.cy); return; }
@@ -924,7 +945,7 @@ function updatePlay(dt, t){
   if (real > 4 && P.y === 0 && (P.step -= dt) <= 0){ P.step = .17; dust.puff(P.pos.x - Math.sin(P.face)*.3, P.pos.z - Math.cos(P.face)*.3, 1, .15); }
   const before = hero.group.rotation.y, ang = turn(before, P.face, dt*12);
   const curve = dt ? Math.atan2(Math.sin(ang-before), Math.cos(ang-before))/dt : 0;
-  hero.pace = P.prone ? real : 0; hero.move(P.prone ? 0 : real); hero.lean(P.prone ? 1.53 : P.crouch ? 0 : P.y > 0 ? .08 : speed/6.2*.13, THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
+  hero.pace = P.prone || P.crouch ? real : 0; hero.move(P.prone || P.crouch ? 0 : real); hero.lean(P.prone ? 1.53 : P.crouch ? 0 : P.y > 0 ? .08 : speed/6.2*.13, THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
   hero.group.position.set(P.pos.x, ground(P.pos.x,P.pos.z) + P.y, P.pos.z); hero.group.rotation.y = ang; hero.update(dt);
   for (const h of P.hitQueue) h.t -= dt;
   for (const h of P.hitQueue.filter(h => h.t <= 0)){

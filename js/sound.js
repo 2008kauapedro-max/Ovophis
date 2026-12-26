@@ -13,6 +13,9 @@ function start(){
 }
 for (const t of ['pointerdown','keydown','touchend']) addEventListener(t, start, { capture:true, passive:true });
 
+// cada som pertence a um grupo com volume próprio
+const GROUPS = { passos:/^(step|jump|land|dodge)/, monstros:/^(roar|growl|die)/, dano:/^(hurt|block)/, golpes:/^(swing|hit|crit|cast|boom|snake|skill)/, ambiente:/^(wind|owl|howl)/ };
+const level = name => (data.vol ?? 1)*(data.vols?.[Object.keys(GROUPS).find(g => GROUPS[g].test(name)) || 'menus'] ?? 1);
 function source(name, vol){
   const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buffers[name]; g.gain.value = vol; s.connect(g).connect(master); return { s, g };
 }
@@ -20,7 +23,7 @@ function source(name, vol){
 export function play(name, vol = .6, rate = 1, wait = 0){
   if (!data.sound || !ctx || !buffers[name] || vol < .02) return;
   const now = ctx.currentTime; if (now - (last[name] || -1) < .04) return; last[name] = now;
-  const { s } = source(name, vol*(data.vol ?? 1)); s.playbackRate.value = rate*(.94 + Math.random()*.12); s.start(now + wait);
+  const { s } = source(name, vol*level(name)); s.playbackRate.value = rate*(.94 + Math.random()*.12); s.start(now + wait);
 }
 // passos: alterna gravações para não soar repetido
 let lastStep = -1;
@@ -28,7 +31,7 @@ export function step(kind, vol){ let i = Math.random()*5|0; if (i === lastStep) 
 // som de fundo que vai e volta suave
 export function ambient(name, vol){
   if (!ctx || !buffers[name]) return;
-  const want = data.sound ? vol*(data.vol ?? 1) : 0;
+  const want = data.sound ? vol*level(name) : 0;
   let l = loops[name];
   if (!l){ if (!want) return; l = loops[name] = source(name, 0); l.s.loop = true; l.s.loopStart = .06; l.s.loopEnd = buffers[name].duration - .08; l.s.start(); }
   l.g.gain.setTargetAtTime(want, ctx.currentTime, .8);

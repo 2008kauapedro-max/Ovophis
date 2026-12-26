@@ -287,7 +287,8 @@ body.no-names .lb{font-size:0}
 #editor #e-tabs{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));overflow:visible;gap:7px}
 #editor #e-tabs button{width:100%;min-width:0;height:auto;aspect-ratio:1}
 #editor #e-opts.pics{grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:9px}
-*{scrollbar-width:thin;scrollbar-color:#8b7ad8 #0000}
+:root{color-scheme:dark}
+@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:#8b7ad8 #0000}}
 ::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-track{background:#0000}
 ::-webkit-scrollbar-thumb{background:#8b7ad8aa;border-radius:8px}::-webkit-scrollbar-thumb:hover{background:#a996ff}
 ::-webkit-scrollbar-button{display:none}

@@ -21,6 +21,8 @@ export class Hero {
     Object.assign(this, makeCharacter(kind, color, height));
     this.kind = kind; this.current = null; this.busy = 0; this.base = 'Idle'; this.dead = false;
     this.guarding = false; this.body = this.group.children[0]; this.size = this.body.scale.x; this.squash = 0; this.air = false;
+    // guarda a postura de pé (antes de qualquer animação): é a base do andar agachado
+    this.stand = ['hips','upperlegl','upperlegr','lowerlegl','lowerlegr','footl','footr'].map(n => this.body.getObjectByName(n)).filter(Boolean).map(b => [b, b.quaternion.clone(), b.position.clone()]);
     this.play('Idle', 0);
   }
   play(name, fade = .15, once = false, speed = 1){
@@ -58,6 +60,7 @@ export class Hero {
     for (const [o, v] of this.saved || []) o.copy(v);   // desfaz o ajuste do quadro anterior
     this.saved = null;
     this.mixer.update(dt);
+    this.gait = (this.gait || 0) + dt*(this.pace || 0)*3.4;
     if (this.low > .01) this.squat(this.low);
     this.flat = (this.flat || 0) + ((this.prone && !this.dead ? 1 : 0) - (this.flat || 0))*Math.min(1, dt*9);
     if (this.flat > .01) this.crawl(this.flat, dt); else if (this.body.position.lengthSq()) this.body.position.set(0,0,0);
@@ -82,22 +85,30 @@ export class Hero {
     if (this.legs) return; const find = n => this.body.getObjectByName(n);
     this.legs = ['l','r'].map(s => [find('upperleg'+s), find('lowerleg'+s), find('foot'+s)]); this.hips = find('hips'); this.spine = find('spine'); this.neck = find('head'); this.armBones = ['l','r'].map(s => find('upperarm'+s));
   }
-  // agachar de verdade: dobra o quadril e os joelhos, com os pés no chão
+  // agachar de verdade: as pernas saem da postura de pé, dobram e dão passos; o quadril desce até os pés tocarem o chão
   squat(k){
     this.bones();
-    if (!this.hips || !this.legs[0][2]) return;
+    if (!this.hips || !this.legs[0][2] || !this.stand.length) return;
     const saved = this.saved = [], keep = v => saved.push([v, v.clone()]);
+    for (const [bone, q, p] of this.stand){ keep(bone.quaternion); keep(bone.position); bone.quaternion.slerp(q, k); bone.position.lerp(p, k); }
     this.group.updateMatrixWorld(true);
     const axis = new THREE.Vector3(1,0,0).applyQuaternion(this.body.getWorldQuaternion(new THREE.Quaternion()));
-    const R = new THREE.Quaternion(), P = new THREE.Quaternion();
+    const R = new THREE.Quaternion(), P = new THREE.Quaternion(), V = new THREE.Vector3();
     const bend = (bone, angle) => { if (!bone) return; keep(bone.quaternion); bone.parent.getWorldQuaternion(P); R.setFromAxisAngle(axis, angle*k);
       bone.quaternion.premultiply(P).premultiply(R).premultiply(P.invert()); bone.updateMatrixWorld(true); };
-    const foot = this.legs[0][2], before = foot.getWorldPosition(new THREE.Vector3()).y;
-    // um pé à frente e outro atrás, como quem se esconde
-    [[-1.15, 1.8, -.65], [-.35, 1.7, -1.15]].forEach((a, i) => this.legs[i].forEach((bone, j) => bend(bone, a[j])));
-    const rise = foot.getWorldPosition(new THREE.Vector3()).y - before;
+    const feet = () => this.legs.map(leg => this.body.worldToLocal(leg[2].getWorldPosition(V)).y);
+    const floor = Math.min(...feet());
+    const walking = Math.min(1, this.pace || 0);
+    this.legs.forEach(([thigh, shin, foot], i) => {
+      const a = this.gait + i*Math.PI, swing = Math.sin(a)*.44*walking, lift = Math.max(0, Math.cos(a))*.5*walking;
+      // parado: um pé à frente e outro atrás; andando: os dois alternam em volta do meio
+      const base = walking*-.75 + (1 - walking)*(i ? -.35 : -1.15), knee = 1.7 + lift;
+      const t = base + swing - lift*.35;
+      bend(thigh, t); bend(shin, knee); bend(foot, -(t + knee));
+    });
+    const rise = Math.min(...feet()) - floor;
     keep(this.hips.position);
-    const at = this.hips.getWorldPosition(new THREE.Vector3()); at.y -= rise; this.hips.position.copy(this.hips.parent.worldToLocal(at)); this.hips.updateMatrixWorld(true);
+    const at = this.hips.getWorldPosition(new THREE.Vector3()); at.y -= rise*this.body.getWorldScale(V).y; this.hips.position.copy(this.hips.parent.worldToLocal(at)); this.hips.updateMatrixWorld(true);
     bend(this.spine, .3); bend(this.neck, -.26);
   }
   dispose(){ this.mixer.stopAllAction(); this.mat.dispose(); this.group.removeFromParent(); }

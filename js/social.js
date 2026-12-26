@@ -174,7 +174,7 @@ export function update(dt, t, me){
     const near = Math.hypot(p.x-me.x, p.z-me.z) < 70; p.hero.group.visible = p.snake.group.visible = near; if (!near) continue;
     const g = p.hero.group, turn = Math.atan2(Math.sin(p.face-g.rotation.y), Math.cos(p.face-g.rotation.y));
     g.rotation.y += turn*Math.min(1, dt*12); g.position.set(p.x, ground(p.x,p.z) + p.y, p.z);
-    p.hero.guard(p.guard); p.hero.crouching = p.pose === 1; p.hero.prone = p.pose === 2; p.hero.pace = p.speed; p.hero.lean(p.pose === 2 ? 1.53 : 0, 0, dt); p.hero.move(p.pose === 2 ? 0 : p.speed); p.hero.update(dt);
+    p.hero.guard(p.guard); p.hero.crouching = p.pose === 1; p.hero.prone = p.pose === 2; p.hero.pace = p.speed; p.hero.lean(p.pose === 2 ? 1.53 : 0, 0, dt); p.hero.move(p.pose ? 0 : p.speed); p.hero.update(dt);
     p.snake.update(dt, t, { x:p.x, y:0, z:p.z }, p.face);
   }
 }
