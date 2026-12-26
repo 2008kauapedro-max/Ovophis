@@ -37,8 +37,8 @@ function pine(out, x, z, h, rand, snow){
     out.add(skirt(r, h*(.27 - .06*t), rand), M(x, y, z, 1, 1, 1, rand()*6), snow ? (v, n, c) => { paint(v, n, c); const k = THREE.MathUtils.clamp((v.y - y - .045*h)/(.08*h), 0, 1); c.lerp(new THREE.Color(0xeef4ff), k*.9); } : paint); }
 }
 // árvore de folhas: várias bolas irregulares formando a copa
-function leaves(r, rand){
-  const g = new THREE.IcosahedronGeometry(r, 2), p = g.attributes.position, v = new THREE.Vector3(), seed = rand()*9;
+function leaves(r, rand, detail = 2){
+  const g = new THREE.IcosahedronGeometry(r, detail), p = g.attributes.position, v = new THREE.Vector3(), seed = rand()*9;
   for (let i = 0; i < p.count; i++){ v.fromBufferAttribute(p, i); const k = 1 + .13*Math.sin(v.x/r*5 + seed)*Math.sin(v.y/r*6 + seed)*Math.sin(v.z/r*4) + .09*Math.sin((v.x + v.z)/r*11 + seed); v.multiplyScalar(k); p.setXYZ(i, v.x, v.y, v.z); }
   // normais de bola: folhagem macia, sem facetas
   const nor = g.attributes.normal; for (let i = 0; i < p.count; i++){ v.fromBufferAttribute(p, i).normalize(); nor.setXYZ(i, v.x, v.y, v.z); }
@@ -53,11 +53,31 @@ function oak(out, x, z, h, rand){
     out.add(leaves(r*h, rand), M(x + dx*h, dy*h, z + dz*h, 1, .86, 1, rand()*6), paint);
 }
 
+// árvore antiga: tronco grosso, raízes à mostra, galhos e copa fechada lá no alto
+function giant(out, x, z, h, rand){
+  const bark = fade(0x22150e, 0x5a3d28, 0, .7*h), moss = fade(0x2a3a16, 0x4a3522, 0, .14*h);
+  out.add(new THREE.CylinderGeometry(.038*h, .066*h, .72*h, 10, 3), M(x, .36*h, z), bark);
+  for (let i = 0; i < 5; i++){ const a = i/5*6.283 + rand()*.5;
+    out.add(new THREE.ConeGeometry(.03*h, .2*h, 6), M(x + Math.cos(a)*.075*h, .03*h, z - Math.sin(a)*.075*h, 1, 1, 1, a, -1.22), moss); }
+  const paint = fade(0x081f14, 0x2f6a30, .5*h, h);
+  for (let i = 0; i < 5; i++){ const a = i/5*6.283 + rand(), y = .56 + rand()*.14;
+    out.add(new THREE.CylinderGeometry(.01*h, .022*h, .3*h, 6), M(x + Math.cos(a)*.12*h, y*h, z - Math.sin(a)*.12*h, 1, 1, 1, a, -.95), bark);
+    out.add(leaves(.17*h, rand, 1), M(x + Math.cos(a)*.25*h, (y+.1)*h, z - Math.sin(a)*.25*h, 1, .62, 1, rand()*6), paint); }
+  for (const [dx,dy,dz,r] of [[0,.82,0,.24],[.13,.9,.08,.17],[-.12,.92,-.07,.16]]) out.add(leaves(r*h, rand, 1), M(x + dx*h, dy*h, z + dz*h, 1, .72, 1, rand()*6), paint);
+}
+// árvore alta e fina, de mata fechada
+function tall(out, x, z, h, rand){
+  const bark = fade(0x2a1a10, 0x66472e, 0, .7*h);
+  out.add(new THREE.CylinderGeometry(.022*h, .05*h, .75*h, 8), M(x, .375*h, z), bark);
+  const paint = fade(0x0c2a19, 0x3f7d35, .45*h, h);
+  for (const [dx,dy,dz,r] of [[0,.82,0,.18],[.12,.68,.03,.13],[-.11,.72,-.05,.13],[.02,.6,-.11,.1],[-.03,.93,.04,.11]]) out.add(leaves(r*h, rand, 1), M(x + dx*h, dy*h, z + dz*h, 1, .8, 1, rand()*6), paint);
+}
+
 const MAT = new THREE.MeshLambertMaterial({ vertexColors:true });
 const CLUSTER = [[0,0,1],[.34,.18,.78],[-.3,.24,.66],[.05,-.36,.72]];
 export function flora(name){
-  const rand = rng(name.length*97 + name.charCodeAt(name.length-1)), out = build(), snow = name.includes('snow'), many = name.startsWith('trees_');
-  const kind = name.includes('_B') && !snow ? oak : pine;
+  const rand = rng(name.length*97 + name.charCodeAt(name.length-1) + name.charCodeAt(5)), out = build(), snow = name.includes('snow'), many = name.startsWith('trees_');
+  const kind = name.includes('giant') ? giant : name.includes('tall') ? tall : name.includes('_B') && !snow ? oak : pine;
   if (many) for (const [x,z,s] of CLUSTER) kind(out, x, z, s, rand, snow);
   else kind(out, 0, 0, 1, rand, snow);
   const geo = out.done(), size = geo.boundingBox.getSize(new THREE.Vector3());

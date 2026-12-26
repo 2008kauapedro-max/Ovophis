@@ -10,7 +10,7 @@ export const AREAS = {
   vulcao:  { nome:'Vale da Lava',     sub:'Muito perigoso', x:-118, z:0,  ground:0x4a3438, tree:'#1d1416' },
   pantano: { nome:'Pântano Sombrio',  sub:'Algo se mexe na água', x:95, z:105, ground:0x55684a, tree:'#27382a' },
 };
-export const WORLD = 200, CHUNK = 40;
+export const WORLD = 6300, CHUNK = 40;   // cerca de mil vezes a área do primeiro mapa
 // picos: [x, z, raio, altura]
 export const PEAKS = [[-62,72,42,19],[68,-70,46,23],[-30,-140,55,34],[60,-145,40,22],[-95,-85,40,20],[150,60,45,24],[-105,100,50,28],[35,150,35,14]];
 
@@ -23,24 +23,30 @@ function noise(x, z){
 }
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x-a)/(b-a))); return t*t*(3-2*t); };
 export function ground(x, z){
-  const r = Math.hypot(x,z), out = smooth(34, 62, r);
+  const r = Math.hypot(x,z), out = smooth(52, 84, r);
   if (!out) return 0;
   let h = (noise(x*.045, z*.045) - .35)*5 + noise(x*.13, z*.13)*.9;
   for (const [px,pz,R,H] of PEAKS){ const d = Math.hypot(x-px, z-pz)/R; if (d < 1) h += H*(1-d*d)*(1-d*d); }
+  // cordilheiras espalhadas pelo mundo distante
+  if (r > 260) h += smooth(260, 520, r)*smooth(.6, .92, noise(x*.005 + 31, z*.005 + 17))*34;
   return h*out + smooth(WORLD-8, WORLD+30, r)*38;   // paredão na borda do mundo
 }
-const warp = (x,z) => [x + (noise(x*.04+9, z*.04)-.5)*34, z + (noise(x*.04, z*.04+5)-.5)*34];
-const dists = (x,z) => { const [wx,wz] = warp(x,z); return Object.entries(AREAS).map(([id,a]) => [id, Math.hypot(wx-a.x, wz-a.z) + (id === 'cidade' ? 12 : 0)]); };
+const warp = (x,z) => { const far = smooth(120, 600, Math.hypot(x,z))*360;
+  return [x + (noise(x*.04+9, z*.04)-.5)*34 + (noise(x*.004+2, z*.004)-.5)*far, z + (noise(x*.04, z*.04+5)-.5)*34 + (noise(x*.004, z*.004+8)-.5)*far]; };
+// cada região é uma fatia do mundo que começa na cidade e vai até a borda
+const SLICE = Object.entries(AREAS).filter(([id]) => id !== 'cidade').map(([id,a]) => [id, Math.atan2(a.x, a.z)]);
+const dists = (x,z) => { const [wx,wz] = warp(x,z), ang = Math.atan2(wx,wz), r = Math.min(Math.hypot(wx,wz), 160);
+  return SLICE.map(([id,a]) => [id, Math.abs(Math.atan2(Math.sin(ang-a), Math.cos(ang-a)))*r]); };
 export function biomeAt(x, z){
-  if (Math.hypot(x,z) < 46) return 'cidade';
-  let best = 'cidade', d = 1e9; for (const [id,k] of dists(x,z)) if (k < d){ d = k; best = id; } return best;
+  if (Math.hypot(x,z) < 58) return 'cidade';
+  let best = 'floresta', d = 1e9; for (const [id,k] of dists(x,z)) if (k < d){ d = k; best = id; } return best;
 }
 const PATH = new THREE.Color(0xd9b57c), STONE = new THREE.Color(0xc4b7a3), ROCK = new THREE.Color(0x8b8478), SNOW = new THREE.Color(0xf4f8ff);
 const SUN_GRASS = new THREE.Color(0xd6e05a);
 const BASE = Object.fromEntries(Object.entries(AREAS).map(([id,a]) => [id, new THREE.Color(a.ground)]));
 function nearRoad(x, z){
   for (const [id,a] of Object.entries(AREAS)){ if (id === 'cidade') continue;
-    const L = Math.hypot(a.x,a.z), ux = a.x/L, uz = a.z/L, t = x*ux + z*uz; if (t < 0 || t > L) continue;
+    const D = Math.hypot(a.x,a.z), ux = a.x/D, uz = a.z/D, L = WORLD*.92, t = x*ux + z*uz; if (t < 0 || t > L) continue;
     if (Math.abs(x*uz - z*ux + Math.sin(t*.09)*5*smooth(34,60,t)) < 2.3) return true; }
   return false;
 }
@@ -49,9 +55,10 @@ export function colorAt(x, z, out){
   for (const [id,d] of list){ const w = Math.exp(-(d-min)/5); total += w; out.r += BASE[id].r*w; out.g += BASE[id].g*w; out.b += BASE[id].b*w; }
   out.multiplyScalar(1/total);
   const h = ground(x,z), r = Math.hypot(x,z);
+  if (r < 74) out.lerp(BASE.cidade, smooth(74, 50, r));
   const slope = Math.abs(ground(x+1,z)-h) + Math.abs(ground(x,z+1)-h);
   out.lerp(ROCK, smooth(.45, 1.1, slope)); out.lerp(SNOW, smooth(17, 24, h));
-  if (r < 34 && Math.abs(z) < 2.4) out.copy(PATH);
+  if (r < 56 && Math.abs(z) < 2.8) out.copy(PATH);
   else if (nearRoad(x,z)) out.lerp(PATH, .8);
   if (r < 9) out.copy(STONE).multiplyScalar(((Math.floor(x/1.4)+Math.floor(z/1.4))&1 ? .92 : 1.04));
   const patch = noise(x*.11 + 3, z*.11 - 7);
@@ -73,23 +80,27 @@ export function glow(color, size){ GLOW ||= glowTexture();
 
 
 // o que existe em cada pedaço do mapa (sempre igual, sem precisar guardar)
+// [nomes, quantas por pedaço, altura, colisão] (colisão negativa = proporcional à altura)
 const DECOR = {
-  floresta:[[['tree_single_A','tree_single_B'],30,4.3,.9],[['trees_A_small','trees_B_small'],5,3.6,1.6],[['rock_single_A','rock_single_C','rock_single_E'],6,.9,0]],
-  cidade:  [[['tree_single_A','tree_single_B'],10,4.4,.8],[['rock_single_A','rock_single_C'],4,.6,0]],
-  deserto: [[['rock_single_A','rock_single_C','rock_single_E'],12,2.2,.9],[['tree_dead_medium'],3,3,.5]],
-  neve:    [[['tree_snow_A','tree_snow_B'],12,4.2,.9],[['rock_single_A','rock_single_E'],10,2,.9]],
-  vulcao:  [[['tree_dead_large','tree_dead_medium'],10,4.2,.6],[['rock_single_A','rock_single_C','rock_single_E'],10,1.6,.7],[['gravestone'],3,1.4,.5]],
-  pantano: [[['tree_dead_large','tree_dead_medium'],9,3.8,.6],[['trees_B_small'],6,3,1.4],[['rock_single_C'],5,.8,0]],
+  floresta:[[['tree_giant_A','tree_giant_B'],7,25,-.062],[['tree_tall_A','tree_tall_B'],13,13,-.05],[['tree_single_A','tree_single_B'],10,6,.8],[['rock_single_A','rock_single_C','rock_single_E'],6,1.1,0]],
+  cidade:  [[['tree_single_A','tree_single_B'],10,7,.9],[['rock_single_A','rock_single_C'],4,.6,0]],
+  deserto: [[['rock_single_A','rock_single_C','rock_single_E'],12,2.8,.9],[['tree_dead_medium'],3,5,.5]],
+  neve:    [[['tree_snow_A','tree_snow_B'],13,10,.9],[['rock_single_A','rock_single_E'],9,2.4,.9]],
+  vulcao:  [[['tree_dead_large','tree_dead_medium'],11,8,.7],[['rock_single_A','rock_single_C','rock_single_E'],10,2,.7],[['gravestone'],3,1.4,.5]],
+  pantano: [[['tree_tall_A'],7,12,-.05],[['tree_dead_large','tree_dead_medium'],9,7,.7],[['rock_single_C'],5,.8,0]],
 };
 export function planChunk(cx, cz){
-  const rand = rng(((cx+50)*92821 + (cz+50)*689287 + 7) % 2147483646 + 1); rand(); rand();
+  const rand = rng(((cx+500)*92821 + (cz+500)*689287 + 7) % 2147483646 + 1); rand(); rand();
   const x0 = cx*CHUNK, z0 = cz*CHUNK, props = [], lavas = [];
   const biome = biomeAt(x0+CHUNK/2, z0+CHUNK/2);
-  const free = (x,z) => Math.hypot(x,z) > 31 && Math.hypot(x,z) < WORLD+6 && !nearRoad(x,z);
+  const free = (x,z) => Math.hypot(x,z) > 50 && Math.hypot(x,z) < WORLD+6 && !nearRoad(x,z);
   if (biome === 'vulcao') for (let i = 0; i < 2; i++){ const x = x0 + 6 + rand()*28, z = z0 + 6 + rand()*28, r = 2.5 + rand()*3; if (free(x,z) && ground(x,z) < 6 && Math.abs(ground(x+r,z)-ground(x-r,z)) < 1.6) lavas.push({ x, z, r }); }
   for (const [names, count, h, block] of DECOR[biome]) for (let i = 0; i < count; i++){
     const x = x0 + rand()*CHUNK, z = z0 + rand()*CHUNK, k = (rand()*names.length)|0, s = h*(.75 + rand()*.55), rot = rand()*6.28;
-    if (free(x,z) && !lavas.some(l => Math.hypot(l.x-x,l.z-z) < l.r+1)) props.push({ name:names[k], x, z, h:s, rot, block });
+    const tall = block < 0, near = Math.hypot(x,z);
+    // perto da cidade as árvores são menores e vão crescendo mata adentro
+    const grow = tall ? .45 + .55*smooth(55, 105, near) : 1;
+    if (free(x,z) && !(tall && near < 58) && !lavas.some(l => Math.hypot(l.x-x,l.z-z) < l.r+1)) props.push({ name:names[k], x, z, h:s*grow, rot, block:tall ? -block*s*grow : block });
   }
   return { biome, props, lavas, rand };
 }
@@ -114,9 +125,9 @@ function paving(){
   const map = cobbleTexture(), mat = lam(0xffffff, { map, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2 }), g = new THREE.Group();
   const flat = (geo, y) => { geo.rotateX(-Math.PI/2); const p = geo.attributes.position, uv = geo.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i)/4, p.getZ(i)/4);
     const m = new THREE.Mesh(geo, mat); m.position.y = y; m.receiveShadow = true; g.add(m); };
-  flat(new THREE.CircleGeometry(11.5, 56), .025);
-  flat(new THREE.PlaneGeometry(66, 4.8, 24, 1), .02); flat(new THREE.PlaneGeometry(4.8, 26, 1, 8).translate(0, -18, 0), .018);
-  const curb = new THREE.Mesh(new THREE.RingGeometry(11.5, 12.1, 56), lam(0x9a8f7c, { polygonOffset:true, polygonOffsetFactor:-3, polygonOffsetUnits:-3 })); curb.rotation.x = -Math.PI/2; curb.position.y = .03; curb.receiveShadow = true; g.add(curb);
+  flat(new THREE.CircleGeometry(17, 64), .025);
+  flat(new THREE.PlaneGeometry(112, 5.6, 40, 1), .02); flat(new THREE.PlaneGeometry(5.6, 40, 1, 12).translate(0, -28, 0), .018);
+  const curb = new THREE.Mesh(new THREE.RingGeometry(17, 17.7, 64), lam(0x9a8f7c, { polygonOffset:true, polygonOffsetFactor:-3, polygonOffsetUnits:-3 })); curb.rotation.x = -Math.PI/2; curb.position.y = .03; curb.receiveShadow = true; g.add(curb);
   return g;
 }
 // flor: cabinho, pétalas e miolo
@@ -164,7 +175,7 @@ export function buildWorld(){
       const fire = glow(0xff8a30, l.r*1.6); fire.position.set(l.x, y+.5, l.z); g.add(fire); }
     if (plan.biome === 'floresta' || plan.biome === 'cidade' || plan.biome === 'pantano'){
       const dummy = new THREE.Object3D(), c = new THREE.Color(), pick = list => list[(plan.rand()*list.length)|0];
-      const paved = (x,z) => Math.hypot(x,z) < 12.6 || Math.abs(z) < 3.2 && Math.abs(x) < 34 || Math.abs(x) < 3 && z > 0 && z < 34;
+      const paved = (x,z) => Math.hypot(x,z) < 18 || Math.abs(z) < 3.6 && Math.abs(x) < 57 || Math.abs(x) < 3 && z > 0 && z < 56;
       const scatter = (geo, count, per, spread, tones, size) => { const im = new THREE.InstancedMesh(geo, bladeMat, count); let n = 0, cx0 = 0, cz0 = 0, tone = 0;
         for (let i = 0; i < count; i++){ if (i % per === 0){ cx0 = cx*CHUNK + plan.rand()*CHUNK; cz0 = cz*CHUNK + plan.rand()*CHUNK; tone = pick(tones); }
           const x = cx0 + (plan.rand()-.5)*spread, z = cz0 + (plan.rand()-.5)*spread; if (paved(x,z) || nearRoad(x,z)) continue;
@@ -186,7 +197,10 @@ export function buildWorld(){
   // carrega o que está perto e, mais longe, só para onde a câmera olha
   function stream(x, z, yaw, budget, onLoad, onUnload, view = 1){
     const want = [], fx = Math.sin(yaw), fz = Math.cos(yaw);
-    for (let cx = -6; cx < 6; cx++) for (let cz = -6; cz < 6; cz++){
+    const R = Math.ceil(140*view/CHUNK) + 1, ox = Math.floor(x/CHUNK), oz = Math.floor(z/CHUNK), edge = WORLD/CHUNK + 1;
+    sky.position.set(x, 0, z);
+    for (const [key, c] of chunks) if (Math.abs(c.cx-ox) > R || Math.abs(c.cz-oz) > R){ unload(c); chunks.delete(key); onUnload(key); refresh(); }
+    for (let cx = Math.max(-edge, ox-R); cx <= Math.min(edge-1, ox+R); cx++) for (let cz = Math.max(-edge, oz-R); cz <= Math.min(edge-1, oz+R); cz++){
       const dx = (cx+.5)*CHUNK - x, dz = (cz+.5)*CHUNK - z, d = Math.hypot(dx,dz), ahead = d ? (dx*fx + dz*fz)/d : 1;
       const k = view, need = d < 55*k || (d < 125*k && ahead > .45), keep = d < 72*k || (d < 140*k && ahead > .2);
       const key = cx + ',' + cz;
@@ -201,6 +215,8 @@ export function buildWorld(){
   const staticGroup = new THREE.Group(); group.add(staticGroup);
   const rand = rng(4242), lamps = [];
   function one(name, x, z, width, rot = 0, block = true){
+    // construções em tamanho de gente grande: a porta é mais alta que o boneco
+    if (name.startsWith('building')){ x *= 1.7; z *= 1.7; width *= 1.9; }
     const p = propParts(name), s = width / p.width, g = new THREE.Group();
     for (const part of p.parts){ const mesh = new THREE.Mesh(part.geo, part.mat); mesh.castShadow = mesh.receiveShadow = true; g.add(mesh); }
     g.scale.setScalar(s); g.position.set(x,0,z); g.rotation.y = rot; staticGroup.add(g);
@@ -213,7 +229,7 @@ export function buildWorld(){
     one('building_blacksmith_blue', 13, 15, 7, -2.4); one('building_home_A_red', 20, 6, 6, -1.6);
     const mill = one('building_windmill_red', -23, -8, 7, 1);
     one('building_tower_A_red', 23, -9, 5, -1);
-    one('building_well_blue', -5, -5, 2.6);
+    one('building_well_blue', -5, -5, 1.6);
     one('building_market_yellow', 8.5, -6.5, 5, -.8);
     one('tent', -8.5, 7, 3.6, 2.2); one('crate_A_big', 7, 7.2, 1.5, .4); one('barrel', 8.6, 8, 1.1); one('barrel', 6, 8.8, 1.1);
     one('weaponrack', -10.5, 3.6, 2, 1.6); one('wheelbarrow', 11, -3.5, 1.8, .9); one('flag_blue', -3.5, -11, 1, 0, false); one('flag_blue', 3.5, -11, 1, 0, false);
@@ -227,11 +243,9 @@ export function buildWorld(){
   for (const l of lamps){
     for (const [geo, mat, y] of [[pole,iron,1.25],[box,light,2.7],[cap,iron,3.05]]){ const m = new THREE.Mesh(geo, mat); m.position.set(l.x,y,l.z); if (geo === cap) m.rotation.y = Math.PI/4; m.castShadow = true; staticGroup.add(m); }
     const g = glow(0xffc766, 3.5); g.position.set(l.x, 2.7, l.z); staticGroup.add(g); glows.push(g); city.push({ x:l.x, z:l.z, r:.3 }); }
-  // montanhas pintadas no horizonte e nuvens
-  const mts = { mountain_A_grass_trees:[], mountain_B_grass:[], mountain_C:[] }, names = Object.keys(mts);
-  for (let i = 0; i < 42; i++){ const a = i/42*Math.PI*2; mts[names[i%3]].push({ x:Math.cos(a)*(WORLD+34), z:Math.sin(a)*(WORLD+34), y:18, h:30 + rand()*22, rot:rand()*6.28 }); }
-  for (const n of names) many(staticGroup, n, mts[n], false);
-  for (let i = 0; i < 14; i++){ const c = one('cloud_big', (rand()-.5)*260, (rand()-.5)*260, 9, 0, false); c.position.y = 34 + rand()*8; c.traverse(o => o.castShadow = false); clouds.push(c); }
+  // nuvens que acompanham o jogador
+  const sky = new THREE.Group(); group.add(sky);
+  for (let i = 0; i < 14; i++){ const c = one('cloud_big', (rand()-.5)*260, (rand()-.5)*260, 9, 0, false); c.position.y = 46 + rand()*10; c.traverse(o => o.castShadow = false); sky.add(c); clouds.push(c); }
   staticGroup.add(paving());
   refresh();
 

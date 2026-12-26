@@ -148,7 +148,7 @@ const propCache = new Map();
 export function propParts(name){
   if (propCache.has(name)) return propCache.get(name);
   if (name.startsWith('rock_single')){ const made = rock(name); propCache.set(name, made); return made; }
-  if (/^trees?_(single|snow|A|B)/.test(name)){ const made = flora(name); propCache.set(name, made); return made; }
+  if (/^trees?_(single|snow|giant|tall|A|B)/.test(name)){ const made = flora(name); propCache.set(name, made); return made; }
   const scene = models[name].scene; scene.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(scene), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
   const mat = new THREE.MeshLambertMaterial({ map: textures[HALLOWEEN.test(name) ? 'halloween' : 'hex'] });

@@ -15,7 +15,7 @@ export const petStats = (lv, stage) => ({ hp:Math.round(90 + lv*11 + stage*15), 
 class Beast {
   constructor(kind, stage){
     // o dragão ganha a forma adulta a partir do 4º estágio
-    const [name, tint] = kind === 'dragao' && stage >= 4 ? ['dragon_evolved'] : LOOK[kind], made = makeModel(name, 1.15, tint);
+    const [name, tint] = kind === 'dragao' && stage >= 4 ? ['dragon_evolved'] : LOOK[kind], made = makeModel(name, 1, tint);
     this.anim = made; this.group = new THREE.Group(); this.body = made.group; this.group.add(this.body); this.stage = stage;
     const k = .55 + stage*.15; this.body.scale.setScalar(k); this.size = .2 + stage*.05; this.reach = k;
     if (stage >= 5){ const a = glow(stage >= 8 ? 0xff2e4d : 0x8a5cff, 3.2); a.position.y = .9; a.material.opacity = .3; this.body.add(a); }
