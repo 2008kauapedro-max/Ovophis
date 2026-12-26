@@ -59,11 +59,32 @@ export class Hero {
     this.saved = null;
     this.mixer.update(dt);
     if (this.low > .01) this.squat(this.low);
+    this.flat = (this.flat || 0) + ((this.prone && !this.dead ? 1 : 0) - (this.flat || 0))*Math.min(1, dt*9);
+    if (this.flat > .01) this.crawl(this.flat, dt); else if (this.body.position.lengthSq()) this.body.position.set(0,0,0);
+  }
+  // deitado de barriga: braços à frente puxando, pernas empurrando
+  crawl(k, dt){
+    this.bones();
+    const body = this.body; body.position.set(0, .3*k, -1.05*k);
+    this.phase = (this.phase || 0) + dt*(this.pace || 0)*4.5;
+    const saved = this.saved ||= [], keep = v => saved.push([v, v.clone()]);
+    this.group.updateMatrixWorld(true);
+    const axis = new THREE.Vector3(1,0,0).applyQuaternion(this.group.getWorldQuaternion(new THREE.Quaternion()));
+    const R = new THREE.Quaternion(), P = new THREE.Quaternion();
+    const set = (bone, angle) => { if (!bone) return; keep(bone.quaternion); bone.parent.getWorldQuaternion(P); R.setFromAxisAngle(axis, angle*k);
+      bone.quaternion.premultiply(P).premultiply(R).premultiply(P.invert()); bone.updateMatrixWorld(true); };
+    const s = Math.sin(this.phase);
+    this.armBones.forEach((arm, i) => set(arm, -2.55 + (i ? -s : s)*.4));
+    this.legs.forEach(([thigh, shin], i) => { set(thigh, (i ? s : -s)*.22); set(shin, .25 + Math.max(0, i ? s : -s)*.6); });
+    set(this.neck, -.95);
+  }
+  bones(){
+    if (this.legs) return; const find = n => this.body.getObjectByName(n);
+    this.legs = ['l','r'].map(s => [find('upperleg'+s), find('lowerleg'+s), find('foot'+s)]); this.hips = find('hips'); this.spine = find('spine'); this.neck = find('head'); this.armBones = ['l','r'].map(s => find('upperarm'+s));
   }
   // agachar de verdade: dobra o quadril e os joelhos, com os pés no chão
   squat(k){
-    if (!this.legs){ const find = n => this.body.getObjectByName(n);
-      this.legs = ['l','r'].map(s => [find('upperleg'+s), find('lowerleg'+s), find('foot'+s)]); this.hips = find('hips'); this.spine = find('spine'); this.neck = find('head'); }
+    this.bones();
     if (!this.hips || !this.legs[0][2]) return;
     const saved = this.saved = [], keep = v => saved.push([v, v.clone()]);
     this.group.updateMatrixWorld(true);

@@ -200,7 +200,7 @@ function place(x, z, face = Math.PI){
   shots.forEach(o => o.obj.removeFromParent()); shots = []; drops.forEach(d => d.obj.removeFromParent()); drops = [];
   enemies.filter(e => e.type === 'rival').forEach(removeEnemy); enemies = enemies.filter(e => e.type !== 'rival');
   P.pos.set(x,0,z); P.face = yaw = face; stream(99);
-  snake && snake.place(x + 1.4, z + 1); setCrouch(false); pet.fight = false; pet.target = null; reveal(x, z); enterBiome(biomeAt(x,z));
+  snake && snake.place(x + 1.4, z + 1); setCrouch(false); setProne(false); pet.fight = false; pet.target = null; reveal(x, z); enterBiome(biomeAt(x,z));
 }
 function enterBiome(id){
   area.id = id; if (mode === 'play') quest('reach', id); const A = AREAS[id]; $('ban-t').textContent = A.nome; $('ban-s').textContent = A.sub; $('banner').classList.add('on'); setTimeout(() => $('banner').classList.remove('on'), 2300);
@@ -306,11 +306,15 @@ const weak = gap => Math.max(.08, 1/(1 + gap*.28));
 const strong = gap => 1 + Math.min(12, Math.max(0, gap))*.14;
 // agachado atrás de pedra ou árvore, o monstro não te vê
 function covered(e){
-  if (!P.crouch) return false;
+  if (!P.crouch && !P.prone) return false;
   const dx = P.pos.x-e.x, dz = P.pos.z-e.z, q = dx*dx + dz*dz;
   return area.obstacles.some(o => { if (o.ghost || o.r < .6 || q < .1) return false; const k = ((o.x-e.x)*dx + (o.z-e.z)*dz)/q; return k > .1 && k < .97 && Math.hypot(e.x + dx*k - o.x, e.z + dz*k - o.z) < o.r; });
 }
-function setCrouch(on){ if (on && (!canAct() || P.y > 0)) return; P.crouch = on; if (hero) hero.crouching = on; $('b-crouch').classList.toggle('on', on); }
+function setProne(on){
+  if (on && (!canAct() || P.y > 0)) return; if (on && P.crouch) setCrouch(false);
+  P.prone = on; if (hero) hero.prone = on; $('b-prone').classList.toggle('on', on);
+}
+function setCrouch(on){ if (on && (!canAct() || P.y > 0)) return; if (on && P.prone) setProne(false); P.crouch = on; if (hero) hero.crouching = on; $('b-crouch').classList.toggle('on', on); }
 const nearest = range => enemies.filter(e => !e.gone).map(e => [Math.hypot(e.x-P.pos.x, e.z-P.pos.z) - e.r, e]).filter(a => a[0] < range).sort((a,b) => a[0]-b[0])[0]?.[1];
 function canAct(){ return mode === 'play' && !hero.dead && !isEditing() && $('modal').classList.contains('hidden') && !traveling; }
 // três golpes em sequência; o terceiro é mais forte. No ar, vira um golpe de cima pra baixo.
@@ -322,7 +326,7 @@ const COMBOS = {
 const staff = () => equipped('weapon') ? equipped('weapon').base === 'cajado' : data.look.weapon === 'staff';
 function attack(){
   if (!canAct() || P.atkCd > 0 || P.slam) return;
-  if (P.crouch) setCrouch(false);
+  if (P.crouch) setCrouch(false); if (P.prone) setProne(false);
   const dmg = (16 + lvl()*1.6 + stageOf(data.xp)*2 + gear('atk'))*(buff('power') ? 1.3 : 1), style = weaponStyle(), mage = style === 'magic';
   const w = equipped('weapon'), fast = w?.speed || 1, reach = w?.range || 0;
   const e = mage ? aimed(15) : nearest(3.6 + reach);
@@ -362,9 +366,9 @@ function updateShots(dt){
 }
 function jump(){
   if (!canAct() || P.y > 0 || P.dodge > 0) return;
-  setCrouch(false); P.vy = 8.4; P.y = .01; hero.jump(); dust.puff(P.pos.x, P.pos.z, 4, .35); play('jump', .4);
+  setCrouch(false); setProne(false); P.vy = 8.4; P.y = .01; hero.jump(); dust.puff(P.pos.x, P.pos.z, 4, .35); play('jump', .4);
 }
-function dodge(){ if (!canAct() || P.dodgeCd > 0) return; P.dodgeCd = 1.4; P.dodge = .28; P.invul = .45; hero.act('Dodge_Forward', .35, 1.4); dust.puff(P.pos.x, P.pos.z, 5, .45); play('dodge', .6); }
+function dodge(){ if (!canAct() || P.dodgeCd > 0) return; setProne(false); P.dodgeCd = 1.4; P.dodge = .28; P.invul = .45; hero.act('Dodge_Forward', .35, 1.4); dust.puff(P.pos.x, P.pos.z, 5, .45); play('dodge', .6); }
 const POT_CD = 14, POT_MAX = 5, potPrice = () => 80 + (lvl()-1)*8;
 const POTS = { heal:{ nome:'Poção de vida', desc:'Cura 35% em 3s', filter:'none', k:1 }, speed:{ nome:'Poção de velocidade', desc:'Corre 30% mais por 20s', filter:'hue-rotate(195deg)', k:1.2 },
   power:{ nome:'Poção de força', desc:'+30% de dano por 20s', filter:'hue-rotate(40deg) saturate(1.6)', k:1.6 }, shield:{ nome:'Poção de proteção', desc:'Toma 40% menos dano por 20s', filter:'hue-rotate(285deg)', k:1.4 } };
@@ -475,7 +479,7 @@ function hurtPlayer(dmg, from){
   P.hp -= dmg; float(P.pos.x, 2.2, P.pos.z, '-' + Math.round(dmg), '#ff5d6e'); play('hurt', .8);
   $('hurt').style.opacity = .7; setTimeout(() => $('hurt').style.opacity = 0, 180); P.invul = .25;
   if (P.hp > 0) return;
-  P.hp = 0; P.heal = 0; setCrouch(false); pet.fight = false; pet.target = null;
+  P.hp = 0; P.heal = 0; setCrouch(false); setProne(false); pet.fight = false; pet.target = null;
   if (duel){ endDuel(false); return; }
   hero.die();
   const lost = biomeAt(P.pos.x, P.pos.z) === 'cidade' ? 0 : data.bag.length; if (lost) data.bag = [];
@@ -692,7 +696,7 @@ const keys = new Set(), joy = { x:0, y:0, id:null };
 function resetJoy(){ joy.x = joy.y = 0; joy.id = null; $('knob').style.transform = ''; }
 // cada ação tem uma tecla (ou botão do mouse) que dá para trocar nas opções
 const ACTIONS = [['up','Andar para frente','KeyW'], ['down','Andar para trás','KeyS'], ['left','Andar para a esquerda','KeyA'], ['right','Andar para a direita','KeyD'],
-  ['attack','Atacar (ou clique esquerdo)','KeyF'], ['crouch','Agachar','Space'], ['block','Defender / coletar','Mouse2'], ['jump','Pular','KeyC'], ['dodge','Esquivar','ShiftLeft'],
+  ['attack','Atacar (ou clique esquerdo)','KeyF'], ['crouch','Agachar','Space'], ['prone','Deitar e rastejar','KeyZ'], ['block','Defender / coletar','Mouse2'], ['jump','Pular','KeyC'], ['dodge','Esquivar','ShiftLeft'],
   ['skill','Pet: atacar / voltar','KeyR'], ['potion','Usar poção','KeyQ'], ['use','Interagir / coletar','KeyE'], ['bag','Mochila','KeyI'], ['map','Mapa','KeyM']];
 if (data.keysV !== 3){ data.keys = null; data.keysV = 3; }   // controles novos
 const KEYS = Object.assign(Object.fromEntries(ACTIONS.map(a => [a[0], a[2]])), data.keys);
@@ -711,6 +715,7 @@ function start(a){
   if (a === 'up' || a === 'down' || a === 'left' || a === 'right') return keys.add(a);
   if (a === 'block'){ if (nearUse && canAct()) return use(); blockHold = true; return; }
   if (a === 'crouch') return setCrouch(true);
+  if (a === 'prone') return setProne(!P.prone);
   ({ attack, jump, dodge, skill:petCommand, potion:potDown, use, bag:() => mode === 'play' && canAct() && openBag(), map:() => mode === 'play' && canAct() && openMap() })[a]?.();
 }
 function stop(a){ if (a === 'potion') potUp(); keys.delete(a); if (a === 'block') blockHold = false; if (a === 'crouch') setCrouch(false); }
@@ -764,7 +769,7 @@ jel.addEventListener('pointerdown', e => { if (isEditing()) return; joy.id = e.p
 jel.addEventListener('pointermove', e => { if (e.pointerId === joy.id) joyMove(e); });
 for (const t of ['pointerup','pointercancel','lostpointercapture']) jel.addEventListener(t, e => { if (e.pointerId === joy.id) resetJoy(); });
 const press = (id, fn) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); if (!isEditing()) fn(); });
-press('b-atk', attack); press('b-skill', petCommand); press('b-crouch', () => setCrouch(!P.crouch)); press('b-dodge', dodge); press('b-jump', jump);
+press('b-atk', attack); press('b-skill', petCommand); press('b-crouch', () => setCrouch(!P.crouch)); press('b-prone', () => setProne(!P.prone)); press('b-dodge', dodge); press('b-jump', jump);
 $('b-pot').addEventListener('pointerdown', e => { e.preventDefault(); if (isEditing()) return; try { $('b-pot').setPointerCapture(e.pointerId); } catch (x) {} potDown(); });
 $('b-pot').addEventListener('pointermove', e => { if (arc.open) aimArc(e.clientX - arc.cx, e.clientY - arc.cy); });
 for (const t of ['pointerup','pointercancel']) $('b-pot').addEventListener(t, potUp);
@@ -877,7 +882,7 @@ const turn = (a, b, k) => a + Math.atan2(Math.sin(b-a), Math.cos(b-a))*Math.min(
 
 function updatePlay(dt, t){
   const paused = isEditing() || !$('modal').classList.contains('hidden');
-  social.update(dt, t, { x:P.pos.x, z:P.pos.z, y:P.y, face:P.face, speed:paused || hero.dead ? 0 : Math.hypot(P.vx,P.vz), guard:!!P.blocking && !paused, dead:hero.dead, lv:lvl(), stage:stageOf(data.xp), afk:paused });
+  social.update(dt, t, { x:P.pos.x, z:P.pos.z, y:P.y, face:P.face, speed:paused || hero.dead ? 0 : Math.hypot(P.vx,P.vz), guard:!!P.blocking && !paused, dead:hero.dead, lv:lvl(), stage:stageOf(data.xp), afk:paused, pose:P.prone ? 2 : P.crouch ? 1 : 0 });
   $('afk').classList.toggle('hidden', !paused || isEditing());
   if (paused){ P.vx = P.vz = 0; blockHold = false; hero.move(0); hero.update(hero.dead ? dt : dt*.4); npcActors.forEach(n => n.hero?.update(dt)); return; }
   for (const k in P.buff || {}) P.buff[k] -= dt;
@@ -892,7 +897,7 @@ function updatePlay(dt, t){
   P.blocking = blockHold && !hero.dead && P.y === 0 && P.dodge <= 0; hero.guard(P.blocking);
   const moving = !hero.dead && len > .12;
   // embalo: arranca e para aos poucos; analógico pela metade = andar
-  const busy = hero.busy > 0 && P.y === 0, max = (busy || P.blocking || P.crouch ? 2.4 : 6.2)*(1 + (Math.min(45, gear('spd')) + (buff('speed') ? 30 : 0))/100);
+  const busy = hero.busy > 0 && P.y === 0, max = (P.prone ? 1.5 : busy || P.blocking || P.crouch ? 2.4 : 6.2)*(1 + (Math.min(45, gear('spd')) + (buff('speed') ? 30 : 0))/100);
   const k = 1 - Math.exp(-dt*(moving ? 11 : 14));
   P.vx += ((moving ? mx*max : 0) - P.vx)*k; P.vz += ((moving ? mz*max : 0) - P.vz)*k;
   if (hero.dead) P.vx = P.vz = 0;
@@ -913,7 +918,7 @@ function updatePlay(dt, t){
   if (real > 4 && P.y === 0 && (P.step -= dt) <= 0){ P.step = .17; dust.puff(P.pos.x - Math.sin(P.face)*.3, P.pos.z - Math.cos(P.face)*.3, 1, .15); }
   const before = hero.group.rotation.y, ang = turn(before, P.face, dt*12);
   const curve = dt ? Math.atan2(Math.sin(ang-before), Math.cos(ang-before))/dt : 0;
-  hero.move(real); hero.lean(P.crouch ? 0 : P.y > 0 ? .08 : speed/6.2*.13, THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
+  hero.pace = P.prone ? real : 0; hero.move(P.prone ? 0 : real); hero.lean(P.prone ? 1.53 : P.crouch ? 0 : P.y > 0 ? .08 : speed/6.2*.13, THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
   hero.group.position.set(P.pos.x, ground(P.pos.x,P.pos.z) + P.y, P.pos.z); hero.group.rotation.y = ang; hero.update(dt);
   for (const h of P.hitQueue) h.t -= dt;
   for (const h of P.hitQueue.filter(h => h.t <= 0)){
@@ -944,7 +949,7 @@ function updatePlay(dt, t){
     if (onPet){ dx = snake.pos.x-e.x; dz = snake.pos.z-e.z; d = dp; }
     if (hid && !onPet && e.type !== 'rival') e.aggro = 0;
     e.aggro -= dt; const leash = Math.hypot(e.x-e.hx, e.z-e.hz);
-    const chase = !hero.dead && biomeAt(P.pos.x, P.pos.z) !== 'cidade' && (onPet || !hid && d < (10 + e.r*3)*(P.crouch ? .45 : 1) && leash < 22 || e.aggro > 0 && leash < 34) || !hero.dead && e.type === 'rival';
+    const chase = !hero.dead && biomeAt(P.pos.x, P.pos.z) !== 'cidade' && (onPet || !hid && d < (10 + e.r*3)*(P.prone ? .3 : P.crouch ? .45 : 1) && leash < 22 || e.aggro > 0 && leash < 34) || !hero.dead && e.type === 'rival';
     let moving = false;
     e.cd -= dt; e.stun -= dt; e.stunCd -= dt;
     if (e.kx || e.kz){ walk(e, e.kx*dt, e.kz*dt, Math.min(1.2, e.r*.8)); const f = Math.exp(-dt*10); e.kx *= f; e.kz *= f; if (Math.abs(e.kx) + Math.abs(e.kz) < .05) e.kx = e.kz = 0; }
@@ -1039,7 +1044,7 @@ function updateHud(dt){
   for (const p of social.players.values()) put(p.label, p.x, 2.8 + p.y, p.z);
   for (const [id, cd, max] of [['b-atk',P.atkCd,P.atkMax||1],['b-pot',P.potCd,POT_CD],['b-skill',pet.down > 0 ? pet.down : P.skillCd, pet.down > 0 ? 20 : 5],['b-dodge',P.dodgeCd,1.4]]){
     const u = $(id).querySelector('u'), n = cd > .95 ? String(Math.ceil(cd)) : ''; u.style.setProperty('--cd', Math.max(0, Math.min(100, cd/max*100)) + '%'); if (u.textContent !== n) u.textContent = n; }
-  $('b-block').classList.toggle('on', !!P.blocking); $('b-crouch').classList.toggle('on', !!P.crouch);
+  $('b-block').classList.toggle('on', !!P.blocking); $('b-crouch').classList.toggle('on', !!P.crouch); $('b-prone').classList.toggle('on', !!P.prone);
   const marks = [{ x:0, z:0, kind:'casa' }]; for (const p of social.players.values()) marks.push({ x:p.x, z:p.z, color:data.clan?.color,
     kind:party.has(p.id) ? 'grupo' : data.clan && p.clanId === data.clan.id ? 'clan' : data.friends?.[p.id] ? 'amigo' : 'outro' });
   if (data.way){ marks.push({ x:data.way.x, z:data.way.z, kind:'alvo' }); if (Math.hypot(data.way.x - P.pos.x, data.way.z - P.pos.z) < 7){ toast(`Você chegou: ${data.way.nome}`); data.way = null; save(); } }
@@ -1145,7 +1150,7 @@ Promise.all([loadAll(p => { $('load-bar').style.width = p*100 + '%'; $('load-pc'
   data.bag = data.bag.map(Items.fromOld).filter(Items.info); data.bank = data.bank.map(Items.fromOld).filter(Items.info);
   $('splash').classList.add('ready');
   await new Promise(r => setTimeout(r, Math.max(700, 2200 - (performance.now() - bornAt))));
-  loadWorld(); for (const [id, n] of [['b-dodge','dodge'],['b-block','block'],['b-jump','jump'],['b-crouch','crouch'],['b-quest','quest'],['b-bag','bag'],['b-cfg','cfg'],['b-full','full']]) $(id).insertAdjacentHTML('afterbegin', svg(n)); place(0, 5); $('pot-img').src = Items.icon('potion'); $('b-pot').classList.add('has-img'); $('banner').classList.remove('on'); area.group.position.set(0,0,-12);
+  loadWorld(); for (const [id, n] of [['b-dodge','dodge'],['b-block','block'],['b-jump','jump'],['b-crouch','crouch'],['b-prone','prone'],['b-quest','quest'],['b-bag','bag'],['b-cfg','cfg'],['b-full','full']]) $(id).insertAdjacentHTML('afterbegin', svg(n)); place(0, 5); $('pot-img').src = Items.icon('potion'); $('b-pot').classList.add('has-img'); $('banner').classList.remove('on'); area.group.position.set(0,0,-12);
   preview(); clearInterval(tipTimer); $('start').classList.remove('hidden'); $('create').classList.remove('hidden');
   $('splash').classList.add('out'); setTimeout(() => $('splash').remove(), 800);
   $('in-name').value = data.name; $('in-adult').checked = data.adult;

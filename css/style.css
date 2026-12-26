@@ -300,3 +300,4 @@ body.no-names .lb{font-size:0}
 .lvbadge{font-size:11px;background:#ffb52e;color:#3a1d00;border-radius:8px;padding:0 6px;vertical-align:1px}
 .where-tx{color:#9fe8ff;font-weight:800}
 .item.quest{flex-wrap:wrap}
+#b-prone{background:#3a3264}#b-prone.on{animation:blink .55s ease-in-out infinite alternate}
