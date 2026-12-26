@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { loadAll, HEROES, COLORS } from './assets.js';
 import { buildArea, AREAS, glow } from './world.js';
-import { Hero, Snake, STAGES, stageOf, makeSlime, makeWolf, makeEgg } from './actors.js';
+import { Hero, makeDust, Snake, STAGES, stageOf, makeSlime, makeWolf, makeEgg } from './actors.js';
 import { data, save, wipe } from './save.js';
 import { initHud, apply as applyHud, startEdit, isEditing } from './hud.js';
 
@@ -11,6 +11,7 @@ const touch = matchMedia('(pointer:coarse)').matches;
 /* ---------- cena ---------- */
 const renderer = new THREE.WebGLRenderer({ canvas:$('game'), antialias:true, powerPreference:'high-performance' });
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x87ceeb); scene.fog = new THREE.Fog(0x87ceeb, 30, 70);
+const dust = makeDust(scene);
 const camera = new THREE.PerspectiveCamera(45, 1, .5, 200);
 const hemi = new THREE.HemisphereLight(0xdfefff, 0x6a5a3a, 1.6); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.castShadow = true;
@@ -49,7 +50,7 @@ function beep(f, dur = .09, type = 'square', vol = .05){
 }
 
 /* ---------- jogo ---------- */
-const P = { pos:new THREE.Vector3(0,0,4), face:Math.PI, hp:100, maxHp:100, atkCd:0, skillCd:0, dodgeCd:0, dodge:0, invul:0, hitQueue:[] };
+const P = { pos:new THREE.Vector3(0,0,4), face:Math.PI, hp:100, maxHp:100, atkCd:0, skillCd:0, vx:0, vz:0, y:0, vy:0, slam:false, combo:0, comboT:0, step:0, dodgeCd:0, dodge:0, invul:0, hitQueue:[] };
 let area, hero, snake, mode = 'start', enemies = [], npcActors = [], drops = [], clockT = 0, nearUse = null, traveling = false, duel = null;
 const showroom = new THREE.Group(); scene.add(showroom);
 
@@ -98,6 +99,7 @@ function spawnAll(){
 }
 
 function enterArea(id, at){
+  P.vx = P.vz = P.y = P.vy = 0; P.slam = false; P.comboT = 0; P.hitQueue = [];
   duel = null;
   enemies.forEach(removeEnemy); enemies = [];
   npcActors.forEach(n => { n.label.remove(); n.hero?.dispose(); if (!n.hero){ n.group.removeFromParent(); n.group.traverse(o => o.material?.dispose()); } }); npcActors = [];
@@ -131,12 +133,22 @@ function float(x, y, z, text, color){
 }
 const nearest = range => enemies.filter(e => !e.gone).map(e => [Math.hypot(e.x-P.pos.x, e.z-P.pos.z), e]).filter(a => a[0] < range).sort((a,b) => a[0]-b[0])[0]?.[1];
 function canAct(){ return mode === 'play' && !hero.dead && !isEditing() && $('modal').classList.contains('hidden') && !traveling; }
+// três golpes em sequência; o terceiro é mais forte. No ar, vira um golpe de cima pra baixo.
+const COMBOS = {
+  mage:['Spellcast_Shoot','Spellcast_Shoot','Spellcast_Shoot'],
+  barbarian:['1H_Melee_Attack_Chop','1H_Melee_Attack_Slice_Horizontal','2H_Melee_Attack_Chop'],
+  other:['1H_Melee_Attack_Slice_Diagonal','1H_Melee_Attack_Slice_Horizontal','1H_Melee_Attack_Stab'],
+};
 function attack(){
-  if (!canAct() || P.atkCd > 0) return;
+  if (!canAct() || P.atkCd > 0 || P.slam) return;
   const e = nearest(3.6); if (e) P.face = Math.atan2(e.x-P.pos.x, e.z-P.pos.z);
-  P.atkCd = .55; const anim = data.skin === 'mage' ? 'Spellcast_Shoot' : data.skin === 'barbarian' ? '1H_Melee_Attack_Chop' : '1H_Melee_Attack_Slice_Diagonal';
-  hero.act(anim, .5, 1.8); beep(220,.07,'sawtooth');
-  P.hitQueue.push({ t:.22, dmg:18 + stageOf(data.xp)*4, range:2.7 });
+  const dmg = 18 + stageOf(data.xp)*4;
+  if (P.y > .25){ P.slam = true; P.atkCd = .6; P.vy = Math.min(P.vy, -6); hero.act('1H_Melee_Attack_Chop', .55, 1.7); beep(200,.12,'sawtooth'); return; }
+  P.combo = P.comboT > 0 ? (P.combo + 1) % 3 : 0; P.comboT = .9; const last = P.combo === 2;
+  P.atkCd = last ? .65 : .38;
+  hero.act((COMBOS[data.skin] || COMBOS.other)[P.combo], last ? .55 : .42, last ? 1.6 : 1.9); beep(220 + P.combo*70,.07,'sawtooth');
+  if (!e || Math.hypot(e.x-P.pos.x, e.z-P.pos.z) > 1.4){ const v = last ? 7 : 4; P.vx = Math.sin(P.face)*v; P.vz = Math.cos(P.face)*v; }
+  P.hitQueue.push({ t:.2, dmg: last ? dmg*1.6 : dmg, range: last ? 3 : 2.7 });
 }
 function skill(){
   if (!canAct() || P.skillCd > 0) return;
@@ -144,7 +156,11 @@ function skill(){
   P.skillCd = 5; snake.attack({ x:e.x, z:e.z }); beep(140,.25,'sawtooth',.07);
   P.hitQueue.push({ t:.3, dmg:35 + stageOf(data.xp)*25, target:e });
 }
-function dodge(){ if (!canAct() || P.dodgeCd > 0) return; P.dodgeCd = 1.4; P.dodge = .28; P.invul = .45; hero.act('Dodge_Forward', .35, 1.4); beep(500,.08,'sine'); }
+function jump(){
+  if (!canAct() || P.y > 0 || P.dodge > 0) return;
+  P.vy = 8.4; P.y = .01; hero.jump(); dust.puff(P.pos.x, P.pos.z, 4, .35); beep(420,.09,'sine');
+}
+function dodge(){ if (!canAct() || P.dodgeCd > 0) return; P.dodgeCd = 1.4; P.dodge = .28; P.invul = .45; hero.act('Dodge_Forward', .35, 1.4); dust.puff(P.pos.x, P.pos.z, 5, .45); beep(500,.08,'sine'); }
 function potion(){
   if (!canAct()) return;
   if (data.potions <= 0) return toast('Sem poções. Compre no mercado da cidade.');
@@ -186,6 +202,7 @@ function collect(d){
 }
 function hurtPlayer(dmg, from){
   if (hero.dead || P.invul > 0) return;
+  if (from && P.y > .7){ float(P.pos.x, 2.6, P.pos.z, 'Pulou!', '#9fe8ff'); P.invul = .2; return; }
   P.hp -= dmg; float(P.pos.x, 2.2, P.pos.z, '-' + Math.round(dmg), '#ff5d6e'); beep(110,.15,'sawtooth',.07);
   $('hurt').style.opacity = .7; setTimeout(() => $('hurt').style.opacity = 0, 180); P.invul = .25;
   if (P.hp > 0) return;
@@ -270,7 +287,7 @@ function openSettings(){
     b.append(el('p','Gráficos (se travar, use Leve)','note'), q);
     b.append(btn(data.sound ? '🔊 Som ligado' : '🔇 Som desligado', () => { data.sound = !data.sound; save(); openSettings(); }));
     b.append(btn('🌗 Adiantar o horário', () => { data.time = (data.time + .25) % 1; save(); closeModal(); }));
-    b.append(el('p','PC: WASD anda · J ou clique ataca · K cobra · Espaço esquiva · Q poção · E interage · rodinha dá zoom','note'));
+    b.append(el('p','PC: WASD anda · J ou clique ataca · K cobra · Espaço pula (atacar no ar dá um golpe forte) · Shift esquiva · Q poção · E interage · rodinha dá zoom','note'));
     let armed = false; const r = btn('Apagar progresso', () => { if (!armed){ armed = true; r.textContent = 'Toque de novo para apagar tudo'; return; } wipe(); location.reload(); });
     b.append(r);
   });
@@ -293,7 +310,8 @@ addEventListener('keydown', e => {
   const k = e.code;
   if (k === 'Escape'){ if (!hero?.dead) closeModal(); return; }
   if (/^(Key[WASD]|Arrow)/.test(k)) keys.add(k);
-  if (k === 'Space'){ e.preventDefault(); if (!e.repeat) dodge(); }
+  if (k === 'Space'){ e.preventDefault(); if (!e.repeat) jump(); }
+  if (/^(Shift|KeyL)/.test(k) && !e.repeat) dodge();
   if (e.repeat) return;
   if (k === 'KeyJ') attack(); if (k === 'KeyK') skill(); if (k === 'KeyQ') potion(); if (k === 'KeyE') use(); if (k === 'KeyI' && mode === 'play') openBag();
 });
@@ -310,7 +328,7 @@ jel.addEventListener('pointerdown', e => { if (isEditing()) return; joy.id = e.p
 jel.addEventListener('pointermove', e => { if (e.pointerId === joy.id) joyMove(e); });
 for (const t of ['pointerup','pointercancel','lostpointercapture']) jel.addEventListener(t, e => { if (e.pointerId === joy.id) resetJoy(); });
 const press = (id, fn) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); if (!isEditing()) fn(); });
-press('b-atk', attack); press('b-skill', skill); press('b-dodge', dodge); press('b-pot', potion);
+press('b-atk', attack); press('b-skill', skill); press('b-dodge', dodge); press('b-jump', jump); press('b-pot', potion);
 const tap = (id, fn) => $(id).addEventListener('click', () => { if (!isEditing()) fn(); });
 // pointerup: funciona mesmo com o outro dedo segurando o analógico
 $('b-use').addEventListener('pointerup', () => { if (!isEditing()) use(); }); tap('b-bag', openBag); tap('b-cfg', openSettings);
@@ -342,15 +360,33 @@ function updatePlay(dt, t){
   if (keys.has('KeyW') || keys.has('ArrowUp')) mz -= 1; if (keys.has('KeyS') || keys.has('ArrowDown')) mz += 1;
   const len = Math.hypot(mx,mz); if (len > 1){ mx /= len; mz /= len; }
   const moving = !hero.dead && len > .12;
-  if (moving){ walk(P.pos, mx*6*dt, mz*6*dt, .5); P.face = Math.atan2(mx,mz); }
+  // embalo: arranca e para aos poucos; analógico pela metade = andar
+  const busy = hero.busy > 0 && P.y === 0, max = busy ? 2 : 6.2;
+  const k = 1 - Math.exp(-dt*(moving ? 11 : 14));
+  P.vx += ((moving ? mx*max : 0) - P.vx)*k; P.vz += ((moving ? mz*max : 0) - P.vz)*k;
+  if (hero.dead) P.vx = P.vz = 0;
+  const speed = Math.hypot(P.vx, P.vz), bx = P.pos.x, bz = P.pos.z;
+  if (speed > .05) walk(P.pos, P.vx*dt, P.vz*dt, .5);
+  const real = dt ? Math.hypot(P.pos.x-bx, P.pos.z-bz)/dt : 0;
+  if (moving && !busy) P.face = Math.atan2(mx,mz);
   if (P.dodge > 0 && !hero.dead){ P.dodge -= dt; walk(P.pos, Math.sin(P.face)*13*dt, Math.cos(P.face)*13*dt, .5); }
-  hero.move(moving); hero.group.position.copy(P.pos); hero.group.rotation.y = turn(hero.group.rotation.y, P.face, dt*14); hero.update(dt);
+  P.comboT -= dt;
+  if (P.y > 0){
+    P.vy -= 25*dt; P.y += P.vy*dt;
+    if (P.y <= 0){ P.y = 0; P.vy = 0; hero.land(); dust.puff(P.pos.x, P.pos.z, 6, .45);
+      if (P.slam){ P.slam = false; if (!hero.dead){ dust.puff(P.pos.x, P.pos.z, 14, 1.3, .22); beep(90,.2,'sawtooth',.08); P.hitQueue.push({ t:0, dmg:32 + stageOf(data.xp)*7, range:3, around:true }); } } }
+  }
+  if (real > 4 && P.y === 0 && (P.step -= dt) <= 0){ P.step = .17; dust.puff(P.pos.x - Math.sin(P.face)*.3, P.pos.z - Math.cos(P.face)*.3, 1, .15); }
+  const before = hero.group.rotation.y, yaw = turn(before, P.face, dt*12);
+  const curve = dt ? Math.atan2(Math.sin(yaw-before), Math.cos(yaw-before))/dt : 0;
+  hero.move(real); hero.lean(P.y > 0 ? .08 : speed/6.2*.13, THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
+  hero.group.position.set(P.pos.x, P.y, P.pos.z); hero.group.rotation.y = yaw; hero.update(dt);
   for (const h of P.hitQueue) h.t -= dt;
   for (const h of P.hitQueue.filter(h => h.t <= 0)){
     if (hero.dead) break;
     if (h.target){ if (enemies.includes(h.target)) damageEnemy(h.target, h.dmg); }
     else enemies.slice().forEach(e => { const dx = e.x-P.pos.x, dz = e.z-P.pos.z, d = Math.hypot(dx,dz);
-      if (d < h.range + (e.type === 'chefe' ? 1 : 0) && (d < 1.2 || Math.cos(Math.atan2(dx,dz) - P.face) > .2)) damageEnemy(e, h.dmg); });
+      if (d < h.range + (e.type === 'chefe' ? 1 : 0) && (h.around || d < 1.2 || Math.cos(Math.atan2(dx,dz) - P.face) > .2)) damageEnemy(e, h.dmg); });
   }
   P.hitQueue = P.hitQueue.filter(h => h.t > 0);
   snake.update(dt, t, P.pos, P.face);
@@ -379,7 +415,7 @@ function updatePlay(dt, t){
     if (!hero.dead && d.t > .4 && dist < 3){ d.x += (P.pos.x-d.x)*dt*6; d.z += (P.pos.z-d.z)*dt*6; d.obj.position.x = d.x; d.obj.position.z = d.z; }
     if (!hero.dead && d.t > .4 && dist < 1 && collect(d)){ d.obj.removeFromParent(); drops.splice(drops.indexOf(d),1); }
   }
-  if (area.lavas.some(l => Math.hypot(l.x-P.pos.x, l.z-P.pos.z) < l.r - .2) && P.invul <= 0){ hurtPlayer(9); P.invul = .5; }
+  if (area.lavas.some(l => Math.hypot(l.x-P.pos.x, l.z-P.pos.z) < l.r - .2) && P.invul <= 0 && P.y < .2){ hurtPlayer(9); P.invul = .5; }
   if (area.id === 'cidade' && !hero.dead) P.hp = Math.min(P.maxHp, P.hp + dt*8);
 
   npcActors.forEach(n => n.hero?.update(dt));
@@ -414,7 +450,7 @@ function updateCamera(dt){
     camera.position.set(0, 2.6, portrait ? 10.5 : 6.4); camera.lookAt(0, 1.2, 0); camera.setViewOffset(innerWidth, innerHeight, side ? innerWidth*.22 : 0, portrait ? innerHeight*.3 : side ? (innerHeight < 520 ? 0 : -innerHeight*.06) : innerHeight*.18, innerWidth, innerHeight); return; }
   camera.clearViewOffset();
   if (mode === 'egg'){ camera.position.set(0, 3.4, portrait ? 10 : 7); camera.lookAt(0,.8,0); return; }
-  const z = zoom*(portrait ? 1.35 : 1);
+  const z = zoom*(portrait ? 1.15 : .82);
   ca.set(0); const tx = P.pos.x, ty = 9.6*z, tz = P.pos.z + 9*z, k = 1 - Math.pow(.0015, dt);
   if (camera.position.distanceTo(new THREE.Vector3(tx,ty,tz)) > 15) camera.position.set(tx,ty,tz);
   camera.position.lerp(new THREE.Vector3(tx,ty,tz), k);
@@ -449,7 +485,7 @@ function updateHud(dt){
 let last = performance.now(), saveT = 0;
 function frame(now){
   const dt = Math.min(.05, Math.max(0, (now-last)/1000)); last = now; clockT += dt;
-  area?.update(clockT, dt); updateSky(dt);
+  area?.update(clockT, dt); updateSky(dt); dust.update(dt);
   if (mode === 'play'){ updatePlay(dt, clockT); updateCamera(dt); updateHud(dt); if ((saveT += dt) > 5){ saveT = 0; save(); } }
   else { updateCamera(dt);
     if (mode === 'start' && hero){ hero.group.rotation.y = Math.sin(clockT*.6)*.6; hero.update(dt); }

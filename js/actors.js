@@ -15,11 +15,12 @@ function eyes(g, y, z, gap, r){
   }
 }
 
-// Boneco animado: uma animação de base (parado/correndo) e golpes por cima.
+// Boneco animado: anda ou corre conforme a velocidade, inclina nas curvas, pula e amassa ao cair.
 export class Hero {
   constructor(kind, color, height){
     Object.assign(this, makeCharacter(kind, color, height));
     this.kind = kind; this.current = null; this.busy = 0; this.base = 'Idle'; this.dead = false;
+    this.body = this.group.children[0]; this.size = this.body.scale.x; this.squash = 0; this.air = false;
     this.play('Idle', 0);
   }
   play(name, fade = .15, once = false, speed = 1){
@@ -28,12 +29,47 @@ export class Hero {
     if (this.current && this.current !== a){ this.current.fadeOut(fade); a.fadeIn(fade); }
     a.play(); this.current = a; return a.getClip().duration / speed;
   }
-  move(moving){ const b = moving ? 'Running_A' : 'Idle'; if (b !== this.base){ this.base = b; if (this.busy <= 0 && !this.dead) this.play(b); } }
-  act(name, time, speed){ if (this.dead) return; this.play(name, .08, true, speed); this.busy = time; }
-  die(){ this.dead = true; this.busy = 0; this.play('Death_A', .1, true); }
-  revive(){ this.dead = false; this.busy = 0; this.base = 'Idle'; this.mixer.stopAllAction(); this.current = null; this.play('Idle', 0); }
-  update(dt){ if (this.busy > 0){ this.busy -= dt; if (this.busy <= 0 && !this.dead) this.play(this.base); } this.mixer.update(dt); }
+  // v: velocidade em passos por segundo (true = correndo)
+  move(v){
+    const speed = v === true ? 5 : v || 0;
+    const run = speed > (this.base === 'Running_A' ? 3 : 3.6);
+    const b = speed < .4 ? 'Idle' : run || !this.actions.Walking_A ? 'Running_A' : 'Walking_A';
+    const free = this.busy <= 0 && !this.dead && !this.air;
+    if (b !== this.base){ this.base = b; if (free) this.play(b, .18); }
+    if (free && this.current && b !== 'Idle') this.current.timeScale = b === 'Walking_A' ? Math.max(.6, speed/2.6) : Math.max(.75, speed/5.6);
+  }
+  act(name, time, speed){ if (this.dead) return; this.play(name, .07, true, speed); this.busy = time; }
+  jump(){ if (this.dead) return; this.air = true; this.busy = 0; this.play('Jump_Start', .06, true, 2.2); this.floatIn = .2; }
+  land(){ if (!this.air) return; this.air = false; this.squash = 1; if (!this.dead && this.busy <= 0) this.play(this.base, .12); }
+  lean(forward, side, dt){
+    const k = Math.min(1, dt*9), r = this.body.rotation;
+    r.x += ((this.dead ? 0 : forward) - r.x)*k; r.z += ((this.dead ? 0 : side) - r.z)*k;
+  }
+  die(){ this.dead = true; this.busy = 0; this.air = false; this.play('Death_A', .1, true); }
+  revive(){ this.dead = false; this.air = false; this.busy = 0; this.base = 'Idle'; this.body.rotation.set(0,0,0); this.mixer.stopAllAction(); this.current = null; this.play('Idle', 0); }
+  update(dt){
+    if (this.air && this.floatIn > 0){ this.floatIn -= dt; if (this.floatIn <= 0 && this.busy <= 0) this.play('Jump_Idle', .1); }
+    if (this.busy > 0){ this.busy -= dt; if (this.busy <= 0 && !this.dead) this.play(this.air ? 'Jump_Idle' : this.base); }
+    this.squash = Math.max(0, this.squash - dt*6);
+    const q = Math.sin(this.squash*Math.PI)*.12, k = this.size; this.body.scale.set(k*(1+q*.6), k*(1-q), k*(1+q*.6));
+    this.mixer.update(dt);
+  }
   dispose(){ this.mixer.stopAllAction(); this.mat.dispose(); this.group.removeFromParent(); }
+}
+
+// Poeirinha dos passos, do pulo e da esquiva (um conjunto fixo, reaproveitado).
+export function makeDust(scene){
+  const geo = new THREE.SphereGeometry(1, 7, 5), list = [];
+  for (let i = 0; i < 28; i++){ const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color:0xe8dcc0, transparent:true, depthWrite:false })); m.visible = false; scene.add(m); list.push({ m, life:0 }); }
+  let next = 0;
+  return {
+    puff(x, z, n = 1, spread = .3, size = .13){ for (let i = 0; i < n; i++){ const p = list[next++ % list.length], a = Math.random()*6.28;
+      p.life = 1; p.size = size*(.7 + Math.random()*.6); p.vx = Math.cos(a)*spread*2.4; p.vz = Math.sin(a)*spread*2.4;
+      p.m.position.set(x + Math.cos(a)*spread*.4, .1, z + Math.sin(a)*spread*.4); p.m.visible = true; } },
+    update(dt){ for (const p of list){ if (p.life <= 0) continue; p.life -= dt*2.4;
+      p.m.position.x += p.vx*dt; p.m.position.z += p.vz*dt; p.m.position.y += dt*.5;
+      p.m.scale.setScalar(p.size*(1.6 - p.life*.6)); p.m.material.opacity = Math.max(0, p.life)*.55; if (p.life <= 0) p.m.visible = false; } },
+  };
 }
 
 export function makeSlime(color){

@@ -8,9 +8,9 @@ const NOMES = { deitado:'celular deitado', empe:'celular em pé', pc:'computador
 
 // [distância da esquerda (+) ou da direita (-), distância do topo (+) ou de baixo (-)] em pixels
 const DEF = {
-  deitado:{ status:[140,44], minimap:[-60,62], menu:[-197,34], joy:[120,-95], atk:[-75,-78], skill:[-170,-55], dodge:[-60,-175], potion:[-155,-140], use:[-270,-70] },
-  empe:   { status:[130,44], minimap:[-60,62], menu:[-90,140], joy:[92,-115], atk:[-62,-95], skill:[-148,-70], dodge:[-55,-188], potion:[-140,-160], use:[-70,-280] },
-  pc:     { status:[150,48], minimap:[-75,80], menu:[-240,36], joy:[120,-110], atk:[-90,-70], skill:[-180,-70], dodge:[-270,-70], potion:[-360,-70], use:[-90,-175] },
+  deitado:{ status:[140,44], minimap:[-60,62], menu:[-197,34], joy:[120,-95], atk:[-75,-78], skill:[-170,-55], dodge:[-60,-175], potion:[-155,-140], use:[-270,-70], jump:[-245,-140] },
+  empe:   { status:[130,44], minimap:[-60,62], menu:[-90,140], joy:[92,-115], atk:[-62,-95], skill:[-148,-70], dodge:[-55,-188], potion:[-140,-160], use:[-70,-280], jump:[-215,-215] },
+  pc:     { status:[150,48], minimap:[-75,80], menu:[-240,36], joy:[120,-110], atk:[-90,-70], skill:[-180,-70], dodge:[-270,-70], potion:[-360,-70], use:[-90,-175], jump:[-450,-70] },
 };
 let layout = {}, editing = false, draft = null, selected = null, backup = null;
 const els = () => [...document.querySelectorAll('[data-hud]')];

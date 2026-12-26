@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { humanize } from './body.js';
 
 export const HEROES = {
   rogue_hooded:{ nome:'Capuz',    tex:'rogue',     show:['Knife'] },
@@ -31,7 +32,7 @@ export async function loadAll(progress){
   await Promise.all([
     ...texNames.map(async n => { const t = await tl.loadAsync(`assets/t/${n}.png`);
       t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; textures[n] = t; tick(); }),
-    ...[...CHARS, ...PROPS].map(async n => { models[n] = await gl.loadAsync(`assets/m/${n}.glb`); tick(); }),
+    ...[...CHARS, ...PROPS].map(async n => { models[n] = await gl.loadAsync(`assets/m/${n}.glb`); if (CHARS.includes(n)) humanize(models[n]); tick(); }),
   ]);
 }
 
@@ -65,7 +66,7 @@ export function makeCharacter(kind, colorIndex = 0, height = 2.1){
     o.material = mat; o.castShadow = true; o.frustumCulled = false;
     if (hero && WEAPONS.test(o.name)) o.visible = hero.show.includes(o.name);
   });
-  const g = new THREE.Group(); root.scale.setScalar(height / 2.5); g.add(root);
+  const g = new THREE.Group(); root.scale.setScalar(height / src.userData.height); g.add(root);
   const mixer = new THREE.AnimationMixer(root), actions = {};
   for (const a of src.animations) actions[a.name] = mixer.clipAction(a);
   return { group:g, mixer, actions, mat };
