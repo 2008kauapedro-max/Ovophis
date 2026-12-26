@@ -1,8 +1,9 @@
-// Itens: 25 modelos base (feitos com o Sculta) x materiais x raridades = mais de 1.000 itens sem pesar o jogo.
+// Itens: cada peça tem vários formatos (forge.js) x materiais x raridades. Só tralhas e poção usam modelos prontos.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { SHAPES, forge } from './forge.js';
 
 // reflexo de estúdio: é o que faz o metal parecer metal
 export const studio = renderer => { const g = new THREE.PMREMGenerator(renderer), t = g.fromScene(new RoomEnvironment(renderer), .04).texture; g.dispose(); return t; };
@@ -49,25 +50,39 @@ export const RARS = [ { id:'comum', m:'comum', f:'comum', color:0xcfd8e8, mult:1
   { id:'raro', m:'raro', f:'rara', color:0x4aa8ff, mult:1.45, price:3.2 }, { id:'epico', m:'épico', f:'épica', color:0xc06cff, mult:1.8, price:6 },
   { id:'lendario', m:'lendário', f:'lendária', color:0xffc94a, mult:2.3, price:12 } ];
 export const SLOTS = { weapon:'Arma', shield:'Escudo', head:'Cabeça', chest:'Peito', boots:'Pés', ring:'Anel', neck:'Pescoço' };
+// armas têm três tamanhos: cada um muda o alcance, a força e a velocidade
+export const SIZES = [ { m:'', f:'', s:1, atk:1, speed:1, range:0 }, { m:'Longo', f:'Longa', s:1.24, atk:1.14, speed:.86, range:.55 }, { m:'Curto', f:'Curta', s:.76, atk:.88, speed:1.2, range:-.35 } ];
 const JUNK = id => BASES[id].slot === 'junk';
-// total de itens diferentes (tralhas só variam na raridade)
-export const TOTAL = Object.keys(BASES).reduce((n, b) => n + (JUNK(b) ? 1 : MATS.length)*RARS.length, 0);
+export const variants = b => !SHAPES[b] ? 1 : SHAPES[b].length*(BASES[b].slot === 'weapon' ? SIZES.length : 1);
+const split = (b, v) => BASES[b].slot === 'weapon' ? { shape:v/3|0, size:v%3 } : { shape:v, size:0 };
+// quantos itens diferentes existem e quantos formatos
+export const TOTAL = Object.keys(BASES).reduce((n, b) => n + variants(b)*(JUNK(b) ? 1 : MATS.length)*RARS.length, 0);
+export const FORMS = Object.keys(BASES).reduce((n, b) => n + variants(b), 0);
 
-export const key = (base, mat, rar) => `${base}.${JUNK(base) ? 0 : mat}.${rar}`;
+export const key = (base, mat, rar, v = 0) => `${base}.${JUNK(base) ? 0 : mat}.${rar}` + (v ? '.' + v : '');
 const cache = new Map();
 export function info(id){
   if (cache.has(id)) return cache.get(id);
-  const [base, m, r] = String(id).split('.'), B = BASES[base]; if (!B || !MATS[m] || !RARS[r]) return null;
-  const M = MATS[m], R = RARS[r], tier = +m, junk = B.slot === 'junk';
-  const power = (1 + tier*.75)*R.mult, it = { id, base, mat:tier, rar:+r, slot:B.slot, style:B.style, rarity:R.id,
-    nome:`${B.nome}${junk ? '' : ' ' + M.nome} ${R[B.g]}`, lv:junk ? 1 : M.lv,
-    atk:B.slot === 'weapon' ? Math.round(3*power*B.k) : B.atk ? Math.round(B.atk*power) : 0,
-    def:B.def ? Math.round(B.def*power*.6) : 0, hp:B.hp ? Math.round(B.hp*power*.6) : 0 };
-  it.value = Math.round((junk ? 3 : 6 + tier*tier*3 + tier*6)*R.price);
-  it.price = it.value*4;
+  const [base, m, r, vv] = String(id).split('.'), B = BASES[base]; if (!B || !MATS[m] || !RARS[r]) return null;
+  const M = MATS[m], R = RARS[r], tier = +m, junk = B.slot === 'junk', v = Math.min(+vv || 0, variants(base) - 1);
+  const { shape, size } = split(base, v), V = SHAPES[base]?.[shape], mods = V?.mods || {}, Z = SIZES[size];
+  const power = (1 + tier*.75)*R.mult, up = 1 + tier*.18 + +r*.15, slot = B.slot;
+  const name = !V ? B.nome : (base === 'escudo' || base === 'broquel' ? 'Escudo' : base === 'martelo' && !/^(de|Estrela)/.test(V.nome) ? V.nome : ['Maça','Marreta','Katana','Alfanje','Florete','Cimitarra','Estilete','Punhal','Cutelo','Tridente','Alabarda','Picareta','Tiara','Colete'].includes(V.nome) ? V.nome : `${B.nome} ${V.nome}`) + (base === 'escudo' || base === 'broquel' ? ' ' + V.nome : '') + (Z[B.g] ? ' ' + Z[B.g] : '');
+  const it = { id, base, v, shape, size, mat:tier, rar:+r, slot, style:B.style, rarity:R.id, nome:`${name}${junk ? '' : ' ' + M.nome} ${R[B.g]}`, lv:junk ? 1 : M.lv };
+  const k = x => Math.round((x || 0)*up);
+  it.atk = slot === 'weapon' ? Math.round(3*power*B.k*(mods.atk || 1)*Z.atk) : k(mods.atk);
+  it.def = B.def ? Math.round(B.def*power*.6*(mods.def || 1)) : slot === 'neck' && mods.def ? Math.round(3*power*mods.def*.6) : 0;
+  it.hp = (slot === 'chest' ? Math.round(14*power*.6) : base === 'coroa' ? Math.round(10*power*.5) : 0) + Math.round((mods.hp || 0)*up);
+  it.crit = Math.round((mods.crit || 0) + (slot === 'head' ? 3 + tier*.5 + +r : mods.crit && slot !== 'weapon' ? +r : 0));
+  it.cdmg = Math.round((mods.cdmg || 0) + (slot === 'head' ? 8 + tier*2 + r*4 : mods.cdmg && slot !== 'weapon' ? r*4 : 0));
+  it.spd = slot === 'boots' ? Math.round(4 + tier*.6 + +r + (mods.spd || 0)) : slot === 'weapon' ? 0 : mods.spd || 0;
+  it.speed = slot === 'weapon' ? (mods.speed || 1)*Z.speed : 1; it.range = slot === 'weapon' ? (mods.range || 0) + Z.range : 0;
+  it.value = Math.round((junk ? 2 : 5 + tier*tier*4 + tier*8)*R.price);
+  it.price = it.value*(junk ? 8 : 14);
   cache.set(id, it); return it;
 }
-export const stats = it => [it.atk && `⚔️ +${it.atk}`, it.def && `🛡️ +${it.def}`, it.hp && `❤️ +${it.hp}`].filter(Boolean).join('  ');
+export const stats = it => [it.atk && `⚔️ +${it.atk}`, it.def && `🛡️ +${it.def}`, it.hp && `❤️ +${it.hp}`, it.crit && `🎯 ${it.crit > 0 ? '+' : ''}${it.crit}% crítico`, it.cdmg && `💥 +${it.cdmg}% dano crítico`, it.spd && `👟 ${it.spd > 0 ? '+' : ''}${it.spd}% veloc.`,
+  it.speed > 1.01 && '⚡ ataque rápido', it.speed < .99 && '🐢 ataque lento', it.range > .1 && '↔ alcance maior', it.range < -.1 && '↔ alcance curto'].filter(Boolean).join('  ');
 // itens do jogo antigo (guardados por número)
 export const fromOld = v => typeof v === 'number' ? ['gosma.0.0','osso.0.0','espada.4.2','anel.5.3','peitoral.5.4'][v] || 'osso.0.0' : v;
 
@@ -78,14 +93,15 @@ export function loot(lv, boss){
   const odds = boss ? (lv < 15 ? [0,35,50,14,1] : lv < 30 ? [0,0,55,40,5] : [0,0,30,50,20]) : ODDS.find(o => lv < o[0])[1];
   let roll = Math.random()*100, rar = 0; while (rar < 4 && (roll -= odds[rar]) >= 0) rar++;
   const all = Object.keys(BASES), junk = !boss && Math.random() < (lv < 8 ? .65 : lv < 20 ? .45 : .3), pool = all.filter(b => JUNK(b) === junk);
-  return key(pool[Math.random()*pool.length|0], Math.max(0, top - (boss || Math.random() < .55 ? 0 : 1)), rar);
+  const base = pool[Math.random()*pool.length|0];
+  return key(base, Math.max(0, top - (boss || Math.random() < .55 ? 0 : 1)), rar, Math.random()*variants(base)|0);
 }
 
 /* ---------- 3D ---------- */
 const geos = {};
 export async function loadItems(){
   const gl = new GLTFLoader();
-  await Promise.all([textures(), ...[...Object.keys(BASES), 'pocao'].map(async n => {
+  await Promise.all([textures(), ...[...Object.keys(BASES).filter(b => !SHAPES[b]), 'pocao'].map(async n => {
     const g = await gl.loadAsync(`assets/i/${n}.glb`); g.scene.updateMatrixWorld(true); const parts = [];
     g.scene.traverse(o => { if (!o.isMesh) return; const geo = toCreasedNormals(o.geometry.clone().applyMatrix4(o.matrixWorld), .7); uvs(geo); parts.push({ geo, role:o.material.name }); });
     geos[n] = parts;
@@ -112,8 +128,10 @@ function material(role, m, r){
 export function daylight(k){ for (const m of mats.values()) m.envMapIntensity = .25 + .85*k; for (const m of JUNK_ALL) m.envMapIntensity = .25 + .85*k; }
 // geometrias e materiais são compartilhados: remover o item da cena já basta
 export function model(id){
-  const g = new THREE.Group(), it = id === 'potion' ? null : info(id), parts = geos[it ? it.base : 'pocao'] || [];
-  for (const p of parts){
+  const g = new THREE.Group(), it = id === 'potion' ? null : info(id);
+  let parts = it ? geos[it.base] : geos.pocao;
+  if (it && SHAPES[it.base]){ parts = forge(it.base, it.shape, SIZES[it.size].s); for (const p of parts) if (!p.geo.attributes.uv2){ uvs(p.geo); p.geo.attributes.uv2 = p.geo.attributes.uv; } }
+  for (const p of parts || []){
     const own = p.role === 'prin' && it && JUNK_COLOR[it.base];
     const mat = own || (it ? material(p.role, it.mat, it.rar) : material(p.role, 4, 0));
     const mesh = new THREE.Mesh(p.geo, id === 'potion' && p.role === 'brilho' ? POTION : mat); mesh.castShadow = true; g.add(mesh);

@@ -220,7 +220,7 @@ function updateDungeon(dt){
   if (run.list.some(e => !e.gone)) return;
   if ((run.wait -= dt) > 0) return;
   if (run.wave === 3){
-    const lv = d.lv + run.floor*3, coins = Math.round((60 + lv*14)*(run.team ? 1.5 : 1));
+    const lv = d.lv + run.floor*3, coins = Math.round((25 + lv*5)*(run.team ? 1.5 : 1));
     data.coins += coins; data.dungeons ||= {}; data.dungeons[d.id] = Math.max(data.dungeons[d.id] || 0, run.floor + 1);
     for (let i = 0; i < 3 + (run.team ? 1 : 0); i++) dropAt(d.x + Math.sin(i*1.8)*3, d.z + Math.cos(i*1.8)*3, { item:Items.loot(lv + 4, i === 0) });
     feed(Math.round(80 + lv*25)); quest('dungeon', d.id); toast(`Masmorra vencida! +${coins} moedas. Andar ${run.floor+2} liberado.`); play('win', .9); run = null; save(); return;
@@ -236,7 +236,7 @@ function updateDungeon(dt){
 }
 function openChest(c){
   data.chests ||= {}; if ((data.chests[c.i] || 0) > Date.now()) return;
-  const lv = Math.max(1, lvl()), coins = 25 + lv*6; data.chests[c.i] = Date.now() + 600000; data.coins += coins;
+  const lv = Math.max(1, lvl()), coins = 8 + lv*2; data.chests[c.i] = Date.now() + 600000; data.coins += coins;
   dropAt(c.x + 1.2, c.z + .6, { item:Items.loot(lv + 2) }); play('chest', .8); toast(`Baú escondido! +${coins} moedas`); save();
 }
 function travel(to){ const A = AREAS[to]; place(A.x*.82, A.z*.82, Math.atan2(A.x, A.z)); }
@@ -293,17 +293,18 @@ function attack(){
   if (!canAct() || P.atkCd > 0 || P.slam) return;
   if (P.crouch) setCrouch(false);
   const dmg = 16 + lvl()*1.6 + stageOf(data.xp)*2 + gear('atk'), style = weaponStyle(), mage = style === 'magic';
-  const e = mage ? aimed(15) : nearest(3.6);
+  const w = equipped('weapon'), fast = w?.speed || 1, reach = w?.range || 0;
+  const e = mage ? aimed(15) : nearest(3.6 + reach);
   if (e) P.face = Math.atan2(e.x-P.pos.x, e.z-P.pos.z); else if (!touch) P.face = yaw;
   if (P.y > .25){ P.slam = true; P.atkCd = .9; P.atkMax = .9; P.vy = Math.min(P.vy, -6); hero.act('1H_Melee_Attack_Chop', .55, 1.7); play('swing3', .7); return; }
-  const wait = mage ? (staff() ? 2.2 : 1.5) : 0;
+  const wait = mage ? (staff() ? 2.2 : 1.5)/fast : 0;
   P.combo = P.comboT > 0 ? (P.combo + 1) % 3 : 0; P.comboT = wait + .9; const last = P.combo === 2;
-  P.atkCd = wait || (last ? .7 : .45); P.atkMax = P.atkCd;
+  P.atkCd = wait || (last ? .7 : .45)/fast; P.atkMax = P.atkCd;
   hero.act(COMBOS[style][P.combo], last ? .55 : .42, last ? 1.6 : 1.9); play(mage ? 'click' : ['swing1','swing2','swing3'][P.combo], .55);
   const power = staff() ? 2.1 : 1.5;
   if (mage){ P.hitQueue.push({ t:.18, spell:{ face:P.face, dmg: dmg*power*(last ? 1.4 : 1), big:last } }); return; }
   if (!e || Math.hypot(e.x-P.pos.x, e.z-P.pos.z) > 1.4){ const v = last ? 7 : 4; P.vx = Math.sin(P.face)*v; P.vz = Math.cos(P.face)*v; }
-  P.hitQueue.push({ t:.2, dmg: last ? dmg*1.6 : dmg, range: last ? 3 : 2.7 });
+  P.hitQueue.push({ t:.2, dmg: last ? dmg*1.6 : dmg, range:(last ? 3 : 2.7) + reach, big:last });
 }
 // inimigo mais perto de onde a câmera está olhando
 function aimed(range){
@@ -324,7 +325,7 @@ function updateShots(dt){
     if (wall) dust.puff(p.x, p.z, 5, .4, .14);
     else if (!hit && o.life > 0) continue;
     if (hit){ dust.puff(p.x, p.z, o.big ? 10 : 4, o.big ? 1 : .4, .18);
-      if (o.big) enemies.slice().forEach(e => Math.hypot(e.x-p.x, e.z-p.z) < 2.6 + e.r && damageEnemy(e, o.dmg)); else damageEnemy(hit, o.dmg); }
+      if (o.big) enemies.slice().forEach(e => Math.hypot(e.x-p.x, e.z-p.z) < 2.6 + e.r && damageEnemy(e, o.dmg, false, true)); else damageEnemy(hit, o.dmg); }
     o.obj.removeFromParent(); shots.splice(shots.indexOf(o), 1);
   }
 }
@@ -333,7 +334,7 @@ function jump(){
   setCrouch(false); P.vy = 8.4; P.y = .01; hero.jump(); dust.puff(P.pos.x, P.pos.z, 4, .35); play('jump', .4);
 }
 function dodge(){ if (!canAct() || P.dodgeCd > 0) return; P.dodgeCd = 1.4; P.dodge = .28; P.invul = .45; hero.act('Dodge_Forward', .35, 1.4); dust.puff(P.pos.x, P.pos.z, 5, .45); play('dodge', .6); }
-const POT_CD = 14, POT_MAX = 5, potPrice = () => 40 + (lvl()-1)*3;
+const POT_CD = 14, POT_MAX = 5, potPrice = () => 80 + (lvl()-1)*8;
 function potion(){
   if (!canAct()) return;
   if (data.potions <= 0) return toast('Sem poções. Compre no mercado da cidade.');
@@ -342,10 +343,12 @@ function potion(){
   const gain = Math.round(P.maxHp*.35);
   data.potions--; P.potCd = POT_CD; P.heal = gain; P.healRate = gain/3; float(P.pos.x, 2.4, P.pos.z, '+' + gain, '#6dff9c'); play('drink', .7); save();
 }
-function damageEnemy(e, dmg, byPet){
+const critChance = big => Math.min(.75, .05 + gear('crit')/100 + (big ? .25 : 0)), critPower = () => 1.6 + gear('cdmg')/100;
+function damageEnemy(e, dmg, byPet, big){
   if (e.gone) return;
-  const crit = Math.random() < .15, gap = Math.max(0, e.lv - lvl()), v = Math.max(1, Math.round(dmg*weak(gap)*(crit ? 1.8 : 1)*(.9 + Math.random()*.2)));
-  e.hp -= v; float(e.x, e.h*.7, e.z, (crit ? '💥 ' : '') + v, crit ? '#ffd23e' : '#fff'); play(crit ? 'crit' : 'hit', at(e.x, e.z, crit ? .85 : .65));
+  big ||= e.bigHit; e.bigHit = false;
+  const crit = !byPet && Math.random() < critChance(big), gap = Math.max(0, e.lv - lvl()), v = Math.max(1, Math.round(dmg*weak(gap)*(crit ? critPower() : 1)*(.9 + Math.random()*.2)));
+  e.hp -= v; float(e.x, e.h*.7, e.z, (crit ? '💥 CRÍTICO ' : '') + v, crit ? '#ffd23e' : '#fff'); play(crit ? 'crit' : 'hit', at(e.x, e.z, crit ? .85 : .65));
   // quem apanha passa a perseguir, mesmo de longe
   e.aggro = 9;
   if (!byPet && pet.fight) pet.target = e;
@@ -359,7 +362,7 @@ function damageEnemy(e, dmg, byPet){
   play('die', at(e.x, e.z, e.boss ? .9 : .55), e.boss ? .7 : 1.15);
   if (e.type === 'rival'){ endDuel(true); return; }
   play('coin', .45, 1, .2);
-  data.coins += Math.max(1, Math.round(e.coin*.6));
+  data.coins += Math.max(1, Math.round(e.coin*.22));
   dropAt(e.x, e.z, { essence:e.xp });
   if (e.boss) dropAt(e.x+1, e.z, { item:Items.loot(e.lv, true) });
   else if (Math.random() < (e.lv < 8 ? .28 : .42)) dropAt(e.x+.8, e.z+.4, { item:Items.loot(e.lv) });
@@ -453,7 +456,7 @@ function equip(k){
 function unequip(slot){ if (data.bag.length >= 20) return toast('Mochila cheia'); data.bag.push(data.equip[slot]); delete data.equip[slot]; refit(); openBag(); }
 function openBag(){
   openModal('Mochila', b => {
-    b.append(el('h3', 'Equipado'), el('p', `⚔️ +${gear('atk')}  🛡️ +${gear('def')}  ❤️ +${gear('hp')}`, 'note'));
+    b.append(el('h3', 'Equipado'), el('p', `⚔️ +${gear('atk')}  🛡️ +${gear('def')}  ❤️ +${gear('hp')}  🎯 ${Math.round(critChance()*100)}% crítico  💥 x${critPower().toFixed(1)}  👟 +${Math.min(45, gear('spd'))}%`, 'note'));
     const eqg = grid(b); for (const slot in Items.SLOTS) if (data.equip[slot]) eqg.append(itemRow(data.equip[slot], btn('Tirar', () => unequip(slot))));
     b.append(el('h3', `Guardado com você (${data.bag.length}/20)`), el('p', 'Se morrer fora da cidade, perde o que não estiver equipado.', 'note'));
     const bg = grid(b); data.bag.forEach((id, k) => bg.append(itemRow(id, Items.SLOTS[Items.info(id).slot] ? btn('Usar', () => equip(k), 'primary') : null)));
@@ -468,12 +471,12 @@ function openBank(){
     const kg = grid(b); data.bank.slice(0, 60).forEach((id, k) => kg.append(itemRow(id, btn('Pegar', () => { if (data.bag.length >= 20) return toast('Mochila cheia'); data.bank.splice(k,1); data.bag.push(id); save(); openBank(); }))));
   });
 }
-const shop = { tab:'buy', base:'espada', rar:0 };
+const shop = { tab:'buy', base:'espada', rar:0, mat:0 };
 function openMarket(){
   openModal('Mercado', b => {
     const tabs = el('div', undefined, 'chips'), go = (k, v) => { shop[k] = v; openMarket(); };
     chips(tabs, [['buy','Comprar'],['sell','Vender']], shop.tab, k => go('tab', k));
-    b.append(el('p', `Seu saldo: ${data.coins} 🪙 (moeda do jogo) · ${Items.TOTAL} itens no jogo`, 'note'), tabs);
+    b.append(el('p', `Seu saldo: ${data.coins} 🪙 (moeda do jogo) · ${Items.FORMS} formatos, ${Items.TOTAL} itens`, 'note'), tabs);
     if (shop.tab === 'sell'){
       if (!data.adult) return b.append(el('p', '🔒 Vender é liberado só para maiores de 18 anos.'));
       const sg = grid(b); data.bag.forEach((id, k) => sg.append(itemRow(id, btn(`Vender +${Items.info(id).value} 🪙`, () => { data.bag.splice(k,1); data.coins += Items.info(id).value; save(); openMarket(); }))));
@@ -482,14 +485,16 @@ function openMarket(){
     }
     const price = potPrice();
     b.append(itemRow('potion', btn(`${price} 🪙`, () => { if (data.potions >= POT_MAX) return toast(`Você só carrega ${POT_MAX} poções`); if (data.coins < price) return toast('Moedas insuficientes'); data.coins -= price; data.potions++; save(); openMarket(); }, 'primary')));
-    const bases = el('div', undefined, 'chips'), rars = el('div', undefined, 'chips');
+    const bases = el('div', undefined, 'chips'), mats = el('div', undefined, 'chips'), rars = el('div', undefined, 'chips');
     chips(bases, Object.entries(Items.BASES).filter(([, v]) => Items.SLOTS[v.slot]).map(([id, v]) => [id, v.nome]), shop.base, k => go('base', k));
+    chips(mats, Items.MATS.map((m, i) => [i, m.nome.replace('de ', ''), '#' + m.color.toString(16).padStart(6, '0')]), shop.mat, k => go('mat', k));
     chips(rars, [[0,'Comum'],[1,'Incomum'],[2,'Raro']], shop.rar, k => go('rar', k));
-    b.append(bases, rars, el('p', 'Épicos e lendários só caindo de monstro.', 'note'));
-    const mg = grid(b); Items.MATS.forEach((m, i) => { const id = Items.key(shop.base, i, shop.rar), it = Items.info(id), locked = it.lv > lvl() + 4;
+    const n = Items.variants(shop.base), locked = Items.MATS[shop.mat].lv > lvl() + 4;
+    b.append(bases, mats, rars, el('p', locked ? `Esse material libera perto do nível ${Items.MATS[shop.mat].lv}.` : `${n} formatos. Épicos e lendários só caindo de monstro.`, 'note'));
+    const mg = grid(b); for (let v = 0; v < n; v++){ const id = Items.key(shop.base, shop.mat, shop.rar, v), it = Items.info(id);
       mg.append(itemRow(id, btn(locked ? `🔒 Nv ${it.lv}` : `${it.price} 🪙`, () => {
         if (locked) return toast(`Libera perto do nível ${it.lv}`); if (data.coins < it.price) return toast('Moedas insuficientes');
-        if (data.bag.length >= 20) return toast('Mochila cheia'); data.coins -= it.price; data.bag.push(id); save(); play('coin', .6); toast('Comprado! Equipe na mochila.'); openMarket(); }))); });
+        if (data.bag.length >= 20) return toast('Mochila cheia'); data.coins -= it.price; data.bag.push(id); save(); play('coin', .6); toast('Comprado! Equipe na mochila.'); openMarket(); }))); }
   });
 }
 function chips(box, list, current, onPick){
@@ -618,10 +623,13 @@ addEventListener('mousedown', e => {
   if (waiting){ e.preventDefault(); e.stopPropagation(); bind('Mouse' + e.button); return; }
   if (e.target !== $('game') || isEditing() || mode !== 'play' || touch) return;
   e.preventDefault(); if (!canAct()) return;
-  if (document.pointerLockElement !== $('game')){ try { $('game').requestPointerLock()?.catch?.(() => {}); } catch (x) {} }
+  const opens = actionOf('Mouse' + e.button) === 'block' && nearUse;
+  if (!opens && document.pointerLockElement !== $('game')){ try { $('game').requestPointerLock()?.catch?.(() => {}); } catch (x) {} }
   const a = actionOf('Mouse' + e.button); if (a) start(a);
 }, true);
 addEventListener('mouseup', e => { const a = actionOf('Mouse' + e.button); if (a) stop(a); });
+const free = () => mode === 'play' && $('modal').classList.contains('hidden') && !isEditing();
+document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement && !free()){ document.exitPointerLock(); keys.clear(); blockHold = false; } });
 function turnCamera(dx, dy, k){ const v = k*(data.sens || 1); yaw -= dx*v; pitch = THREE.MathUtils.clamp(pitch + dy*v*.8, .06, 1.15); }
 addEventListener('mousemove', e => {
   if (mode !== 'play' || touch || !$('modal').classList.contains('hidden')) return;
@@ -731,7 +739,7 @@ const turn = (a, b, k) => a + Math.atan2(Math.sin(b-a), Math.cos(b-a))*Math.min(
 function updatePlay(dt, t){
   const paused = isEditing() || !$('modal').classList.contains('hidden');
   social.update(dt, t, { x:P.pos.x, z:P.pos.z, y:P.y, face:P.face, speed:paused || hero.dead ? 0 : Math.hypot(P.vx,P.vz), guard:!!P.blocking && !paused, dead:hero.dead, lv:lvl(), stage:stageOf(data.xp) });
-  if (paused){ hero.update(hero.dead ? dt : dt*.4); npcActors.forEach(n => n.hero?.update(dt)); return; }
+  if (paused){ P.vx = P.vz = 0; blockHold = false; hero.move(0); hero.update(hero.dead ? dt : dt*.4); npcActors.forEach(n => n.hero?.update(dt)); return; }
   P.potCd -= dt; if (P.heal > 0 && !hero.dead){ const h = Math.min(P.heal, P.healRate*dt); P.heal -= h; P.hp = Math.min(P.maxHp, P.hp + h); }
   P.atkCd -= dt; P.skillCd -= dt; P.dodgeCd -= dt; P.invul -= dt;
   let mx = joy.x, mz = joy.y;
@@ -743,7 +751,7 @@ function updatePlay(dt, t){
   P.blocking = blockHold && !hero.dead && P.y === 0 && P.dodge <= 0; hero.guard(P.blocking);
   const moving = !hero.dead && len > .12;
   // embalo: arranca e para aos poucos; analógico pela metade = andar
-  const busy = hero.busy > 0 && P.y === 0, max = busy || P.blocking || P.crouch ? 2.4 : 6.2;
+  const busy = hero.busy > 0 && P.y === 0, max = (busy || P.blocking || P.crouch ? 2.4 : 6.2)*(1 + Math.min(45, gear('spd'))/100);
   const k = 1 - Math.exp(-dt*(moving ? 11 : 14));
   P.vx += ((moving ? mx*max : 0) - P.vx)*k; P.vz += ((moving ? mz*max : 0) - P.vz)*k;
   if (hero.dead) P.vx = P.vz = 0;
@@ -771,7 +779,7 @@ function updatePlay(dt, t){
     if (hero.dead) break;
     if (h.spell) cast(h.spell);
     else if (h.target){ if (enemies.includes(h.target)) damageEnemy(h.target, h.dmg, h.pet); }
-    else enemies.slice().forEach(e => { const dx = e.x-P.pos.x, dz = e.z-P.pos.z, d = Math.hypot(dx,dz);
+    else enemies.slice().forEach(e => { if (h.big) e.bigHit = true; const dx = e.x-P.pos.x, dz = e.z-P.pos.z, d = Math.hypot(dx,dz);
       if (d < h.range + e.r && (h.around || d < 1.2 + e.r || Math.cos(Math.atan2(dx,dz) - P.face) > .2)) damageEnemy(e, h.dmg); });
   }
   P.hitQueue = P.hitQueue.filter(h => h.t > 0);

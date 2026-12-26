@@ -4,20 +4,20 @@ import { key } from './items.js';
 
 const q = (id, title, text, type, goal, need, reward) => ({ id, title, text, type, goal, need, reward });
 export const STORY = [
-  q('h1','Primeira caçada','Leve seu pet para comer. Saia pela estrada do sul até a floresta.','kill','slime',3,{ coins:30, xp:20 }),
-  q('h2','Passos na mata','Os lobos estão rondando a cidade.','kill','lobo',4,{ coins:50, xp:35, item:key('espada',0,1) }),
-  q('h3','Teias','Limpe o caminho das aranhas venenosas.','kill','aranha',5,{ coins:70, xp:60, item:key('elmo',1,0) }),
-  q('h4','Pet forte','Alimente seu pet até o nível 6.','level','',6,{ coins:120, item:key('peitoral',1,1) }),
-  q('h5','O Ancião','Derrote o Ancião da Floresta.','kill','ent',1,{ coins:250, xp:150, item:key('cajado',2,2) }),
-  q('h5b','Primeira masmorra','Entre no portal verde da floresta e vença a Cripta da Mata.','dungeon','mata',1,{ coins:300, xp:220, item:key('anel',2,2) }),
-  q('h6','Areia quente','Viaje para o leste, até o Deserto Dourado.','reach','deserto',1,{ coins:80, xp:80 }),
-  q('h7','Ferrões','Cace escorpiões no deserto.','kill','escorp',6,{ coins:160, xp:180, item:key('escudo',3,1) }),
-  q('h8','O Verme','Derrote o Verme das Dunas.','kill','verme',1,{ coins:400, xp:350, item:key('sabre',3,2) }),
-  q('h9','Frio de rachar','Cace lobos do gelo nas Montanhas Geladas.','kill','lobogelo',6,{ coins:260, xp:320, item:key('bota',4,1) }),
-  q('h10','Pegadas gigantes','Derrote o Yeti.','kill','yeti',1,{ coins:700, xp:700, item:key('machado',6,2) }),
-  q('h11','Vale da Lava','Enfrente os Golens de Lava.','kill','golemlava',5,{ coins:600, xp:800, item:key('amuleto',6,2) }),
-  q('h12','O Rei','Derrote o Rei da Lava.','kill','chefe',1,{ coins:1500, xp:1500, item:key('coroa',8,3) }),
-  q('h13','O Colosso','O maior de todos dorme nas montanhas.','kill','colosso',1,{ coins:3000, xp:3000, item:key('espadao',9,4) }),
+  q('h1','Primeira caçada','Leve seu pet para comer. Saia pela estrada do sul até a floresta.','kill','slime',3,{ coins:12, xp:20 }),
+  q('h2','Passos na mata','Os lobos estão rondando a cidade.','kill','lobo',4,{ coins:20, xp:35, item:key('espada',0,1) }),
+  q('h3','Teias','Limpe o caminho das aranhas venenosas.','kill','aranha',5,{ coins:28, xp:60, item:key('elmo',1,0) }),
+  q('h4','Pet forte','Alimente seu pet até o nível 6.','level','',6,{ coins:48, item:key('peitoral',1,1) }),
+  q('h5','O Ancião','Derrote o Ancião da Floresta.','kill','ent',1,{ coins:100, xp:150, item:key('cajado',2,2) }),
+  q('h5b','Primeira masmorra','Entre no portal verde da floresta e vença a Cripta da Mata.','dungeon','mata',1,{ coins:120, xp:220, item:key('anel',2,2) }),
+  q('h6','Areia quente','Viaje para o leste, até o Deserto Dourado.','reach','deserto',1,{ coins:32, xp:80 }),
+  q('h7','Ferrões','Cace escorpiões no deserto.','kill','escorp',6,{ coins:64, xp:180, item:key('escudo',3,1) }),
+  q('h8','O Verme','Derrote o Verme das Dunas.','kill','verme',1,{ coins:160, xp:350, item:key('sabre',3,2) }),
+  q('h9','Frio de rachar','Cace lobos do gelo nas Montanhas Geladas.','kill','lobogelo',6,{ coins:104, xp:320, item:key('bota',4,1) }),
+  q('h10','Pegadas gigantes','Derrote o Yeti.','kill','yeti',1,{ coins:280, xp:700, item:key('machado',6,2) }),
+  q('h11','Vale da Lava','Enfrente os Golens de Lava.','kill','golemlava',5,{ coins:240, xp:800, item:key('amuleto',6,2) }),
+  q('h12','O Rei','Derrote o Rei da Lava.','kill','chefe',1,{ coins:600, xp:1500, item:key('coroa',8,3) }),
+  q('h13','O Colosso','O maior de todos dorme nas montanhas.','kill','colosso',1,{ coins:1200, xp:3000, item:key('espadao',9,4) }),
 ];
 const HUNTS = [['slime','Gosmas',1],['lobo','Lobos',1],['aranha','Aranhas',3],['escorp','Escorpiões',8],['esq','Esqueletos',8],['lobogelo','Lobos do gelo',12],['golemgelo','Golens de gelo',12],['guer','Guerreiros ossudos',16],['morcego','Morcegos',16],['brejo','Monstros do brejo',6]];
 
@@ -26,7 +26,7 @@ const state = () => data.quests ||= { story:0, active:{}, done:0, seed:1, pinned
 function hunts(lv){
   const s = state(), pool = HUNTS.filter(h => h[2] <= lv + 1);
   return [0,1,2].slice(0, pool.length).map(i => { const n = (s.seed + i) % pool.length, [type, nome] = pool[n], need = 5 + (s.seed + i) % 4;
-    return q(`c${s.seed}-${i}`, `Caçada: ${nome}`, `Derrote ${need} ${nome.toLowerCase()}.`, 'kill', type, need, { coins:need*(4 + lv), xp:need*(3 + Math.round(lv*1.5)) }); });
+    return q(`c${s.seed}-${i}`, `Caçada: ${nome}`, `Derrote ${need} ${nome.toLowerCase()}.`, 'kill', type, need, { coins:Math.round(need*(2 + lv*.4)), xp:need*(3 + Math.round(lv*1.5)) }); });
 }
 export function offered(lv){
   const s = state(), list = [];
