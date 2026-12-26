@@ -500,14 +500,33 @@ function hurtPlayer(dmg, from){
   P.hp = 0; P.heal = 0; setCrouch(false); setProne(false); pet.fight = false; pet.target = null;
   if (duel){ endDuel(false); return; }
   hero.die();
-  const lost = biomeAt(P.pos.x, P.pos.z) === 'cidade' ? 0 : data.bag.length; if (lost) data.bag = [];
+  // caído: os itens só se perdem se a pessoa aceitar morrer (ou sair do jogo caída)
+  data.down = { lose:biomeAt(P.pos.x, P.pos.z) !== 'cidade' };
   save();
-  setTimeout(() => openModal('Você caiu!', body => {
-    body.append(el('p', lost ? `Morreu fora da cidade e perdeu ${lost} item(ns) da mochila. O que estava no baú continua lá.` : 'Sua mochila estava vazia, nada foi perdido.'));
-    body.append(btn('Voltar para a cidade', respawn, 'primary big'));
-  }, true), 900);
+  setTimeout(() => { if (hero.dead) openDown(); }, 900);
 }
-function respawn(){ closeModal(); hero.revive(); P.hp = P.maxHp; endDungeon(); petReset(); place(0, 5); save(); }
+function openDown(){
+  const n = data.down?.lose ? data.bag.length : 0;
+  openModal('Você caiu!', body => {
+    body.append(el('p', 'Espere um amigo vir com uma bandagem para te levantar, ou aceite e volte para a cidade.'),
+      el('p', n ? `Se aceitar, você perde ${n} item(ns) da mochila. O que está no baú continua lá.` : 'Se aceitar, nada será perdido.', 'note'));
+    if (!social.players.size) body.append(el('p', 'Agora não tem mais ninguém na sua sala.', 'note'));
+    body.append(btn('Esperar ajuda', () => { closeModal(); $('downed').classList.remove('hidden'); }, 'primary big'), btn('Aceitar e morrer', respawn, 'danger big'));
+  }, true);
+}
+function respawn(){
+  if (data.down?.lose) data.bag = [];
+  data.down = null; $('downed').classList.add('hidden'); closeModal(); hero.revive(); P.hp = P.maxHp; endDungeon(); petReset(); place(0, 5); save();
+}
+$('b-die').onclick = () => { play('click', .4); respawn(); };
+// um amigo gastou uma bandagem em você
+function getUp(){
+  data.down = null; $('downed').classList.add('hidden'); closeModal(); hero.revive(); P.hp = Math.round(P.maxHp*.4); P.invul = 4; petReset(); save(); play('levelup', .7);
+}
+// fechou o jogo enquanto estava caído: conta como morte
+if (data.down){ if (data.down.lose) data.bag = []; data.down = null; save(); }
+const BANDAGE = { price:1000, max:3 };
+let reviving = null;
 
 function startDuel(){
   if (duel || enemies.some(e => e.type === 'rival')) return;
@@ -546,7 +565,9 @@ function equip(k){
 }
 function unequip(slot){ if (data.bag.length >= 20) return toast('Mochila cheia'); data.bag.push(data.equip[slot]); delete data.equip[slot]; refit(); openBag(); }
 function openBag(){
+  if (hero.dead) return;
   openModal('Mochila', b => {
+    b.append(el('p', `Bandagens para levantar amigos: ${data.bandages}/${BANDAGE.max}`, 'note'));
     b.append(el('h3', 'Equipado'), el('p', `⚔️ +${gear('atk')}  🛡️ +${gear('def')}  ❤️ +${gear('hp')}  🎯 ${Math.round(critChance()*100)}% crítico  💥 x${critPower().toFixed(1)}  👟 +${Math.min(45, gear('spd'))}%`, 'note'));
     const eqg = grid(b); for (const slot in Items.SLOTS) if (data.equip[slot]) eqg.append(itemRow(data.equip[slot], btn('Tirar', () => unequip(slot))));
     b.append(el('h3', `Guardado com você (${data.bag.length}/20)`), el('p', 'Se morrer fora da cidade, perde o que não estiver equipado.', 'note'));
@@ -574,6 +595,10 @@ function openMarket(){
       if (!data.bag.length) b.append(el('p', 'Nada na mochila para vender.'));
       return;
     }
+    const bd = grid(b), row = itemRow('potion', btn(`${BANDAGE.price} 🪙`, () => {
+      if (data.bandages >= BANDAGE.max) return toast(`Você só carrega ${BANDAGE.max} bandagens`); if (data.coins < BANDAGE.price) return toast('Moedas insuficientes');
+      data.coins -= BANDAGE.price; data.bandages++; save(); play('coin', .6); openMarket(); }));
+    row.querySelector('img').outerHTML = svg('bandagem', 'row-ico'); row.querySelector('b').textContent = `Bandagem (${data.bandages}/${BANDAGE.max})`; row.querySelector('small').textContent = 'Levanta um amigo caído'; bd.append(row);
     const pg = grid(b); for (const k in POTS){ const price = Math.round(potPrice()*POTS[k].k), row = itemRow('potion', btn(`${price} 🪙`, () => {
       if (potCount(k) >= POT_MAX) return toast(`Você só carrega ${POT_MAX} de cada`); if (data.coins < price) return toast('Moedas insuficientes'); data.coins -= price; potAdd(k, 1); save(); play('coin', .6); openMarket(); }));
       row.querySelector('img').style.filter = POTS[k].filter; row.querySelector('b').textContent = `${POTS[k].nome} (${potCount(k)}/${POT_MAX})`; row.querySelector('small').textContent = POTS[k].desc; pg.append(row); }
@@ -720,6 +745,7 @@ function use(){
   else if (n.id === 'mercado') openMarket();
   else if (n.id === 'bau') openBank();
   else if (n.id === 'roupa') openEditor();
+  else if (n.id === 'reviver'){ if (!data.bandages) return toast('Você não tem bandagem. Ela é vendida no mercado.'); reviving = n.who; social.send(n.who, 'reviver'); toast('Levantando...'); }
   else if (n.id === 'rival') startDuel();
   else if (n.id === 'dg') startDungeon(n.d);
   else if (n.id === 'chest') openChest(n.c);
@@ -794,7 +820,7 @@ addEventListener('keydown', e => {
   if (waiting){ e.preventDefault(); if (!e.repeat) bind(code(e)); return; }
   if (e.target.tagName === 'INPUT' && e.target.type !== 'range' || isEditing()) return;
   if (e.code === 'Tab') e.preventDefault();
-  if (e.code === 'Enter' && mode === 'play' && canAct() && !e.repeat && e.target.tagName !== 'BUTTON'){ e.preventDefault(); keys.clear(); if (document.pointerLockElement) document.exitPointerLock(); openChat(); $('c-in').focus(); return; }
+  if (e.code === 'Enter' && mode === 'play' && (canAct() || hero?.dead && $('modal').classList.contains('hidden')) && !e.repeat && e.target.tagName !== 'BUTTON'){ e.preventDefault(); keys.clear(); if (document.pointerLockElement) document.exitPointerLock(); openChat(); $('c-in').focus(); return; }
   if (e.code === 'Escape'){
     if (performance.now() - escAt < 400 || e.repeat) return;
     const typing = document.activeElement?.id === 'c-in'; closeChat();
@@ -804,7 +830,7 @@ addEventListener('keydown', e => {
   }
   const a = actionOf(code(e)); if (!a) return;
   // a mesma tecla que abre a mochila ou o mapa também fecha
-  if ((a === 'bag' || a === 'map') && !$('modal').classList.contains('hidden')){ e.preventDefault(); if (!e.repeat) closeModal(); return; }
+  if ((a === 'bag' || a === 'map') && !hero.dead && !$('modal').classList.contains('hidden')){ e.preventDefault(); if (!e.repeat) closeModal(); return; }
   e.preventDefault(); if (!e.repeat) start(a);
 });
 addEventListener('mousedown', e => {
@@ -917,7 +943,12 @@ const party = new Set();   // quem está fazendo missão com você
 function addFriend(id, name){ data.friends ||= {}; data.friends[id] = name; save(); }
 function ask(title, text, yes, fn){ if (!canAct()) return; openModal(title, b => b.append(el('p', text), btn(yes, fn, 'primary big'), btn('Agora não', closeModal))); }
 function onParty(id, name, m){
-  if (m.t === 'amizade') ask('Pedido de amizade', `${name} quer ser seu amigo.`, 'Aceitar', () => { addFriend(id, name); social.send(id, 'amigo'); closeModal(); });
+  if (m.t === 'reviver'){
+    const p = social.players.get(id), at = p?.hero.group.position;
+    if (hero.dead && data.down && at && Math.hypot(at.x-P.pos.x, at.z-P.pos.z) < 6){ getUp(); social.send(id, 'reviveu'); toast(`${name} te levantou!`); }
+  }
+  else if (m.t === 'reviveu'){ if (reviving === id && data.bandages > 0){ reviving = null; data.bandages--; save(); play('win', .5); toast(`Você levantou ${name}. Restam ${data.bandages} bandagem(ns).`); } }
+  else if (m.t === 'amizade') ask('Pedido de amizade', `${name} quer ser seu amigo.`, 'Aceitar', () => { addFriend(id, name); social.send(id, 'amigo'); closeModal(); });
   else if (m.t === 'amigo' && asked.has('a' + id)){ addFriend(id, name); toast(`${name} agora é seu amigo`); }
   else if (m.t === 'grupo') ask('Convite de grupo', `${name} te chamou para fazer missões junto.`, 'Entrar no grupo', () => { party.add(id); social.send(id, 'grupo-ok'); closeModal(); toast('Você entrou no grupo'); });
   else if (m.t === 'grupo-ok' && asked.has('g' + id)){ party.add(id); toast(`${name} entrou no seu grupo`); socialChanged(); }
@@ -1069,6 +1100,8 @@ function updatePlay(dt, t){
   let close = 2.4;
   for (const c of chests){ const k = Math.hypot(c.x-P.pos.x, c.z-P.pos.z); if (k < 2.6 && !((data.chests?.[c.i] || 0) > Date.now())) nearUse = { id:'chest', c, use:'Abrir baú' }; }
   for (const d of drops){ if (d.what.essence) continue; const k = Math.hypot(d.x-P.pos.x, d.z-P.pos.z); if (k < close){ close = k; nearUse = { id:'drop', d, use:'Coletar' }; } }
+  for (const [id, p] of social.players){ const at = p.hero.group.position; if (p.hero.dead && Math.hypot(at.x-P.pos.x, at.z-P.pos.z) < 3)
+    nearUse = { id:'reviver', who:id, nome:p.name, use:data.bandages ? `Reviver ${p.name}` : 'Sem bandagem (compre no mercado)' }; }
   const u = $('b-use'); u.classList.toggle('off', !nearUse || hero.dead);
   if (nearUse) u.textContent = (nearUse.label && typeof nearUse.label === 'string' ? nearUse.label : nearUse.use) + (touch ? '' : ` (${keyName(KEYS.use)})`);
 }

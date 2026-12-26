@@ -93,7 +93,7 @@ function receive(m){
   if (m.to && m.to !== data.id) return;
   if (m.t === 'chat') return heard(from, m);
   if (isBlocked(from) && ['amizade','grupo','convite','masmorra'].includes(m.t)) return;
-  if (m.to && p && ['amizade','amigo','grupo','grupo-ok','grupo-sai','abate','masmorra'].includes(m.t)) return ctx.party(from, p.name, m);
+  if (m.to && p && ['amizade','amigo','grupo','grupo-ok','grupo-sai','abate','masmorra','reviver','reviveu'].includes(m.t)) return ctx.party(from, p.name, m);
   if (m.t === 'convite' && m.to){ const c = cleanClan(m.clan); if (c && isStaff(from, c) && !clan && !c.banned[data.id]) ctx.invite(c, p?.name || 'Alguém'); }
   else if (m.t === 'aceito' && m.to && isStaff() && m.clanId === clan.id && p?.invited && !clan.banned[from]){ clan.members[from] = p.name; p.invited = false; publish(); ctx.toast(`${p.name} entrou no clã`); }
   else if (m.t === 'sai' && isStaff() && m.clanId === clan.id && clan.members[from] !== undefined){ const n = clan.members[from]; delete clan.members[from]; delete clan.admins[from]; publish(); ctx.toast(`${n} saiu do clã`); }
