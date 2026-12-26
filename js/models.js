@@ -1,0 +1,47 @@
+// Monstros 3D animados (modelos da Quaternius, licença CC0).
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+
+const NAMES = ['greenblob','pinkblob','yeti','demon_s','mushroomking','orc','orc_skull','frog','dino','dragon','dragon_evolved','demon','goleling','goleling_evolved','squidle','ghost'];
+const lib = {};
+export async function loadMonsters(){
+  const gl = new GLTFLoader();
+  await Promise.all(NAMES.map(async n => {
+    const g = await gl.loadAsync(`assets/m/q/${n}.glb`);
+    // mede o bicho uma vez, parado
+    g.scene.updateMatrixWorld(true);
+    g.scene.traverse(o => { if (o.isMesh){ o.geometry.userData.keep = true; if (o.isSkinnedMesh){ o.skeleton.update(); o.computeBoundingBox(); } } });
+    g.box = new THREE.Box3().setFromObject(g.scene);
+    lib[n] = g;
+  }));
+}
+export function makeModel(name, height, tint){
+  const src = lib[name], root = SkeletonUtils.clone(src.scene), group = new THREE.Group(), mats = new Map();
+  root.traverse(o => { if (!o.isMesh) return; o.castShadow = true; o.frustumCulled = false;
+    if (!mats.has(o.material)){ const m = o.material.clone(); if (tint) m.color.multiply(new THREE.Color(tint)); mats.set(o.material, m); } o.material = mats.get(o.material); });
+  const size = src.box.getSize(new THREE.Vector3()), k = height/size.y, fly = !!src.animations.find(a => a.name === 'Flying_Idle');
+  root.scale.setScalar(k); root.position.y = -src.box.min.y*k + (fly ? height*.18 : 0); group.add(root);
+  const mixer = new THREE.AnimationMixer(root), act = {};
+  for (const a of src.animations) act[a.name] = mixer.clipAction(a);
+  let cur = null, last = null, busy = 0, prev = 0, dead = false;
+  const play = (n, once, speed = 1) => { const a = act[n]; if (!a || (a === cur && !once)) return 0;
+    a.reset(); a.timeScale = speed; a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat); a.clampWhenFinished = once; a.fadeIn(.15).play();
+    if (cur && cur !== a) cur.fadeOut(.15); cur = a; return a.getClip().duration/speed; };
+  play(fly ? 'Flying_Idle' : 'Idle');
+  return { group,
+    update(t, moving, atk = 0){
+      const dt = last === null ? 0 : Math.min(.1, Math.max(0, t - last)); last = t;
+      if (!dead){
+        busy -= dt;
+        if (atk > 0 && !(prev > 0)) busy = Math.min(.8, play(act.Punch ? 'Punch' : act.Headbutt ? 'Headbutt' : 'Idle', true, 1.4));
+        else if (busy <= 0) play(fly ? (moving ? 'Fast_Flying' : 'Flying_Idle') : moving ? (act.Run ? 'Run' : 'Walk') : 'Idle');
+        prev = atk;
+      }
+      mixer.update(dt);
+    },
+    hit(){ if (!dead && busy <= 0) busy = Math.min(.35, play('HitReact', true, 1.6)); },
+    die(){ dead = true; play('Death', true); },
+    revive(){ dead = false; busy = 0; cur?.stop(); cur = null; play(fly ? 'Flying_Idle' : 'Idle'); },
+  };
+}

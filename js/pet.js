@@ -1,21 +1,21 @@
 // Os pets: todos evoluem até o mesmo tamanho de bicho gigante e têm a mesma força.
 import * as THREE from 'three';
 import { Snake } from './snake.js';
-import { makeWolf, makeBear, makeLion, makeDragon } from './beasts.js';
+import { makeModel } from './models.js';
 import { glow, ground } from './world.js';
-import { makeSpider, makeScorpion, makeBat } from './monsters.js';
 
-export const PETS = { cobra:'Cobra', lobo:'Lobo', aranha:'Aranha', morcego:'Morcego', escorp:'Escorpião', urso:'Urso', leao:'Leão', dragao:'Dragão' };
+export const PETS = { cobra:'Cobra', lobo:'Raptor', aranha:'Sapo', morcego:'Diabrete', escorp:'Caveira', urso:'Ogro', leao:'Fera', dragao:'Dragão' };
 export const PRICE = { lobo:150, aranha:200, morcego:250, escorp:300, urso:600, leao:900, dragao:2500 };
 // monstro morto libera qual pet
 export const PET_OF = { lobo:'lobo', lobogelo:'lobo', aranha:'aranha', morcego:'morcego', escorp:'escorp', urso:'urso', leao:'leao', dragao:'dragao' };
-const small = (make, k) => () => { const m = make(), g = new THREE.Group(); g.add(m.group); m.group.scale.setScalar(k); return { group:g, update:(t, moving, atk) => m.update(t, moving, atk*.5) }; };
+const LOOK = { lobo:['dino'], aranha:['frog'], morcego:['demon'], escorp:['orc_skull',0xffe0b0], urso:['orc'], leao:['demon_s',0xffc890], dragao:['dragon'] };
 // força igual para todos: só o nível conta
 export const petStats = (lv, stage) => ({ hp:Math.round(90 + lv*11 + stage*15), dmg:Math.round(9 + lv*2 + stage*3) });
 
 class Beast {
   constructor(kind, stage){
-    const made = ({ lobo:() => makeWolf(0x4a5270), urso:makeBear, leao:makeLion, dragao:makeDragon, aranha:small(makeSpider, .55), escorp:small(makeScorpion, .55), morcego:small(makeBat, .8) })[kind]();
+    // o dragão ganha a forma adulta a partir do 4º estágio
+    const [name, tint] = kind === 'dragao' && stage >= 4 ? ['dragon_evolved'] : LOOK[kind], made = makeModel(name, 1.15, tint);
     this.anim = made; this.group = new THREE.Group(); this.body = made.group; this.group.add(this.body); this.stage = stage;
     const k = .55 + stage*.15; this.body.scale.setScalar(k); this.size = .2 + stage*.05; this.reach = k;
     if (stage >= 5){ const a = glow(stage >= 8 ? 0xff2e4d : 0x8a5cff, 3.2); a.position.y = .9; a.material.opacity = .3; this.body.add(a); }

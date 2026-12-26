@@ -403,3 +403,6 @@ body.no-names .lb{font-size:0}
 .skill u{position:absolute;inset:0;border-radius:7px;background:conic-gradient(#000c var(--cd,0%),#0000 0);display:flex;align-items:center;justify-content:center;text-decoration:none;font:900 17px Nunito,sans-serif;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none}
 .skill.locked{border-color:#666}.skill.locked u{font-size:11px;color:#ffe08a}
 @media (pointer:coarse){#skillbar{gap:4px;padding:4px}.skill{width:44px;height:44px;padding:7px}}
+
+/* no PC agachar, deitar e escudo ficam só no teclado e no mouse */
+@media (pointer:fine){ #b-crouch,#b-block,#b-prone{display:none !important} }

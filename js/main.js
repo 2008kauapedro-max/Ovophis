@@ -4,10 +4,9 @@ import * as Items from './items.js';
 import * as Quests from './quests.js';
 import { PARTS, SKINS, HAIRS, part, copy, fromOld, random } from './look.js';
 import { buildWorld, AREAS, glow, ground, biomeAt } from './world.js';
-import { makeSpider, makeScorpion, makeGolem, makeYeti, makeBat, makeWorm, makeEnt } from './monsters.js';
+import { loadMonsters, makeModel } from './models.js';
 import { reveal, drawMini, drawFull } from './map.js';
 import { Hero, makeDust, makeSlime, makeEgg } from './actors.js';
-import { makeWolf, makeBear, makeLion, makeDragon } from './beasts.js';
 import { Snake, STAGES, stageOf, levelOf } from './snake.js';
 import { makePet, petStats, PETS, PRICE, PET_OF } from './pet.js';
 import { DUNGEONS, buildPortals, buildChests } from './dungeons.js';
@@ -151,26 +150,26 @@ function updatePet(dt, t){
 const beastEnemy = make => { const m = make(), up = m.update; m.update = (t, moving, wind) => up(t, moving, wind > 0 ? Math.min(1, wind*2) : 0); return m; };
 // r = tamanho do corpo, h = altura da barra de vida
 const TYPES = {
-  slime:   { nome:'Gosminha', hp:45, dmg:7, sp:2.6, xp:8, coin:4, range:1.4, r:.3, h:1.8 },
-  lobo:    { nome:'Lobo Selvagem', hp:75, dmg:11, sp:4.2, xp:14, coin:7, range:1.7, r:.5, h:2.1, make:() => makeWolf(0x6f6a78), s:1.15 },
-  aranha:  { nome:'Aranha Venenosa', hp:95, dmg:13, sp:3.6, xp:18, coin:10, range:1.9, r:.8, h:2.4, make:() => makeSpider() },
-  ent:     { nome:'🌳 Ancião da Floresta', hp:620, dmg:26, sp:1.8, xp:140, coin:130, range:2.6, r:1.6, h:6.4, make:makeEnt, s:1.15, boss:true },
-  escorp:  { nome:'Escorpião', hp:130, dmg:17, sp:3.2, xp:28, coin:16, range:2.1, r:1, h:2.8, make:() => makeScorpion() },
-  verme:   { nome:'🐛 Verme das Dunas', hp:780, dmg:30, sp:2.2, xp:180, coin:170, range:3.4, r:2, h:6, make:() => makeWorm(), s:1.6, boss:true },
-  lobogelo:{ nome:'Lobo do Gelo', hp:110, dmg:15, sp:4.4, xp:22, coin:12, range:1.7, r:.5, h:2.2, make:() => makeWolf(0xcfe0f2), s:1.3 },
-  golemgelo:{ nome:'Golem de Gelo', hp:260, dmg:22, sp:2.2, xp:55, coin:40, range:2.4, r:1.1, h:4.2, make:() => makeGolem(0xa8d4ee, 0xffffff) },
-  yeti:    { nome:'❄️ Yeti Gigante', hp:900, dmg:34, sp:2.9, xp:230, coin:220, range:3.6, r:2.2, h:8.6, make:makeYeti, s:2, boss:true },
-  morcego: { nome:'Morcego Infernal', hp:85, dmg:14, sp:4.6, xp:20, coin:11, range:1.6, r:.5, h:3, make:() => makeBat() },
+  slime:   { nome:'Gosminha', hp:45, dmg:7, sp:2.6, xp:8, coin:4, range:1.4, r:.3, h:1.6, model:['greenblob',1.2] },
+  lobo:    { nome:'Raptor da Mata', hp:75, dmg:11, sp:4.2, xp:14, coin:7, range:1.7, r:.5, h:2.6, model:['dino',2.2] },
+  aranha:  { nome:'Sapo Venenoso', hp:95, dmg:13, sp:3.6, xp:18, coin:10, range:1.9, r:.8, h:2.4, model:['frog',2.0] },
+  ent:     { nome:'🌳 Rei Cogumelo', hp:620, dmg:26, sp:1.8, xp:140, coin:130, range:2.6, r:1.6, h:6.9, model:['mushroomking',6.5], boss:true },
+  escorp:  { nome:'Caveira das Dunas', hp:130, dmg:17, sp:3.2, xp:28, coin:16, range:2.1, r:1, h:3.0, model:['orc_skull',2.6, 0xffe0b0] },
+  verme:   { nome:'🐛 Lula das Dunas', hp:780, dmg:30, sp:2.2, xp:180, coin:170, range:3.4, r:2, h:6.9, model:['squidle',6.5, 0xffc070], boss:true },
+  lobogelo:{ nome:'Gárgula de Gelo', hp:110, dmg:15, sp:4.4, xp:22, coin:12, range:1.7, r:.5, h:2.6, model:['goleling',2.2, 0xbfe4ff] },
+  golemgelo:{ nome:'Yeti Jovem', hp:260, dmg:22, sp:2.2, xp:55, coin:40, range:2.4, r:1.1, h:4.2, model:['yeti',3.8] },
+  yeti:    { nome:'❄️ Yeti Gigante', hp:900, dmg:34, sp:2.9, xp:230, coin:220, range:3.6, r:2.2, h:8.9, model:['yeti',8.5, 0xd8ecff], boss:true },
+  morcego: { nome:'Diabrete', hp:85, dmg:14, sp:4.6, xp:20, coin:11, range:1.6, r:.5, h:2.6, model:['demon',2.2] },
   esq:     { nome:'Esqueleto', hp:80, dmg:11, sp:3.2, xp:15, coin:8, range:1.7, r:.4, h:2.5 },
   guer:    { nome:'Guerreiro Ossudo', hp:140, dmg:18, sp:3.0, xp:30, coin:18, range:1.9, r:.5, h:2.9 },
-  chefe:   { nome:'👑 Rei da Lava', hp:720, dmg:30, sp:2.8, xp:200, coin:200, range:2.8, r:1.1, h:4.6, boss:true },
-  golemlava:{ nome:'Golem de Lava', hp:300, dmg:25, sp:2.1, xp:65, coin:48, range:2.6, r:1.2, h:4.4, make:() => makeGolem(0x33262a, 0xff6a14), s:1.1 },
-  brejo:   { nome:'Monstro do Brejo', hp:230, dmg:19, sp:2.3, xp:50, coin:34, range:2.3, r:1, h:3.8, make:() => makeGolem(0x46583a, 0xc6ff3a), s:.9 },
-  colosso: { nome:'⛰️ Colosso da Montanha', hp:1200, dmg:38, sp:1.9, xp:320, coin:300, range:4.6, r:2.8, h:10.5, make:() => makeGolem(0x8a7f6e, 0xffd23e), s:2.6, boss:true },
-  urso:    { nome:'Urso Pardo', hp:240, dmg:21, sp:3.0, xp:55, coin:34, range:2.3, r:1, h:3, make:() => beastEnemy(makeBear), s:1.45 },
-  leao:    { nome:'Leão do Deserto', hp:200, dmg:22, sp:4.3, xp:58, coin:36, range:2.1, r:.9, h:2.8, make:() => beastEnemy(makeLion), s:1.3 },
-  dragao:  { nome:'Dragão Selvagem', hp:520, dmg:30, sp:3.2, xp:140, coin:110, range:3.2, r:1.3, h:3.8, make:() => beastEnemy(makeDragon), s:1.7 },
-  rival:   { nome:'Caio (ovo dourado)', hp:170, dmg:13, sp:3.8, xp:30, coin:20, range:1.8, r:.5, h:2.2, make:() => makeWolf(0xc99a3a), s:1.1 },
+  chefe:   { nome:'👑 Rei da Lava', hp:720, dmg:30, sp:2.8, xp:200, coin:200, range:2.8, r:1.1, h:5.2, model:['demon_s',4.8, 0xff7a50], boss:true },
+  golemlava:{ nome:'Brutamontes de Lava', hp:300, dmg:25, sp:2.1, xp:65, coin:48, range:2.6, r:1.2, h:4.6, model:['orc',4.2, 0xff6a40] },
+  brejo:   { nome:'Monstro do Brejo', hp:230, dmg:19, sp:2.3, xp:50, coin:34, range:2.3, r:1, h:3.8, model:['mushroomking',3.4, 0x7fd070] },
+  colosso: { nome:'⛰️ Colosso da Montanha', hp:1200, dmg:38, sp:1.9, xp:320, coin:300, range:4.6, r:2.8, h:10.4, model:['goleling_evolved',10, 0xc8b890], boss:true },
+  urso:    { nome:'Ogro da Mata', hp:240, dmg:21, sp:3.0, xp:55, coin:34, range:2.3, r:1, h:3.6, model:['orc',3.2] },
+  leao:    { nome:'Fera Chifruda', hp:200, dmg:22, sp:4.3, xp:58, coin:36, range:2.1, r:.9, h:3.2, model:['demon_s',2.8, 0xffc890] },
+  dragao:  { nome:'Dragão Selvagem', hp:520, dmg:30, sp:3.2, xp:140, coin:110, range:3.2, r:1.3, h:4.6, model:['dragon_evolved',4.2] },
+  rival:   { nome:'Caio (ovo dourado)', hp:170, dmg:13, sp:3.8, xp:30, coin:20, range:1.8, r:.5, h:2.6, model:['dino',2.2, 0xffc040] },
 };
 const POOL = { floresta:['slime','slime','lobo','aranha','lobo','aranha','urso'], deserto:['escorp','escorp','esq','leao'], neve:['lobogelo','lobogelo','golemgelo'],
   vulcao:['guer','morcego','golemlava','esq','morcego','guer','dragao'], pantano:['slime','aranha','brejo','morcego'] };
@@ -185,10 +184,8 @@ function makeEnemy(type, x, z){
   const up = k => T.boss ? 1 : 1 + k*(lv-1), hp = Math.round(T.hp*(type === 'rival' ? up(.07) : T.boss ? 1.6 : up(.15)));
   const e = Object.assign({ type, x, z, hx:x, hz:z, cd:1, wind:0, gone:0, face:0, kx:0, kz:0, hit:0, stun:0, stunCd:0, aggro:0, dying:0 }, T,
     { lv, hp, max:hp, dmg:Math.round(T.dmg*(type === 'rival' ? up(.04) : up(.07))), xp:Math.round(T.xp*up(.11)), coin:Math.round(T.coin*up(.06)) });
-  if (type === 'slime'){ const s = makeSlime([0x6fe06a,0x5ac8ff,0xff8fc4][(Math.abs(x*7)|0)%3]); e.group = s.group; e.anim = s; }
-  else if (T.make){ const w = T.make(); e.group = w.group; e.anim = w; e.group.scale.setScalar(T.s || 1); }
-  else { e.hero = new Hero(type === 'esq' ? 'sk_minion' : 'sk_warrior', 0, type === 'chefe' ? 4 : type === 'guer' ? 2.4 : 2); e.group = e.hero.group;
-    if (type === 'chefe'){ e.hero.mat.color.set(0xff8a5a); const a = glow(0xff5a1a, 4); a.position.y = 2; e.group.add(a); } }
+  if (T.model){ const w = makeModel(...T.model); e.group = w.group; e.anim = w; }
+  else { e.hero = new Hero(type === 'esq' ? 'sk_minion' : 'sk_warrior', 0, type === 'guer' ? 2.4 : 2); e.group = e.hero.group; }
   e.group.position.set(x, ground(x,z), z); scene.add(e.group);
   e.base = e.group.scale.x;
   e.label = makeLabel(`${e.nome} · Nv ${e.lv}`, true); enemies.push(e); return e;
@@ -448,10 +445,10 @@ function damageEnemy(e, dmg, byPet, big){
   e.kx = Math.sin(a)*kb; e.kz = Math.cos(a)*kb; e.hit = 1; if (!firm && e.stunCd <= 0){ e.stun = .18; e.stunCd = 2.5; }
   dust.puff(e.x - Math.sin(a)*e.r, e.z - Math.cos(a)*e.r, crit ? 8 : 4, .35, .12);
   if (!byPet){ shake(crit ? .34 : .2); freeze = Math.max(freeze, crit ? .09 : .045); }
-  if (e.hp > 0){ if (e.hero && !e.wind) e.hero.act('Hit_A', .3, 1.5); return; }
+  if (e.hp > 0){ if (!e.wind){ e.hero?.act('Hit_A', .3, 1.5); e.anim?.hit(); } return; }
   shake(e.boss ? .7 : .15); freeze = Math.max(freeze, e.boss ? .16 : .06); e.dying = .35; e.gone = e.dg ? 998 : e.boss ? 90 : 18; if (e.id) slain.set(e.id, clockT + e.gone); e.wind = 0; e.label.style.display = 'none'; data.kills++; quest('kill', e.type);
   const bicho = PET_OF[e.type]; if (bicho && !data.hunted[bicho]){ data.hunted[bicho] = true; if (!data.pets[bicho]) toast(`Novo pet liberado para comprar: ${PETS[bicho]} (veja em Personalizar)`); } for (const id of party) social.send(id, 'abate', { k:e.type });
-  if (e.hero) e.hero.die();
+  if (e.hero) e.hero.die(); else e.anim.die();
   play('die', at(e.x, e.z, e.boss ? .9 : .55), e.boss ? .7 : 1.15);
   if (e.type === 'rival'){ endDuel(true); return; }
   play('coin', .45, 1, .2);
@@ -535,7 +532,7 @@ let reviving = null;
 function startDuel(){
   if (duel || enemies.some(e => e.type === 'rival')) return;
   const w = makeEnemy('rival', -3, 73); duel = { e:w };
-  P.hp = P.maxHp; toast('Duelo! Vença o lobo do ovo dourado. Não se perde item em duelo.'); play('invite', .7);
+  P.hp = P.maxHp; toast('Duelo! Vença o raptor do ovo dourado. Não se perde item em duelo.'); play('invite', .7);
 }
 function endDuel(win){
   const e = duel.e; duel = null; data.points += win ? 20 : -15; P.hp = P.maxHp;
@@ -1017,9 +1014,9 @@ function updatePlay(dt, t){
     if (!e.gone && P.y < e.h*.45){ const dx = P.pos.x-e.x, dz = P.pos.z-e.z, m = e.r + .4, d = Math.hypot(dx,dz); if (d < m && d > .001){ walk(P.pos, dx/d*(m-d), dz/d*(m-d), .45, feet()); } }
     if (e.gone){ e.gone -= dt; e.hero?.update(dt);
       if (e.dg && e.gone < 997){ removeEnemy(e); enemies = enemies.filter(x => x !== e); continue; }
-      if (!e.hero){ if (e.dying > 0){ e.dying -= dt; const k = Math.max(.01, e.dying/.35); e.group.scale.set(e.base*(2-k)*.8, e.base*k, e.base*(2-k)*.8); walk(e, e.kx*dt, e.kz*dt, .4); e.group.position.set(e.x, ground(e.x,e.z), e.z); } else e.group.visible = false; }
-      else if (e.gone < (e.type === 'chefe' ? 87 : 15.5)) e.group.visible = false;
-      if (e.gone <= 0){ e.gone = 0; e.dying = 0; e.hit = 0; e.kx = e.kz = 0; e.group.scale.setScalar(e.base); e.hp = e.max; e.aggro = 0; e.x = e.hx; e.z = e.hz; e.group.visible = true; e.hero?.revive(); e.label.style.display = ''; }
+      if (e.anim){ if (e.dying > 0){ e.dying -= dt; walk(e, e.kx*dt, e.kz*dt, .4); e.group.position.set(e.x, ground(e.x,e.z), e.z); } e.anim.update(clockT, false, 0); }
+      if (e.gone < (e.boss ? 87 : 15.5)) e.group.visible = false;
+      if (e.gone <= 0){ e.gone = 0; e.dying = 0; e.hit = 0; e.kx = e.kz = 0; e.group.scale.setScalar(e.base); e.hp = e.max; e.aggro = 0; e.x = e.hx; e.z = e.hz; e.group.visible = true; e.hero?.revive(); e.anim?.revive(); e.label.style.display = ''; }
       continue; }
     let dx = P.pos.x-e.x, dz = P.pos.z-e.z, d = Math.hypot(dx,dz);
     const hid = covered(e), dp = Math.hypot(snake.pos.x-e.x, snake.pos.z-e.z), onPet = pet.fight && petAlive() && (hid || dp < d);
@@ -1039,7 +1036,7 @@ function updatePlay(dt, t){
     e.hit = Math.max(0, e.hit - dt*6); const q = Math.sin(e.hit*Math.PI)*.16; e.group.scale.set(e.base*(1+q), e.base*(1-q), e.base*(1+q));
     e.group.position.set(e.x, ground(e.x,e.z), e.z); e.group.rotation.y = turn(e.group.rotation.y, e.face, dt*10);
     if (off) continue;
-    if (e.hero){ e.hero.move(moving); e.hero.update(dt); } else { e.anim.update(t + e.hx, moving, e.wind); if (e.wind > 0 && e.type === 'slime') e.group.position.y += Math.sin((.5-e.wind)*6.3)*.5; }
+    if (e.hero){ e.hero.move(moving); e.hero.update(dt); } else e.anim.update(t, moving, e.wind);
   }
 
   for (const d of drops.slice()){
@@ -1228,7 +1225,7 @@ requestAnimationFrame(frame);
 const TIPS = ['Morreu fora da cidade? Perde a mochila. Guarde no baú!', 'Deite o celular pra ver mais do mapa.', 'Os monstros dropam essência: sua cobrinha come e evolui.', 'Em ⚙️ você muda os botões de lugar e de tamanho.', 'À noite os postes acendem.'];
 let tipN = 0; const tipTimer = setInterval(() => $('tip').textContent = TIPS[++tipN % TIPS.length], 2400);
 const bornAt = performance.now();
-Promise.all([loadAll(p => { $('load-bar').style.width = p*100 + '%'; $('load-pc').textContent = Math.round(p*100) + '%'; $('splash').style.setProperty('--p', p); }), Items.loadItems()]).then(async () => {
+Promise.all([loadAll(p => { $('load-bar').style.width = p*100 + '%'; $('load-pc').textContent = Math.round(p*100) + '%'; $('splash').style.setProperty('--p', p); }), Items.loadItems(), loadMonsters()]).then(async () => {
   data.bag = data.bag.map(Items.fromOld).filter(Items.info); data.bank = data.bank.map(Items.fromOld).filter(Items.info);
   $('splash').classList.add('ready');
   await new Promise(r => setTimeout(r, Math.max(700, 2200 - (performance.now() - bornAt))));
