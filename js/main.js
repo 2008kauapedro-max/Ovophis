@@ -285,6 +285,7 @@ function makeLabel(text, bar, color){
 // não manda desenhar monstro e gente que está atrás de morro ou casa
 let occT = 0;
 function drawVisible(dt){
+  if (!area) return renderer.render(scene, camera);   // no lobby o mundo ainda não existe
   const off = window.__noocclusion;
   if ((occT -= dt) <= 0){ occT = .15; area.occlude(camera.position, !off); }
   const hide = [];
