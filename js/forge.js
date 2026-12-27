@@ -4,18 +4,18 @@ import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const T = Math.PI*2;
 // peças básicas. "p" é a lista onde a peça entra, "role" diz de que material ela é
-const put = (p, role, geo, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { geo.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x,y,z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx,ry,rz)), new THREE.Vector3(1,1,1))); p.push({ geo, role }); };
+export const put = (p, role, geo, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { geo.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x,y,z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx,ry,rz)), new THREE.Vector3(1,1,1))); p.push({ geo, role }); };
 const shape = pts => new THREE.Shape(pts.map(([x,y]) => new THREE.Vector2(x,y)));
 // chapa recortada com chanfro: é o que dá o fio da lâmina
-const plate = (p, role, pts, depth = .022, x = 0, y = 0, z = 0, rz = 0, hole) => {
+export const plate = (p, role, pts, depth = .022, x = 0, y = 0, z = 0, rz = 0, hole) => {
   const s = shape(pts); if (hole) s.holes.push(new THREE.Path(hole.map(([a,b]) => new THREE.Vector2(a,b))));
   const g = new THREE.ExtrudeGeometry(s, { depth, bevelThickness:.022, bevelSize:.016, bevelSegments:1 }); g.translate(0,0,-depth/2); put(p, role, g, x,y,z, 0,0,rz);
 };
-const rod = (p, role, len, r, x = 0, y = 0, z = 0, rz = 0, r2 = r) => put(p, role, new THREE.CylinderGeometry(r2, r, len, 10), x,y,z, 0,0,rz);
-const ball = (p, role, r, x, y, z = 0) => put(p, role, new THREE.IcosahedronGeometry(r, 1), x,y,z);
-const cone = (p, role, r, h, x, y, z = 0, rz = 0, rx = 0) => put(p, role, new THREE.ConeGeometry(r, h, 8), x,y,z, rx,0,rz);
-const gem = (p, r, x, y, z = 0, tall = 1) => { const g = new THREE.OctahedronGeometry(r, 0); g.scale(1, tall, 1); put(p, 'brilho', g, x,y,z); };
-const ring = (p, role, r, tube, x, y, z = 0, arc = T, rz = 0, rx = 0) => put(p, role, new THREE.TorusGeometry(r, tube, 8, 28, arc), x,y,z, rx,0,rz);
+export const rod = (p, role, len, r, x = 0, y = 0, z = 0, rz = 0, r2 = r) => put(p, role, new THREE.CylinderGeometry(r2, r, len, 10), x,y,z, 0,0,rz);
+export const ball = (p, role, r, x, y, z = 0) => put(p, role, new THREE.IcosahedronGeometry(r, 1), x,y,z);
+export const cone = (p, role, r, h, x, y, z = 0, rz = 0, rx = 0) => put(p, role, new THREE.ConeGeometry(r, h, 8), x,y,z, rx,0,rz);
+export const gem = (p, r, x, y, z = 0, tall = 1) => { const g = new THREE.OctahedronGeometry(r, 0); g.scale(1, tall, 1); put(p, 'brilho', g, x,y,z); };
+export const ring = (p, role, r, tube, x, y, z = 0, arc = T, rz = 0, rx = 0) => put(p, role, new THREE.TorusGeometry(r, tube, 8, 28, arc), x,y,z, rx,0,rz);
 const disc = (p, role, r, h, x, y, z = 0, n = 28) => put(p, role, new THREE.CylinderGeometry(r, r, h, n), x,y,z, Math.PI/2);
 const mirror = pts => pts.concat(pts.slice().reverse().filter(q => q[0] !== 0).map(([x,y]) => [-x,y]));
 

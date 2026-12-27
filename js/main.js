@@ -1,3 +1,4 @@
+import { figureHidden } from './oculta.js';
 import * as THREE from 'three';
 import { loadAll, COLORS } from './assets.js';
 import * as Items from './items.js';
@@ -12,11 +13,12 @@ import { makePet, petStats, PETS, PRICE, PET_OF } from './pet.js';
 import { DUNGEONS, buildPortals, buildChests } from './dungeons.js';
 import './noemoji.js';
 import { svg } from './icons.js';
+import { makeHero } from './heroi.js';
 import { drawCompass, whereText, heading } from './compass.js';
 import { initPanel, openSocial, refreshSocial, setupChat, incoming, openChat, closeChat } from './panel.js';
 import { partImage, petImage, heroImage } from './thumbs.js';
 import { sentir } from './passagens.js';
-import { setFxAmount, fxCount, initFx, burst, streak, impact, sparks, hitFlash, dome, makeTrail, updateFx } from './fx.js';
+import { setFxAmount, fxCount, initFx, burst, streak, impact, sparks, hitFlash, dome, makeTrail, greyFlash, updateFx } from './fx.js';
 import { COMBO_TIME, HIT_AT } from './poses.js';
 import { initSkills, useSkill, updateSkills, skillHud, resetSkills, arc as slashArc, SKILLS } from './skills.js';
 import { initInv, openBag, openBank, visitMarket, attrBonus } from './invui.js';
@@ -117,7 +119,7 @@ function soundscape(dt, speed){
   ambient('windsnow', here === 'neve' || high ? .35 : 0);
   ambient('wind', here === 'neve' || high ? 0 : here === 'cidade' ? .1 : .22);
   if ((footT -= dt) <= 0 && speed > 1.2 && P.y === 0){ footT = speed > 4 ? .29 : .44;
-    step(here === 'neve' ? 'stepn' : here === 'floresta' || here === 'pantano' || here === 'cidade' && Math.hypot(P.pos.x,P.pos.z) >= 12 ? 'stepg' : here === 'cidade' || here === 'vulcao' ? 'steps' : 'step', speed > 4 ? .42 : .26); }
+    step(here === 'neve' ? 'stepn' : here === 'floresta' || here === 'pantano' || here === 'cidade' && Math.hypot(P.pos.x,P.pos.z) >= 12 ? 'stepg' : here === 'cidade' || here === 'vulcao' ? 'steps' : 'step', speed > 4 ? .2 : .12); }
   if (night && here !== 'cidade' && (nightT -= dt) <= 0){ nightT = 9 + Math.random()*14; play(Math.random() < .6 ? 'owl' : 'howl', .22); }
 }
 
@@ -135,9 +137,7 @@ const gear = k => Object.keys(Items.SLOTS).reduce((n, s) => n + (equipped(s)?.[k
 const weaponStyle = () => equipped('weapon')?.style || part('weapon', data.look.weapon).style;
 function newHero(){
   data.look = data.look ? copy(data.look) : fromOld(data.skin, data.color);
-  const worn = {}; for (const slot of ['weapon','shield']){ const it = equipped(slot); if (it) worn[slot] = { obj:Items.model(it.id), y:slot === 'weapon' ? -.12 : 0 }; }
-  if (worn.weapon && equipped('weapon').style === 'bow'){ const bow = new THREE.Group(), inner = worn.weapon.obj; inner.rotation.set(Math.PI/2, 0, 0); bow.add(inner); worn.shield = { obj:bow, y:-.02 }; worn.weapon = { obj:new THREE.Group(), y:0 }; }
-  const old = hero; hero = new Hero(Object.assign({}, data.look, { item:worn }), 0, 1.75); hero.setWeapon(weaponStyle() === 'heavy');
+  const old = hero; hero = makeHero(data.look, data.equip);
   if (old){ hero.group.position.copy(old.group.position); hero.group.rotation.y = old.group.rotation.y; old.dispose(); }
   scene.add(hero.group);
 }
@@ -156,7 +156,7 @@ function petCommand(){
   pet.fight = true; pet.target = e; play('snake', .8);
   if (P.skillCd <= 0){ P.skillCd = 5; snake.attack({ x:e.x, z:e.z }); play('skill', .4, 1.2);
     const ult = (P.uses = (P.uses || 0) + 1) % 3 === 0;
-    if (ult){ shake(.6); play('boom', .7); dust.puff(e.x, e.z, 14, 1.2, .3); float(e.x, 3.2, e.z, 'Golpe especial!', '#ffd23e'); }
+    if (ult){ shake(.6); play('boom', .7); greyFlash(); dust.puff(e.x, e.z, 14, 1.2, .3); float(e.x, 3.2, e.z, 'Golpe especial!', '#ffd23e'); }
     P.hitQueue.push({ t:.3, dmg:(25 + lvl()*3 + stageOf(petXp())*6)*(ult ? 2.5 : 1), target:e, pet:true }); }
 }
 function petHurt(dmg, from){
@@ -230,7 +230,12 @@ function spot(cx, cz, i, biome){
   const n = Math.abs(Math.sin((cx*13.1 + cz*7.7 + i*3.3))*9999), x = cx*40 + 4 + (n%32), z = cz*40 + 4 + ((n*7)%32);
   return { x, z, type:POOL[biome][(n*13|0) % POOL[biome].length] };
 }
+function campSpot(d, i){
+  const boss = i === 7, a = i*.9 + .4, r = boss ? 4 : 6 + (i%3)*2.2;
+  return { x:d.x + Math.sin(a)*r, z:d.z + Math.cos(a)*r - (boss ? 6 : 0), type:boss ? d.boss : d.pool[i % d.pool.length] };
+}
 function mobSpec(id){
+  const camp = /^camp-([a-z]+)([0-7])$/.exec(id); if (camp){ const d = DUNGEONS.find(q => q.id === camp[1]); if (!d) return null; const c = campSpot(d, +camp[2]); return { x:c.x, z:c.z, hp:power(c.type, c.x, c.z).hp }; }
   const boss = BOSSES.find(([t, x]) => t + x === id); if (boss) return { x:boss[1], z:boss[2], hp:power(...boss).hp };
   const m = /^(-?\d{1,4}),(-?\d{1,4}):([01])$/.exec(id); if (!m) return null;
   const cx = +m[1], cz = +m[2], biome = planChunk(cx, cz).biome; if (!POOL[biome]) return null;
@@ -252,13 +257,22 @@ function spawnChunk(key, c){
     if (until > Date.now()){ e.until = until; e.gone = (until - Date.now())/1000; e.hp = 0; e.group.visible = false; e.label.style.display = 'none'; }
     else { const m = social.hosting() ? mobs.where(id) : remoteHp.get(id); if (m && !m.until && m.hp > 0){ e.hp = Math.min(e.max, m.hp); e.owner = m.owner; } } };
   for (const [type, x, z] of BOSSES) if (Math.floor(x/40) === c.cx && Math.floor(z/40) === c.cz) add(type, x, z, type + x);
+  // masmorras: um bando parado em volta da entrada, com o chefe no meio
+  for (const d of DUNGEONS) if (Math.floor(d.x/40) === c.cx && Math.floor(d.z/40) === c.cz) for (let i = 0; i <= 7; i++){
+    const q = campSpot(d, i), id = 'camp-' + d.id + i, n = enemies.length;
+    add(q.type, q.x, q.z, id);
+    if (enemies.length === n) continue;
+    const e = enemies.at(-1); e.camp = d.id;
+  }
   if (!POOL[c.biome]) return;
   for (let i = 0; i < 2; i++){
     const { x, z, type } = spot(c.cx, c.cz, i, c.biome);
+    if (DUNGEONS.some(d => Math.hypot(d.x-x, d.z-z) < 22)) continue;
     if (Math.hypot(x,z) < 75 || Math.hypot(x,z) > WORLD - 14 || area.obstacles.some(o => Math.hypot(o.x-x, o.z-z) < o.r + 1)) continue;
     add(type, x, z, key + ':' + i);
   }
 }
+const CAMP_BACK = 600000;   // o bando só volta depois de 10 minutos
 function dropChunk(key){ for (const e of enemies.filter(e => e.chunk === key)) removeEnemy(e); enemies = enemies.filter(e => e.chunk !== key); }
 function removeEnemy(e){ e.label.remove(); if (e.hero) e.hero.dispose(); else { e.group.traverse(o => o.material?.dispose()); e.anim.dispose(); e.group.removeFromParent(); } }
 function makeLabel(text, bar, color){
@@ -268,6 +282,19 @@ function makeLabel(text, bar, color){
 }
 
 
+// não manda desenhar monstro e gente que está atrás de morro ou casa
+let occT = 0;
+function drawVisible(dt){
+  const off = window.__noocclusion;
+  if ((occT -= dt) <= 0){ occT = .15; area.occlude(camera.position, !off); }
+  const hide = [];
+  const test = (g, h, r) => { if (!off && g.visible && figureHidden(camera.position, g, h, r, area.walls())){ g.visible = false; hide.push(g); } };
+  for (const e of enemies) test(e.group, e.h || 2, e.r || 1);
+  for (const n of npcActors) if (n.group) test(n.group, 2, .6);
+  for (const p of social.players.values()) test(p.hero.group, 2, .6);
+  renderer.render(scene, camera);
+  for (const g of hide) g.visible = true;
+}
 const stream = budget => area.stream(P.pos.x, P.pos.z, yaw, budget, spawnChunk, dropChunk, video().view/100);
 // coloca o jogador em um ponto do mundo (começo do jogo e volta para a cidade)
 function place(x, z, face = Math.PI){
@@ -288,7 +315,7 @@ function loadWorld(){
   const h = new Hero('barbarian', 5, 1.75); h.group.position.set(-4.5, ground(-4.5,70), 70); h.group.rotation.y = 1.2; scene.add(h.group);
   npcActors.push({ id:'rival', x:-4.5, z:70, hero:h, group:h.group, label:makeLabel('Caio · ovo dourado', false, '#ff9d5c'), use:'Desafiar (PvP)' });
   buildPortals(area.group, area.obstacles); chests = buildChests(area.group);
-  for (const d of DUNGEONS) npcActors.push({ id:'dg', d, x:d.x, z:d.z, group:d.group, top:5.2, label:makeLabel(`${d.nome} · Nv ${d.lv}+`, false, '#8fe0ff'), use:'Entrar na masmorra' });
+  for (const d of DUNGEONS) npcActors.push({ id:'dg', d, x:d.x, z:d.z, group:d.group, top:5.2, label:makeLabel(`${d.nome} · Nv ${d.lv}`, false, '#8fe0ff'), use:'Entrar na masmorra' });
   npcActors.forEach(n => n.group.visible = false);
 }
 /* ---------- masmorras e baús ---------- */
@@ -449,7 +476,7 @@ const COMBOS = {
   heavy:['1H_Melee_Attack_Chop','1H_Melee_Attack_Slice_Horizontal','2H_Melee_Attack_Chop'],
   sword:['1H_Melee_Attack_Slice_Diagonal','1H_Melee_Attack_Slice_Horizontal','1H_Melee_Attack_Stab'],
 };
-const staff = () => equipped('weapon') ? equipped('weapon').base === 'cajado' : data.look.weapon === 'staff';
+const staff = () => equipped('weapon') ? ['cajado','a_cajadocristal'].includes(equipped('weapon').base) : data.look.weapon === 'staff';
 function attack(){
   if (!canAct() || P.atkCd > 0 || P.slam) return;
   if (P.crouch) setCrouch(false); if (P.prone) setProne(false);
@@ -460,7 +487,7 @@ function attack(){
   if (P.y > .25){ P.slam = true; P.atkCd = .9; P.atkMax = .9; P.vy = Math.min(P.vy, -6); hero.act('1H_Melee_Attack_Chop', .55, 1.7); hero.swing(.5, 1, 1.3); play('swing3', .7); return; }
   if (P.riding) mount(false);
   if (style === 'bow') return shoot(aimed(30), dmg, fast);
-  if (style === 'heavy' && equipped('weapon')?.base === 'martelo') return hammerAttack(e, dmg, fast, reach);
+  if (style === 'heavy' && ['martelo','a_martelao'].includes(equipped('weapon')?.base)) return hammerAttack(e, dmg, fast, reach);
   if (style === 'heavy') return heavyAttack(e, dmg, fast, reach);
   const wait = mage ? (staff() ? 2.2 : 1.5)/fast : 0;
   P.combo = P.comboT > 0 && !P.heavyCombo ? (P.combo + 1) % 3 : 0; P.heavyCombo = false; P.comboT = wait + .9; const last = P.combo === 2;
@@ -541,7 +568,7 @@ function updateShots(dt){
     if (wall) dust.puff(p.x, p.z, 5, .4, .14);
     else if (!hit && o.life > 0) continue;
     if (hit){ dust.puff(p.x, p.z, o.big ? 10 : 4, o.big ? 1 : .4, .18);
-      if (o.big) enemies.slice().forEach(e => Math.hypot(e.x-p.x, e.z-p.z) < 2.6 + e.r && damageEnemy(e, o.dmg, false, true)); else damageEnemy(hit, o.dmg); if (o.arrow){ hitFlash(p.x, p.y, p.z, 0xffffff, .8); sparks(p.x, p.y, p.z, 8); } }
+      if (o.big) enemies.slice().forEach(e => Math.hypot(e.x-p.x, e.z-p.z) < 2.6 + e.r && damageEnemy(e, o.dmg, false, true)); else damageEnemy(hit, o.dmg); if (!o.arrow) hitFlash(p.x, p.y, p.z, 0xb46cff, o.big ? 1.5 : .9); if (o.arrow){ hitFlash(p.x, p.y, p.z, 0xffffff, .8); sparks(p.x, p.y, p.z, 8); } }
     toss(o.obj); shots.splice(shots.indexOf(o), 1);
   }
 }
@@ -580,6 +607,7 @@ function petDashStep(dt, goal){
 const POT_CD = 14, POT_MAX = 5, potPrice = () => 80 + (lvl()-1)*8;
 const POTS = { heal:{ nome:'Poção de vida', desc:'Cura 35% em 3s', filter:'none', k:1 }, speed:{ nome:'Poção de velocidade', desc:'Corre 30% mais por 20s', filter:'hue-rotate(195deg)', k:1.2 },
   power:{ nome:'Poção de força', desc:'+30% de dano por 20s', filter:'hue-rotate(40deg) saturate(1.6)', k:1.6 }, shield:{ nome:'Poção de proteção', desc:'Toma 40% menos dano por 20s', filter:'hue-rotate(285deg)', k:1.4 } };
+const potIcon = k => k === 'heal' ? 'potion' : 'potion.' + k;
 const potCount = k => k === 'heal' ? data.potions : data.pots?.[k] || 0;
 function potAdd(k, n){ if (k === 'heal') data.potions += n; else { data.pots ||= {}; data.pots[k] = (data.pots[k] || 0) + n; } }
 const buff = k => (P.buff?.[k] || 0) > 0;
@@ -596,7 +624,7 @@ function openArc(){
   arc.open = true; arc.dx = arc.dy = 0; arc.pick = data.potSel || 'heal'; arc.cx = cx; arc.cy = cy; box.replaceChildren(); box.classList.remove('hidden');
   arc.list = keysList.map((k, i) => { const a = mid + (i - (keysList.length-1)/2)*.62, x = Math.cos(a)*92, y = Math.sin(a)*92, n = document.createElement('div');
     n.style.left = cx + x + 'px'; n.style.top = cy + y + 'px';
-    const img = el('img'); img.src = Items.icon('potion'); img.style.filter = POTS[k].filter; n.append(img, el('b', 'x' + potCount(k)), el('small', POTS[k].nome.replace('Poção de ', ''))); box.append(n); return { k, a, n }; });
+    const img = el('img'); img.src = Items.icon(potIcon(k)); n.append(img, el('b', 'x' + potCount(k)), el('small', POTS[k].nome.replace('Poção de ', ''))); box.append(n); return { k, a, n }; });
   $('b-pot').classList.add('big'); markArc(); play('click', .4);
 }
 function markArc(){ for (const o of arc.list) o.n.classList.toggle('on', o.k === arc.pick); }
@@ -658,23 +686,36 @@ function remember(id, left){
   const now = Date.now(); data.slain ||= {}; for (const k in data.slain) if (data.slain[k] <= now) delete data.slain[k];
   if (left > 0) data.slain[id] = now + left; else delete data.slain[id];
 }
+// cada tipo morre com o seu som
+const DEATH = { slime:'dsquish', aranha:'dsquish', brejo:'dsquish', verme:'dsquish', lobo:'dbeast', leao:'dbeast', urso:'dbeast', lobogelo:'dbeast', dragao:'dbeast', morcego:'dbeast', ent:'drock', golemgelo:'drock', golemlava:'drock', colosso:'drock' };
+function deathSound(e, vol){
+  if (e.boss){ play('dboss', vol, .85); play('boom', vol*.8, .8, .25); return; }
+  play(DEATH[e.type] || 'dundead', vol*.8, e.type === 'morcego' ? 1.5 : e.type === 'urso' ? .75 : 1);
+}
 // morte confirmada. by = quem bateu: cada um ganha a sua recompensa
 function slay(e, left, by = [], quiet = false){
   if (e.gone) return;
+  if (e.respawn && left) left = e.respawn;
   e.hp = 0; e.wind = 0; e.label.style.display = 'none'; e.dying = .35; e.gone = e.dg ? 998 : left/1000;
   if (!e.dg){ e.until = Date.now() + left; if (e.id){ remember(e.id, left); save(); } }
   if (e.hero) e.hero.die(); else e.anim.die();
-  if (quiet || !by.includes(data.id)) return play('die', at(e.x, e.z, .3), 1.15);
+  if (quiet || !by.includes(data.id)) return deathSound(e, at(e.x, e.z, .3));
   shake(e.boss ? .7 : .15); freeze = Math.max(freeze, e.boss ? .16 : .06); data.kills++; quest('kill', e.type);
   const bicho = PET_OF[e.type]; if (bicho && !data.hunted[bicho]){ data.hunted[bicho] = true; if (!data.pets[bicho]) toast(`Novo pet liberado para comprar: ${PETS[bicho]} (veja em Personalizar)`); } if (by.find(p => p === data.id || party.has(p)) === data.id) for (const id of party) if (!by.includes(id) && !(e.dg && run?.members.has(id)) && !(e.dg && run?.leader)) social.send(id, 'abate', { k:e.type });
-  play('die', at(e.x, e.z, e.boss ? .9 : .55), e.boss ? .7 : 1.15);
+  deathSound(e, at(e.x, e.z, e.boss ? .9 : .55));
   if (e.type === 'rival'){ endDuel(true); return; }
+  if (e.camp && !enemies.some(o => o.camp === e.camp && !o.gone)) campClear(DUNGEONS.find(d => d.id === e.camp));
   play('coin', .45, 1, .2);
-  data.coins += Math.max(1, Math.round(e.coin*.22));
+  const got = Math.max(1, Math.round(e.coin*.22)); data.coins += got; gained(`+${got} moedas`, '#ffd666');
   dropAt(e.x, e.z, { essence:e.xp });
   if (e.boss) dropAt(e.x+1, e.z, { item:Items.loot(e.lv, true) });
   else if (Math.random() < (e.lv < 8 ? .28 : .42)*(1 + Math.min(30, gear('luck'))/100)) dropAt(e.x+.8, e.z+.4, { item:Items.loot(e.lv) });
   save();
+}
+function campClear(d){
+  const coins = 25 + d.lv*5; data.coins += coins; data.dungeons ||= {}; data.dungeons[d.id] = Math.max(data.dungeons[d.id] || 0, 1);
+  for (let i = 0; i < 3; i++) dropAt(d.x + Math.sin(i*1.8)*3, d.z + Math.cos(i*1.8)*3, { item:Items.loot(d.lv + 4, i === 0) });
+  quest('dungeon', d.id); toast(`${d.nome} limpa!`); gained(`+${coins} moedas`, '#ffd666'); play('win', .9);
 }
 function dropAt(x, z, what){
   const color = what.essence ? 0xc07bff : Items.RARS[Items.info(what.item).rar].color;
@@ -688,16 +729,24 @@ function dropAt(x, z, what){
   drops.push({ obj, x, z, what, t:0 });
 }
 function feed(n){
+  gained(`+${n} de essência`, '#d8a8ff');
   const before = stageOf(petXp()), was = lvl(); gainXp(n); float(P.pos.x, 2.6, P.pos.z, `✨ +${n}`, '#d8a8ff'); play('essence', .5);
   if (lvl() > was){ P.maxHp = maxHp(); P.hp = P.maxHp; float(P.pos.x, 3.1, P.pos.z, `⬆️ Nível ${lvl()}`, '#ffe45a'); play('levelup', .7); quest('level'); }
   if (stageOf(petXp()) > before){ newSnake(); shake(.4); toast(data.petKind === 'cobra' ? `Sua cobrinha evoluiu: ${STAGES[stageOf(petXp())].nome}!` : `Seu ${PETS[data.petKind]} ficou maior e mais forte!`); play('evolve', .9, 1, .25); }
+}
+// lista do que entrou: some sozinha, no máximo cinco linhas
+function gained(text, color){
+  let box = $('loot'); if (!box){ box = el('div'); box.id = 'loot'; document.body.append(box); }
+  const line = el('div'); line.append(el('small', 'Você coletou'), el('b', text)); line.lastChild.style.color = color; box.append(line);
+  while (box.children.length > 5) box.firstChild.remove();
+  setTimeout(() => line.classList.add('out'), 3200); setTimeout(() => line.remove(), 3700);
 }
 function collect(d){
   if (d.what.essence){
     feed(d.what.essence);
   } else {
     if (data.bag.length >= 20){ return false; }
-    data.bag.push(d.what.item); toast(`Você pegou: ${Items.info(d.what.item).nome}`); play('pickup', .6);
+    data.bag.push(d.what.item); const it = Items.info(d.what.item); gained(it.nome, '#' + new THREE.Color(Items.RARS[it.rar].color).getHexString()); play('pickup', .6);
   }
   save(); return true;
 }
@@ -713,7 +762,7 @@ function hurtPlayer(dmg, from){
   dmg *= 60/(60 + gear('def'))*(buff('shield') ? .6 : 1);
   shake(from?.boss ? .6 : .32);
   P.hurtAt = Date.now();
-  P.hp -= dmg; float(P.pos.x, 2.2, P.pos.z, '-' + Math.round(dmg), '#ff5d6e'); play('hurt', .8);
+  P.hp -= dmg; hitFlash(P.pos.x, ground(P.pos.x,P.pos.z) + P.y + 1.1, P.pos.z, 0xff2a2a, .6); float(P.pos.x, 2.2, P.pos.z, '-' + Math.round(dmg), '#ff5d6e'); play('hurt', .8);
   $('hurt').style.opacity = .7; setTimeout(() => $('hurt').style.opacity = 0, 180); P.invul = .25;
   if (P.hp > 0) return;
   P.hp = 0; P.heal = 0; setCrouch(false); setProne(false); pet.fight = false; pet.target = null;
@@ -778,7 +827,7 @@ function equip(k){
 }
 function unequip(slot){ if (data.bag.length >= 20) return toast('Mochila cheia'); data.bag.push(data.equip[slot]); delete data.equip[slot]; refit(); openBag(); }
 const invCtx = { openModal, btn, toast, play, lvl, gear, maxHp, equip, unequip, POTS, POT_MAX, potPrice, potCount, potAdd, BANDAGE,
-  dead:() => hero.dead, critChance:() => critChance(), portrait:() => heroImage(data.look),
+  dead:() => hero.dead, critChance:() => critChance(), portrait:() => heroImage(data.look, data.equip),
   attrChanged:() => { const before = P.maxHp; P.maxHp = maxHp(); P.hp = Math.min(P.maxHp, P.hp + Math.max(0, P.maxHp - before)); hudT = 0; },
   redraw:() => invCtx.current?.() };
 initInv(invCtx);
@@ -791,11 +840,11 @@ function chips(box, list, current, onPick){
     b.append(label); b.classList.toggle('on', key === current); return b; }));
 }
 /* ---------- criador de boneco ---------- */
-const TABS = [['skin','Pele'],['head','Rosto'],['style','Cabelo'],['hair','Cor do cabelo'],['torso','Blusa'],['arms','Braços'],['legs','Calça'],['boots','Calçado'],['hat','Chapéu'],['face','Acessório do rosto'],['cape','Capa'],['back','Costas'],['shoulder','Ombros'],['weapon','Arma'],['shield','Escudo'],['pet','Pet']];
-const COLORABLE = ['head','torso','arms','legs','hat','face','cape','back'];
+const TABS = [['body','Masculino ou feminino'],['torso','Cor da blusa'],['legs','Cor da calça'],['boots','Cor do sapato'],['hood','Capuz'],['mask','Máscara'],['glasses','Óculos'],['beard','Barba'],['weapon','Arma'],['shield','Escudo'],['pet','Pet']];
+const COLORABLE = ['torso','legs','boots'];
 let edit = null;   // { tab, done, spin }
 function openEditor(done){
-  edit = { tab:'skin', done, spin:.35, back:mode };
+  edit = { tab:'body', done, spin:.35, back:mode };
   keys.clear(); resetJoy(); blockHold = false; if (document.pointerLockElement) document.exitPointerLock();
   if (mode === 'play'){ closeModal(); mode = 'edit'; hero.lean(0,0,1); $('hud').classList.add('hidden'); } else mode = 'edit';
   $('start').classList.add('hidden'); $('editor').classList.remove('hidden'); $('labels').style.display = 'none';
@@ -817,17 +866,16 @@ function drawEditor(){
   const t = edit.tab, L = data.look;
   const tabs = $('e-tabs'); chips(tabs, TABS.map(([k]) => [k, '']), t, k => { edit.tab = k; $('editor').scrollTop = 0; drawEditor(); });
   [...tabs.children].forEach((b, i) => { b.innerHTML = svg(TABS[i][0], 'ico'); b.setAttribute('aria-label', TABS[i][1]); b.title = TABS[i][1]; });
-  const opts = $('e-opts'), cols = $('e-colors'); opts.replaceChildren(); cols.replaceChildren(); opts.classList.toggle('pics', t !== 'skin' && t !== 'hair');
+  const opts = $('e-opts'), cols = $('e-colors'); opts.replaceChildren(); cols.replaceChildren(); opts.classList.toggle('pics', !COLORABLE.includes(t));
   // imagem de cada opção, desenhada aos poucos para não travar
   const pictures = (list, current, image, pick, label) => {
     const todo = list.map(id => { const b = btn('', () => pick(id), 'pic' + (id === current ? ' on' : '')); b.setAttribute('aria-label', label(id)); opts.append(b); return [b, id]; });
     const job = ++edit.job || (edit.job = 1);
     const next = () => { if (!edit || edit.job !== job || !todo.length) return; const [b, id] = todo.shift();
-      if (id === 'none') b.textContent = '∅'; else { const img = el('img'); img.alt = ''; img.src = image(id); b.append(img); } setTimeout(next, 0); };
+      if (id === 'none' && /weapon|shield/.test(edit.tab)) b.textContent = '∅'; else { const img = el('img'); img.alt = ''; img.src = image(id); b.append(img); } setTimeout(next, 0); };
     next();
   };
-  if (t === 'skin') swatches(opts, SKINS, L.skin, i => change(l => l.skin = i));
-  else if (t === 'hair') swatches(opts, HAIRS, L.hair, i => change(l => l.hair = i));
+  if (COLORABLE.includes(t)) swatches(opts, COLORS.map(c => c.chip), L.colors[t] || 0, i => change(l => l.colors[t] = i));
   else if (t === 'pet'){
     pictures(Object.keys(PETS), data.petKind, petImage, k => {
       if (!data.pets[k]){
@@ -839,9 +887,9 @@ function drawEditor(){
     Object.keys(PETS).forEach((k, i) => { const b = opts.children[i]; if (!b) return; const tag = el('em', data.pets[k] ? PETS[k] : data.hunted[k] ? `${PRICE[k]} moedas` : 'Derrote 1');
       b.classList.toggle('locked', !data.pets[k]); b.append(tag); if (!data.pets[k]) b.insertAdjacentHTML('beforeend', svg('lock', 'lk')); });
   }
-  else pictures(PARTS[t].map(p => p.id), L[t], id => partImage(Object.assign(copy(L), { [t]:id, ...(t === 'style' ? { hat:'none', ...(L.head === 'hooded' ? { head:'rogue' } : {}) } : {}), ...(t === 'head' && id === 'hooded' ? { hat:'none' } : {}), ...(t === 'hat' && L.head === 'hooded' && id !== 'none' ? { head:'rogue' } : {}), ...(t === 'face' && L.head === 'hooded' ? { head:'rogue' } : {}), ...(t === 'back' ? { cape:'none' } : {}), ...(t === 'boots' || t === 'legs' ? { cape:'none', shield:'none' } : {}) }), t),
-    k => change(l => { l[t] = k; if (t === 'style' && k !== 'none' && l.head === 'hooded') l.head = 'rogue'; if (t === 'hat' && k !== 'none' && l.head === 'hooded') l.head = 'rogue'; if (t === 'head' && k === 'hooded') l.hat = 'none'; }), id => part(t, id).nome);
-  if (COLORABLE.includes(t) && L[t] !== 'none') swatches(cols, COLORS.map(c => c.chip), L.colors[t] || 0, i => change(l => l.colors[t] = i));
+  else pictures(PARTS[t].map(p => p.id).filter(() => t !== 'beard' || L.body !== 'f'), L[t] || 'none', id => partImage(Object.assign(copy(L), { [t]:id }, t === 'weapon' ? {} : { shield:'none' }), t),
+    k => change(l => { l[t] = k; }), id => part(t, id).nome);
+  if (t === 'beard' && L.body === 'f') opts.append(el('p', 'Só no masculino.'));
   $('e-hint').textContent = TABS.find(x => x[0] === t)[1];
 }
 $('e-ok').onclick = closeEditor;
@@ -1424,7 +1472,7 @@ function updatePlay(dt, t){
 
   npcActors.forEach(n => { n.group.visible = !hidden(n.x, n.z, 1); if (n.group.visible) n.hero?.update(dt); });
   nearUse = null; let best = 3.2;
-  for (const n of npcActors){ const d = Math.hypot(n.x-P.pos.x, n.z-P.pos.z); if (d < best && !(n.id === 'rival' && duel)){ best = d; nearUse = n; } }
+  for (const n of npcActors){ if (n.id === 'dg') continue; const d = Math.hypot(n.x-P.pos.x, n.z-P.pos.z); if (d < best && !(n.id === 'rival' && duel)){ best = d; nearUse = n; } }
   let close = 2.4;
   for (const c of chests){ const k = Math.hypot(c.x-P.pos.x, c.z-P.pos.z); if (k < 2.6 && !((data.chests?.[c.i] || 0) > Date.now())) nearUse = { id:'chest', c, use:'Abrir baú' }; }
   for (const d of drops){ if (d.what.essence) continue; const k = Math.hypot(d.x-P.pos.x, d.z-P.pos.z); if (k < close){ close = k; nearUse = { id:'drop', d, use:'Coletar' }; } }
@@ -1533,7 +1581,7 @@ function frame(now){
     if (mode === 'edit'){ hero.group.rotation.y = edit.spin; hero.move(0); hero.update(dt); }
     if (mode === 'start' && hero){ hero.group.rotation.y = Math.sin(clockT*.6)*.6; hero.update(dt); }
     if (mode === 'egg') updateEgg(dt); }
-  if (!window.__norender && !gpuLost) renderer.render(scene, camera);   // os testes desligam o desenho
+  if (!window.__norender && !gpuLost) drawVisible(dt);   // os testes desligam o desenho
   panelFrame(ms, now);
   requestAnimationFrame(frame);
 }

@@ -19,7 +19,7 @@ const RCOL = { comum:'#8b93a8', incomum:'#4fd66a', raro:'#3fa2ff', epico:'#b86cf
 const H = (tag, cls, ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids.filter(k => k !== null && k !== undefined && k !== false)); return n; };
 const art = name => { const t = document.createElement('template'); t.innerHTML = svg(name, 'slot-svg'); return t.content.firstChild; };
 const img = (src, filter) => { const i = H('img'); i.src = src; i.alt = ''; i.draggable = false; if (filter) i.style.filter = filter; return i; };
-const view = { bag:'equip', shop:'buy', cat:'pocoes', mat:0, rar:0, sel:null, marks:new Map(), confirm:false };
+const view = { bag:'equip', shop:'buy', cat:'arte', mat:0, rar:0, sel:null, marks:new Map(), confirm:false };
 let scroll = {};
 
 /* ---------- peças ---------- */
@@ -79,7 +79,7 @@ function supplies(forShop){
   for (const [k, p] of Object.entries(G.POTS)){
     const n = G.potCount(k), price = Math.round(G.potPrice()*p.k); if (!forShop && !n) continue;
     const buy = () => { if (G.potCount(k) >= G.POT_MAX) return G.toast(`Você só carrega ${G.POT_MAX} de cada`); if (data.coins < price) return G.toast('Moedas insuficientes'); data.coins -= price; G.potAdd(k, 1); save(); G.play('coin', .6); G.redraw(); };
-    out.push({ key:'pot-' + k, id:'potion', filter:p.filter, name:p.nome, rarity:'raro', sub:`Você tem ${n} de ${G.POT_MAX}`, lines:[p.desc], badge:forShop ? '' : n, tag:forShop ? price : '',
+    out.push({ key:'pot-' + k, id:'potion', img:Items.icon(k === 'heal' ? 'potion' : 'potion.' + k), name:p.nome, rarity:'raro', sub:`Você tem ${n} de ${G.POT_MAX}`, lines:[p.desc], badge:forShop ? '' : n, tag:forShop ? price : '',
       quick:forShop ? buy : null, actions:forShop ? [[`Comprar · ${price}`, buy, 'primary', data.coins < price || n >= G.POT_MAX]] : [] });
   }
   const n = data.bandages, price = G.BANDAGE.price;
@@ -146,7 +146,7 @@ export function openBank(){
 }
 
 /* ---------- mercado ---------- */
-const CATS = () => [['pocoes','Poções'], ...Object.entries(Items.BASES).filter(([, v]) => Items.SLOTS[v.slot]).map(([id, v]) => [id, v.nome])];
+const CATS = () => [['arte','Relíquias'], ['pocoes','Poções'], ...Object.entries(Items.BASES).filter(([, v]) => Items.SLOTS[v.slot] && !v.art).map(([id, v]) => [id, v.nome])];
 export function openMarket(){
   G.current = openMarket;
   show('Mercado', b => {
@@ -180,11 +180,15 @@ export function openMarket(){
     let goods, filters = null;
     if (view.cat === 'pocoes') goods = supplies(true);
     else {
-      const locked = Items.MATS[view.mat].lv > G.lvl() + 4;
-      const mats = H('div', 'pills', ...Items.MATS.map((m, i) => { const c = G.btn('', () => go('mat', i)); const dot = H('i'); dot.style.background = '#' + m.color.toString(16).padStart(6, '0'); c.append(dot, m.nome.replace('de ', '')); if (i === view.mat) c.className = 'on'; return c; })); mats.dataset.scroll = 'mats';
-      filters = H('div', 'filters', mats, H('div', 'pills', ...['Comum','Incomum','Raro'].map((n, i) => { const c = G.btn(n, () => go('rar', i)); if (i === view.rar) c.className = 'on'; return c; })));
-      goods = Array.from({ length:Items.variants(view.cat) }, (_, v) => {
-        const id = Items.key(view.cat, view.mat, view.rar, v), it = Items.info(id);
+      // Relíquias: as peças pintadas, cada uma com nível próprio. Nas outras abas, escolhe-se o material.
+      const relics = view.cat === 'arte', pills = H('div', 'pills', ...['Comum','Incomum','Raro'].map((n, i) => { const c = G.btn(n, () => go('rar', i)); if (i === view.rar) c.className = 'on'; return c; }));
+      const mats = relics ? null : H('div', 'pills', ...Items.MATS.map((m, i) => { const c = G.btn('', () => go('mat', i)); const dot = H('i'); dot.style.background = '#' + m.color.toString(16).padStart(6, '0'); c.append(dot, m.nome.replace('de ', '')); if (i === view.mat) c.className = 'on'; return c; }));
+      if (mats) mats.dataset.scroll = 'mats';
+      filters = H('div', 'filters', mats, pills);
+      const ids = relics ? Object.keys(Items.BASES).filter(k => Items.BASES[k].art).map(k => Items.key(k, 0, view.rar)).sort((x, y) => Items.info(x).lv - Items.info(y).lv)
+        : Array.from({ length:Items.variants(view.cat) }, (_, v) => Items.key(view.cat, view.mat, view.rar, v));
+      goods = ids.map(id => {
+        const it = Items.info(id), locked = it.lv > G.lvl() + 4;
         const buy = () => { if (locked) return G.toast(`Libera perto do nível ${it.lv}`); if (data.coins < it.price) return G.toast('Moedas insuficientes'); if (data.bag.length >= 20) return G.toast('Mochila cheia'); data.coins -= it.price; data.bag.push(id); save(); G.play('coin', .6); G.toast('Comprado! Está na mochila.'); G.redraw(); };
         return itemThing(id, id, { tag:locked ? `Nv ${it.lv}` : it.price, badge:'', quick:buy, lines:[`Preço: ${it.price} moedas`], actions:[[locked ? `Libera no nível ${it.lv}` : `Comprar · ${it.price}`, buy, 'primary', locked || data.coins < it.price]] });
       });

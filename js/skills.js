@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { glow, ground } from './world.js';
 import { svg } from './icons.js';
+import { slashCard, vortex, blast, greyFlash } from './fx.js';
 
 export const SKILLS = [
   { id:'giro',    nome:'Giro da Serpente',    lv:1,  cd:8,  ico:'cobra',  cor:'#5ef0a0' },
@@ -26,6 +27,7 @@ export function ring(x, z, color, to = 4, life = .45){
 }
 // rastro em meia-lua na frente de quem bate
 export function arc(pos, face, color, { r = 2.1, sweep = 2.4, tilt = 0, side = 1, y = 1.15, life = .22 } = {}){
+  slashCard(pos.x, ground(pos.x,pos.z) + (pos.y || 0) + y, pos.z, face, color, r, side, tilt);
   const g = new THREE.RingGeometry(r*.55, r, 32, 1, 0, sweep), c = [], p = g.attributes.position;
   // some na cauda: cor mais forte na ponta da lâmina
   for (let i = 0; i < p.count; i++){ let a = Math.atan2(p.getY(i), p.getX(i)); if (a < -1e-4) a += Math.PI*2; const k = a/sweep, out = Math.hypot(p.getX(i), p.getY(i)) > r*.8 ? 1 : .25; c.push(k*k*out, k*k*out, k*k*out); }
@@ -42,7 +44,7 @@ function bolt(x, z, color){
     const m = new THREE.Mesh(new THREE.CylinderGeometry(.07, .07, d.length(), 5), flat(color)); m.position.copy(prev).addScaledVector(d, .5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), d.normalize()); g.add(m); prev = next;
   }
   add(g, .28, k => g.children.forEach(m => m.material.opacity = (1-k)*(Math.random()*.5 + .5)));
-  flash(x, y0 + 1, z, color, 3.4); ring(x, z, color, 2.2);
+  flash(x, y0 + 1, z, color, 3.4); ring(x, z, color, 2.2); blast(x, y0 + 1, z, color, 1.2);
 }
 
 /* ---------- os poderes ---------- */
@@ -69,10 +71,10 @@ const RUN = {
   queda(P, hero, dmg){
     P.vy = 11.5; P.y = Math.max(P.y, .01); hero.jump(); hero.spin(.75, 1); P.invul = Math.max(P.invul, 1.1); G.play('jump', .6);
     P.land = () => { hitAll(P.pos.x, P.pos.z, 5, dmg*2.5); for (const [t, r, c] of [[0, 5.2, 0xff8a4c], [.08, 3.6, 0xffd666], [.16, 6.2, 0xff5a1c]]) after(t, () => ring(P.pos.x, P.pos.z, c, r, .55));
-      flash(P.pos.x, ground(P.pos.x,P.pos.z) + .8, P.pos.z, 0xff8a4c, 7, .4); G.dust.puff(P.pos.x, P.pos.z, 20, 2, .3); G.shake(.6); G.play('boom', .9); };
+      flash(P.pos.x, ground(P.pos.x,P.pos.z) + .8, P.pos.z, 0xff8a4c, 7, .4); vortex(P.pos.x, ground(P.pos.x,P.pos.z), P.pos.z, 4.5); G.dust.puff(P.pos.x, P.pos.z, 20, 2, .3); G.shake(.6); G.play('boom', .9); };
   },
   olhos(P, hero, dmg){
-    hero.act('Spellcast_Shoot', .7, 1.1); G.play('cast', .9, .7); ring(P.pos.x, P.pos.z, 0xc07bff, 12, .7);
+    hero.act('Spellcast_Shoot', .7, 1.1); G.play('cast', .9, .7); greyFlash(600); ring(P.pos.x, P.pos.z, 0xc07bff, 12, .7);
     const targets = near(P.pos.x, P.pos.z, 12).sort((a,b) => Math.hypot(a.x-P.pos.x, a.z-P.pos.z) - Math.hypot(b.x-P.pos.x, b.z-P.pos.z)).slice(0, 6);
     for (let i = 0; i < 6; i++) after(.25 + i*.12, () => {
       const e = targets[i % Math.max(1, targets.length)];

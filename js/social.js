@@ -6,12 +6,16 @@ import { STAGES } from './snake.js';
 import { makePet, PETS } from './pet.js';
 import { ground } from './world.js';
 import { PARTS, SKINS, HAIRS, copy, part } from './look.js';
+import * as Items from './items.js';
+import { makeHero } from './heroi.js';
 import { data, save } from './save.js';
 
 const num = (v, a, b, d = 0) => Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d;
 const text = (v, n) => String(v ?? '').replace(/[\u0000-\u001f\u200b-\u200f\u202a-\u202e]/g, '').trim().slice(0, n);
 const int = (v, max) => Math.floor(num(v, 0, max));
 // nada que vem de outro aparelho é usado sem conferir
+// só aceita peças que existem, cada uma no seu lugar
+function cleanEquip(e){ const out = {}; if (e && typeof e === 'object') for (const s in Items.SLOTS){ const id = typeof e[s] === 'string' && e[s].length < 40 ? e[s] : ''; if (id && Items.info(id)?.slot === s) out[s] = id; } return out; }
 function cleanLook(l){
   const c = copy({ skin:int(l?.skin, SKINS.length-1), hair:int(l?.hair, HAIRS.length-1) });
   for (const s in PARTS) if (PARTS[s].some(p => p.id === l?.[s])) c[s] = l[s];
@@ -135,8 +139,8 @@ function state(id, m){
   }
   const isNew = !p.name;
   if (m.look){
-    const look = cleanLook(m.look), key = JSON.stringify(look), stage = int(m.st, STAGES.length-1);
-    if (p.key !== key){ p.hero?.dispose(); p.hero = new Hero(look, 0, 1.75); p.hero.setWeapon(part('weapon', look.weapon).style === 'heavy'); p.hero.group.position.set(p.x, ground(p.x,p.z), p.z); ctx.scene.add(p.hero.group); p.key = key; }
+    const look = cleanLook(m.look), eq = cleanEquip(m.eq), key = JSON.stringify([look, eq]), stage = int(m.st, STAGES.length-1);
+    if (p.key !== key){ p.hero?.dispose(); p.hero = makeHero(look, eq); p.hero.group.position.set(p.x, ground(p.x,p.z), p.z); ctx.scene.add(p.hero.group); p.key = key; }
     const kind = PETS[m.pk] ? m.pk : 'cobra';
     if (p.st !== stage + kind){ p.snake?.dispose(); p.snake = makePet(kind, stage); p.snake.solid = ctx.solid(); p.snake.place(p.x+1.4, p.z+1); ctx.scene.add(p.snake.group); p.st = stage + kind; }
     Object.assign(p, { name:text(m.name, 14) || 'Jogador', lv:int(m.lv, 100), clanId:text(m.cid, 24), clanName:text(m.cn, 18), clanColor:m.cc ? color(m.cc) : '' });
@@ -196,7 +200,7 @@ export function update(dt, t, me){
       g:me.guard, d:me.dead, afk:me.afk, po:me.pose, act:lastAct };
     const mp = ctx.mine?.(); if (mp?.length) move.mp = mp;
     // a ficha (visual, nome, clã) só vai quando muda ou a cada 2 s; o resto a cada 0,1 s andando e 0,5 s parado
-    const card = { name:data.name, lv:me.lv, st:me.stage, pk:data.petKind, look:data.look, cid:data.clan?.id || '', cn:data.clan?.name || '', cc:data.clan?.color || '' };
+    const card = { name:data.name, lv:me.lv, st:me.stage, pk:data.petKind, look:data.look, eq:data.equip, cid:data.clan?.id || '', cn:data.clan?.name || '', cc:data.clan?.color || '' };
     const cardKey = JSON.stringify(card), moveKey = JSON.stringify(move), send = full <= 0 || cardKey !== lastFull;
     idle = moveKey === lastMove ? idle + .1 : 0; lastMove = moveKey;
     if (send){ full = 2; lastFull = cardKey; net.send(Object.assign(move, card)); idle = 0; }

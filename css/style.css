@@ -347,7 +347,7 @@ body.no-names .lb{font-size:0}
 .col{display:flex;flex-direction:column;gap:7px;min-height:0}
 .doll{position:relative;display:grid;grid-template-columns:54px 1fr 54px;grid-template-rows:repeat(4,54px);gap:6px}
 .doll>img{grid-column:2;grid-row:1/5;width:100%;height:100%;object-fit:contain;min-height:0;background:radial-gradient(ellipse at 50% 92%,#c79a4555,transparent 60%)}
-.doll .s-head{grid-area:1/1}.doll .s-neck{grid-area:1/3}.doll .s-weapon{grid-area:2/1}.doll .s-ring{grid-area:2/3}.doll .s-chest{grid-area:3/1}.doll .s-shield{grid-area:3/3}.doll .s-boots{grid-area:4/1}
+.doll .s-head{grid-area:1/1}.doll .s-neck{grid-area:1/3}.doll .s-weapon{grid-area:2/1}.doll .s-ring{grid-area:2/3}.doll .s-chest{grid-area:3/1}.doll .s-shield{grid-area:3/3}.doll .s-boots{grid-area:4/1}.doll .s-hands{grid-area:4/3}
 .nums{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
 .nums div{text-align:center;padding:5px 2px;background:#0008;border:1px solid #c79a4544;border-radius:6px}
 .nums small{display:block;font-size:10px;letter-spacing:1px;color:#bfae88}.nums b{font-size:15px}.nums .a b{color:#ff9d5c}.nums .d b{color:#7fc4ff}.nums .v b{color:#ff6b7d}.nums .c b{color:#ffd84a}
@@ -435,3 +435,13 @@ body.no-names .lb{font-size:0}
 #gpu-lost button{justify-self:center}
 
 #in-room{flex:1;min-width:0;padding:10px 12px;border-radius:10px;border:1px solid #ffffff33;background:#00000055;color:#fff;font:inherit;text-transform:uppercase}
+
+/* o que você coletou */
+#loot{position:fixed;left:max(10px,env(safe-area-inset-left));top:34%;z-index:6;display:flex;flex-direction:column;gap:5px;pointer-events:none}
+#loot div{display:flex;flex-direction:column;padding:5px 12px 6px;background:linear-gradient(90deg,rgba(34,24,14,.92),rgba(34,24,14,.55));border-left:3px solid #c99a4a;border-radius:4px;animation:lootin .2s ease-out;transition:opacity .45s,transform .45s}
+#loot small{font-size:10px;opacity:.75;color:#f3e6cc}#loot b{font-size:13px}
+#loot div.out{opacity:0;transform:translateX(-14px)}
+@keyframes lootin{from{opacity:0;transform:translateX(-14px)}}
+
+#grey{position:fixed;inset:0;z-index:1;pointer-events:none;opacity:0;visibility:hidden;backdrop-filter:grayscale(1) contrast(1.25);-webkit-backdrop-filter:grayscale(1) contrast(1.25);transition:opacity .25s,visibility 0s .25s}
+#grey.on{opacity:1;visibility:visible;transition:opacity .05s}

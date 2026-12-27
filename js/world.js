@@ -1,3 +1,4 @@
+import { boxHidden } from './oculta.js';
 import { brecha, troncoBaixo, barraca } from './passagens.js';
 import * as THREE from 'three';
 import { propParts } from './assets.js';
@@ -145,6 +146,19 @@ function tile(name, color){
   const t = new THREE.TextureLoader().load(`assets/p/${name}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(13, 13); t.anisotropy = 16;
   if (color) t.colorSpace = THREE.SRGBColorSpace; return t;
 }
+// bem longe (dentro da névoa): um sólido de 10 triângulos com o tamanho e a cor da peça
+const tinyCache = new WeakMap();
+function tiny(geo){
+  if (tinyCache.has(geo)) return tinyCache.get(geo);
+  geo.computeBoundingBox(); const b = geo.boundingBox, c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3()), col = geo.attributes.color;
+  const avg = [1,1,1]; if (col){ avg.fill(0); for (let i = 0; i < col.count; i++){ avg[0] += col.getX(i); avg[1] += col.getY(i); avg[2] += col.getZ(i); } for (let k = 0; k < 3; k++) avg[k] /= col.count; }
+  const top = [c.x, b.max.y, c.z], bot = [c.x, b.min.y, c.z], mid = b.min.y + s.y*.38, ring = [...Array(5)].map((_, i) => [c.x + Math.cos(i*1.2566)*s.x*.52, mid, c.z + Math.sin(i*1.2566)*s.z*.52]);
+  const pos = []; for (let i = 0; i < 5; i++){ const a = ring[i], d = ring[(i+1)%5]; pos.push(...top, ...d, ...a, ...bot, ...a, ...d); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
+  if (col) g.setAttribute('color', new THREE.Float32BufferAttribute([].concat(...Array(30).fill(avg)), 3));
+  const uv = geo.attributes.uv; if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute([].concat(...Array(30).fill([uv.getX(0), uv.getY(0)])), 2));
+  tinyCache.set(geo, g); return g;
+}
 export function buildWorld(){
   const group = new THREE.Group(), glows = [], npcs = [], spinners = [], clouds = [];
   const city = [], obstacles = [], lavas = [], chunks = new Map();
@@ -156,10 +170,11 @@ export function buildWorld(){
   // dist = distância do jogador até a borda do pedaço: perto usa o modelo completo, longe o simplificado e sem mato
   function apply(c){
     const hi = c.dist < detail.lod, shade = detail.vegShadow && c.dist < 28, grass = c.dist < detail.grassDist ? detail.grass : 0;
-    const key = hi + ',' + shade + ',' + grass; if (c.key === key) return; c.key = key;
+    const far = c.dist > detail.lod + 23;
+    const key = hi + ',' + shade + ',' + grass + ',' + far; if (c.key === key) return; c.key = key;
     c.g.traverse(o => {
       if (o.userData.full !== undefined){ o.count = Math.round(o.userData.full*grass); o.visible = o.count > 0; }
-      else if (o.userData.hi){ const geo = hi ? o.userData.hi : o.userData.lo; if (o.geometry !== geo) o.geometry = geo; o.castShadow = o.userData.veg && shade; } });
+      else if (o.userData.hi){ const geo = hi ? o.userData.hi : far && o.userData.natural ? tiny(o.userData.lo) : o.userData.lo; if (o.geometry !== geo) o.geometry = geo; o.castShadow = o.userData.veg && shade; } });
   }
   const reach = (c, x, z) => Math.hypot(Math.max(c.cx*CHUNK - x, 0, x - (c.cx+1)*CHUNK), Math.max(c.cz*CHUNK - z, 0, z - (c.cz+1)*CHUNK));
   function setDetail(d){ for (const k in detail) detail[k] = d[k]; for (const c of chunks.values()){ c.key = ''; apply(c); } }
@@ -170,7 +185,7 @@ export function buildWorld(){
       const im = new THREE.InstancedMesh(part.geo, part.mat, list.length);
       list.forEach((it, i) => { const s = it.h / p.height; q.setFromAxisAngle(up, it.rot || 0);
         m.compose(new THREE.Vector3(it.x, it.y ?? ground(it.x,it.z) - .12, it.z), q, new THREE.Vector3(s,s,s)); im.setMatrixAt(i, m); });
-      im.userData.veg = shadow; im.userData.hi = part.geo; im.userData.lo = far.parts[n].geo; im.castShadow = shadow && detail.vegShadow; im.receiveShadow = true; im.computeBoundingSphere(); parent.add(im);
+      im.userData.natural = /^(rock_single|trees?_)/.test(name); im.userData.veg = shadow; im.userData.hi = part.geo; im.userData.lo = far.parts[n].geo; im.castShadow = shadow && detail.vegShadow; im.receiveShadow = true; im.computeBoundingSphere(); parent.add(im);
     }
   }
 
@@ -208,13 +223,32 @@ export function buildWorld(){
       scatter(blade, 620, 6, 2.6, swamp ? [0x6f7f4a,0x56683a] : [0x8fd24a,0xa9e05c,0x74b93c,0xc3dc62], 1);
       scatter(flower, swamp ? 30 : 130, 7, 2, swamp ? [0xb9a7d8] : [0xff4757,0xffd32a,0xffffff,0xc56cf0,0xff7eb3,0xff6b35], 1.15);
     }
-    group.add(g); return { g, solid, lavas:plan.lavas, cx, cz, biome:plan.biome };
+    group.add(g);
+    // caixa do pedaço (até a copa mais alta), para saber se um morro tampa tudo
+    let low = 1e9, high = -1e9; for (let i = 0; i < pos.count; i++){ const y = pos.getY(i); low = Math.min(low, y); high = Math.max(high, y); }
+    for (const p of plan.props) high = Math.max(high, ground(p.x, p.z) + p.h);
+    const box = new THREE.Box3(new THREE.Vector3(cx*CHUNK, low, cz*CHUNK), new THREE.Vector3((cx+1)*CHUNK, high + 1, (cz+1)*CHUNK));
+    return { box, g, solid, lavas:plan.lavas, cx, cz, biome:plan.biome };
   }
   function unload(c){ group.remove(c.g); c.g.traverse(o => { if (o.isSprite) o.material.dispose(); else if (o.isInstancedMesh) o.dispose(); else if (o.isMesh) o.geometry.dispose(); }); }
   function refresh(){
     obstacles.length = 0; lavas.length = 0; obstacles.push(...city);
     for (const c of chunks.values()){ obstacles.push(...c.solid); for (const l of c.lavas){ lavas.push(l); obstacles.push({ x:l.x, z:l.z, r:l.r, ghost:true }); } }
   }
+
+  // esconde o que o morro ou a casa tampam; devolve quantos pedaços ficaram escondidos
+  let houses = null;
+  function occlude(cam, on = true){
+    if (!houses){ staticGroup.updateMatrixWorld(true); houses = staticGroup.children.map(g => ({ group:g, all:new THREE.Box3().setFromObject(g) }))
+      // o miolo da construção: telhado e beiral não contam como parede
+      .map(h => { const s = h.all.getSize(new THREE.Vector3()); h.box = h.all.clone().expandByVector(new THREE.Vector3(-s.x*.14, 0, -s.z*.14)); h.box.max.y -= s.y*.3; h.big = s.x > 3 && s.y > 3; return h; });
+      occlude.walls = houses.filter(h => h.big); }
+    let n = 0;
+    for (const c of chunks.values()){ c.g.visible = !on || !boxHidden(cam, c.box); if (!c.g.visible) n++; }
+    for (const h of houses) h.group.visible = !on || !boxHidden(cam, h.all, occlude.walls, h.group);
+    return n;
+  }
+  const walls = () => occlude.walls || [];
 
   // carrega o que está perto e, mais longe, só para onde a câmera olha
   function stream(x, z, yaw, budget, onLoad, onUnload, view = 1){
@@ -274,6 +308,6 @@ export function buildWorld(){
   staticGroup.add(paving());
   refresh();
 
-  return { setDetail, group, obstacles, lavas, npcs, glows, chunks, stream, radius:WORLD-6, id:'cidade',
+  return { setDetail, group, obstacles, lavas, npcs, glows, chunks, occlude, walls, stream, radius:WORLD-6, id:'cidade',
     update(t, dt){ lavaMat.color.setHSL(.055 + Math.sin(t*2)*.015, 1, .55); clouds.forEach(c => { c.position.x += dt*.6; if (c.position.x > 150) c.position.x = -150; }); } };
 }

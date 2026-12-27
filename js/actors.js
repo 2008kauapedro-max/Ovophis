@@ -102,7 +102,8 @@ export class Hero {
     this.squash = Math.max(0, this.squash - dt*6);
     const q = Math.sin(this.squash*Math.PI)*.12, k = this.size; this.low = (this.low || 0) + ((this.crouching && !this.dead ? 1 : 0) - (this.low || 0))*Math.min(1, dt*12);
     this.body.scale.set(k*(1+q*.6), k*(1-q), k*(1+q*.6));
-    for (const [o, v] of this.saved || []) o.copy(v);   // desfaz o ajuste do quadro anterior
+    // desfaz o ajuste do quadro anterior, do último para o primeiro: um osso girado duas vezes volta ao começo de verdade
+    for (let i = (this.saved?.length || 0) - 1; i >= 0; i--) this.saved[i][0].copy(this.saved[i][1]);
     this.saved = null;
     this.mixer.update(dt);
     this.motion(dt);
@@ -141,7 +142,7 @@ export class Hero {
   squat(k){
     this.bones();
     if (!this.hips || !this.legs[0][2] || !this.stand.length) return;
-    const saved = this.saved = [], keep = v => saved.push([v, v.clone()]);
+    const saved = this.saved ||= [], keep = v => saved.push([v, v.clone()]);
     for (const [bone, q, p] of this.stand){ keep(bone.quaternion); keep(bone.position); bone.quaternion.slerp(q, k); bone.position.lerp(p, k); }
     this.group.updateMatrixWorld(true);
     const axis = new THREE.Vector3(1,0,0).applyQuaternion(this.body.getWorldQuaternion(new THREE.Quaternion()));

@@ -6,6 +6,7 @@ import { humanize } from './body.js';
 import { flora, rock } from './flora.js';
 import { part, SKINS, HAIRS } from './look.js';
 import { accessories } from './extras.js';
+import { loadHuman, makeHuman, HUMAN_FILES } from './human.js';
 
 export const HEROES = {
   rogue_hooded:{ nome:'Capuz',    tex:'rogue',     show:['Knife'] },
@@ -32,12 +33,13 @@ const models = {}, textures = {}, tinted = new Map();
 export async function loadAll(progress){
   const gl = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), tl = new THREE.TextureLoader();
   const texNames = ['knight','barbarian','mage','rogue','skeleton','hex','halloween'];
-  const total = texNames.length + CHARS.length + PROPS.length; let done = 0;
+  const total = texNames.length + CHARS.length + PROPS.length + HUMAN_FILES; let done = 0;
   const tick = () => progress(++done / total);
   await Promise.all([
     ...texNames.map(async n => { const t = await tl.loadAsync(`assets/t/${n}.png`);
       t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; textures[n] = t; tick(); }),
     ...[...CHARS, ...PROPS].map(async n => { models[n] = await gl.loadAsync(`assets/m/${n}.glb`); if (CHARS.includes(n)) humanize(models[n]); tick(); }),
+    loadHuman(gl, tl, tick),
   ]);
 }
 
@@ -151,8 +153,53 @@ function makeLook(look, height){
     maps.forEach(t => { if (--t.userData.users <= 0) t.dispose(); }); } } };
 }
 
+// roupa: três estampas do pacote; as outras cores do criador tingem a primeira
+function outfitMap(set, color, maps){
+  if (!color) return maps[set + '1'];
+  if (color === 4) return maps[set + '2'];
+  if (color === 9 || color === 11) return maps[set + '3'];
+  textures[set] ||= maps[set + '1']; return recolor(set, COLORS[color]);
+}
+// onde a arma fica na mão nova: mesma direção que na mão do boneco antigo
+let grip = null;
+function grips(body){
+  if (grip) return grip;
+  const pose = (root, clip) => { const m = new THREE.AnimationMixer(root); m.clipAction(clip).play(); m.update(0); root.updateMatrixWorld(true); };
+  const kay = SkeletonUtils.clone(models.knight.scene); pose(kay, models.knight.animations.find(a => a.name === 'Idle'));
+  const two = SkeletonUtils.clone(body.root); two.scale.setScalar(1); pose(two, body.actions.Idle.getClip());
+  grip = {}; for (const s of ['l','r']){ const k = kay.getObjectByName('handslot' + s).getWorldQuaternion(new THREE.Quaternion()), h = two.getObjectByName('wrist' + s).getWorldQuaternion(new THREE.Quaternion()); grip[s] = h.invert().multiply(k); }
+  return grip;
+}
+function makeNew(look, height){
+  const body = makeHuman(look, height, outfitMap, COLORS.map(c => c.chip)), { root, bones, mats } = body, q = grips(body), slots = {};
+  const size = height / models.knight.userData.height / body.scale * .85;
+  for (const s of ['l','r']){
+    const slot = new THREE.Group(); slot.name = 'handslot' + s; slot.quaternion.copy(q[s]); slot.scale.setScalar(size);
+    const finger = bones['middle_01_' + s]; if (finger) slot.position.copy(finger.position).multiplyScalar(.8);
+    const hand = new THREE.Object3D(); hand.name = 'hand' + s; bones['wrist' + s].add(slot, hand); slots['handslot' + s] = slot;
+  }
+  const paint = (o, tex) => { const m = new THREE.MeshLambertMaterial({ map:textures[tex] }); mats.push(m); o.traverse(x => { if (x.isMesh){ x.material = m; x.visible = true; x.castShadow = true; x.frustumCulled = false; } }); };
+  function held(src, name){
+    const o = models[src].scene.getObjectByName(name); if (!o) return;
+    const c = o.clone(true); slots[o.parent.name]?.add(c); paint(c, src === 'rogue_hooded' ? 'rogue' : src);
+  }
+  function attach(like, obj, y){
+    const ref = models.knight.scene.getObjectByName(like), holder = new THREE.Group(); holder.position.copy(ref.position); holder.quaternion.copy(ref.quaternion); holder.scale.copy(ref.scale);
+    obj.position.y = y; obj.traverse(m => { m.frustumCulled = false; }); holder.add(obj); slots[ref.parent.name]?.add(holder);
+  }
+  const w = part('weapon', look.weapon), own = look.item?.weapon, ownShield = look.item?.shield;
+  if (own) attach('1H_Sword', own.obj, own.y); else { held(w.src, w.right); if (w.left) held(w.src, w.left); }
+  const sh = part('shield', look.shield); if (ownShield) attach('Round_Shield', ownShield.obj, 0); else if (sh.src && !(w.left && !own)) held(sh.src, sh.mesh);
+  let gone = false;
+  return { group:body.group, mixer:body.mixer, actions:body.actions, mat:{ dispose(){ if (gone) return; gone = true; mats.forEach(m => m.dispose()); root.traverse(o => o.skeleton?.dispose()); } } };
+}
+// moradores: mesma gente, com detalhes diferentes
+const FOLK = { rogue_hooded:{ hood:'on', mask:'on', weapon:'knife' }, rogue:{ body:'f', weapon:'knife' },
+  knight:{ weapon:'sword', shield:'round' }, barbarian:{ beard:'on', weapon:'axe' }, mage:{ body:'f', glasses:'on', weapon:'staff' } };
+
 export function makeCharacter(kind, colorIndex = 0, height = 2.1){
-  if (typeof kind === 'object') return makeLook(kind, height);
+  if (typeof kind === 'object') return makeNew(kind, height);
+  if (FOLK[kind]){ const f = FOLK[kind]; return makeNew(Object.assign({ skin:1, hair:1, shield:'none' }, f, { colors:{ torso:colorIndex } }), height); }
   const src = models[kind], root = SkeletonUtils.clone(src.scene);
   const hero = HEROES[kind];
   const tex = hero ? recolor(hero.tex, COLORS[colorIndex]) : textures.skeleton;

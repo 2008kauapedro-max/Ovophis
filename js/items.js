@@ -5,6 +5,9 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SHAPES, forge } from './forge.js';
+import { ART, art, artIcon } from './arte.js';
+import { reliqModel, loadReliq } from './reliq.js';
+export { art };
 
 // reflexo de estúdio: é o que faz o metal parecer metal
 export const studio = renderer => { const g = new THREE.PMREMGenerator(renderer), t = g.fromScene(new RoomEnvironment(renderer), .04).texture; g.dispose(); return t; };
@@ -42,6 +45,7 @@ export const BASES = {
   elmo:eq('Elmo','m','head',{ def:4 }), coroa:eq('Coroa','f','head',{ def:2, hp:12 }),
   peitoral:eq('Peitoral','m','chest',{ def:8 }), bota:eq('Bota','f','boots',{ def:3 }),
   anel:eq('Anel','m','ring',{ hp:14, atk:1 }), amuleto:eq('Amuleto','m','neck',{ hp:22 }),
+  ...Object.fromEntries(Object.entries(ART).map(([n, a]) => ['a_' + n, eq(a.nome, a.g, a.slot, { style:a.style, k:a.k, def:a.def, art:n })])),
   chave:eq('Chave antiga','f','relic',{}), presa:eq('Presa','f','relic',{}),
   osso:eq('Osso','m','junk',{}), gosma:eq('Gosma','f','junk',{}), pergaminho:eq('Pergaminho','m','junk',{}), gema:eq('Gema','f','junk',{}),
 };
@@ -51,7 +55,7 @@ export const MATS = [ ['de Madeira',0xa9713f,1], ['de Pedra',0x8d8a85,3], ['de F
 export const RARS = [ { id:'comum', m:'comum', f:'comum', color:0xcfd8e8, mult:1, price:1 }, { id:'incomum', m:'incomum', f:'incomum', color:0x5ee07a, mult:1.2, price:1.8 },
   { id:'raro', m:'raro', f:'rara', color:0x4aa8ff, mult:1.45, price:3.2 }, { id:'epico', m:'épico', f:'épica', color:0xc06cff, mult:1.8, price:6 },
   { id:'lendario', m:'lendário', f:'lendária', color:0xffc94a, mult:2.3, price:12 } ];
-export const SLOTS = { weapon:'Arma', shield:'Escudo', head:'Cabeça', chest:'Peito', boots:'Pés', ring:'Anel', neck:'Pescoço' };
+export const SLOTS = { weapon:'Arma', shield:'Escudo', head:'Cabeça', chest:'Peito', hands:'Mãos', boots:'Pés', ring:'Anel', neck:'Pescoço' };
 // armas têm três tamanhos: cada um muda o alcance, a força e a velocidade
 export const SIZES = [ { m:'', f:'', s:1, atk:1, speed:1, range:0 }, { m:'Longo', f:'Longa', s:1.24, atk:1.14, speed:.86, range:.55 }, { m:'Curto', f:'Curta', s:.76, atk:.88, speed:1.2, range:-.35 } ];
 const JUNK = id => BASES[id].slot === 'junk';
@@ -61,16 +65,16 @@ const split = (b, v) => BASES[b].slot === 'weapon' ? { shape:v/3|0, size:v%3 } :
 export const TOTAL = Object.keys(BASES).reduce((n, b) => n + variants(b)*(JUNK(b) ? 1 : MATS.length)*RARS.length, 0);
 export const FORMS = Object.keys(BASES).reduce((n, b) => n + variants(b), 0);
 
-export const key = (base, mat, rar, v = 0) => `${base}.${JUNK(base) ? 0 : mat}.${rar}` + (v ? '.' + v : '');
+export const key = (base, mat, rar, v = 0) => `${base}.${JUNK(base) ? 0 : art(base)?.tier ?? mat}.${rar}` + (v ? '.' + v : '');
 const cache = new Map();
 export function info(id){
   if (cache.has(id)) return cache.get(id);
   const [base, m, r, vv] = String(id).split('.'), B = BASES[base]; if (!B || !MATS[m] || !RARS[r]) return null;
-  const M = MATS[m], R = RARS[r], tier = +m, junk = B.slot === 'junk', v = Math.min(+vv || 0, variants(base) - 1);
-  const { shape, size } = split(base, v), V = SHAPES[base]?.[shape], mods = V?.mods || {}, Z = SIZES[size];
+  const A = art(base), M = MATS[A ? A.tier : m], R = RARS[r], tier = A ? A.tier : +m, junk = B.slot === 'junk', v = Math.min(+vv || 0, variants(base) - 1);
+  const { shape, size } = split(base, v), V = SHAPES[base]?.[shape], mods = A?.mods || V?.mods || {}, Z = SIZES[size];
   const power = (1 + tier*.75)*R.mult, up = 1 + tier*.18 + +r*.15, slot = B.slot;
-  const name = !V ? B.nome : (base === 'escudo' || base === 'broquel' ? 'Escudo' : base === 'martelo' && !/^(de|Estrela)/.test(V.nome) ? V.nome : ['Maça','Marreta','Katana','Alfanje','Florete','Cimitarra','Estilete','Punhal','Cutelo','Tridente','Alabarda','Picareta','Tiara','Colete'].includes(V.nome) ? V.nome : `${B.nome} ${V.nome}`) + (base === 'escudo' || base === 'broquel' ? ' ' + V.nome : '') + (Z[B.g] ? ' ' + Z[B.g] : '');
-  const it = { id, base, v, shape, size, mat:tier, rar:+r, slot, style:B.style, rarity:R.id, nome:`${name}${junk ? '' : ' ' + M.nome} ${R[B.g]}`, lv:junk ? 1 : M.lv };
+  const name = A || !V ? B.nome : (base === 'escudo' || base === 'broquel' ? 'Escudo' : base === 'martelo' && !/^(de|Estrela)/.test(V.nome) ? V.nome : ['Maça','Marreta','Katana','Alfanje','Florete','Cimitarra','Estilete','Punhal','Cutelo','Tridente','Alabarda','Picareta','Tiara','Colete'].includes(V.nome) ? V.nome : `${B.nome} ${V.nome}`) + (base === 'escudo' || base === 'broquel' ? ' ' + V.nome : '') + (Z[B.g] ? ' ' + Z[B.g] : '');
+  const it = { id, base, v, shape, size, mat:tier, rar:+r, slot, style:B.style, rarity:R.id, nome:`${name}${junk || A ? '' : ' ' + M.nome} ${R[B.g]}`, art:B.art, lv:junk ? 1 : M.lv };
   const k = x => Math.round((x || 0)*up);
   it.atk = slot === 'weapon' ? Math.round(3*power*B.k*(mods.atk || 1)*Z.atk) : k(mods.atk);
   it.def = B.def ? Math.round(B.def*power*.6*(mods.def || 1)) : slot === 'neck' && mods.def ? Math.round(3*power*mods.def*.6) : 0;
@@ -81,6 +85,7 @@ export function info(id){
   it.speed = slot === 'weapon' ? (mods.speed || 1)*Z.speed : 1; it.range = slot === 'weapon' ? (mods.range || 0) + Z.range : 0;
   it.value = Math.round((junk ? 2 : 5 + tier*tier*4 + tier*8)*R.price);
   it.price = it.value*(junk ? 8 : 14);
+  if (A && slot === 'hands') it.def = Math.round(B.def*power*.6);
   cache.set(id, it); return it;
 }
 export const stats = it => [it.atk && `⚔️ +${it.atk}`, it.def && `🛡️ +${it.def}`, it.hp && `❤️ +${it.hp}`, it.crit && `🎯 ${it.crit > 0 ? '+' : ''}${it.crit}% crítico`, it.cdmg && `💥 +${it.cdmg}% dano crítico`, it.spd && `👟 ${it.spd > 0 ? '+' : ''}${it.spd}% veloc.`,
@@ -95,7 +100,7 @@ export function loot(lv, boss){
   const odds = boss ? (lv < 15 ? [0,35,50,14,1] : lv < 30 ? [0,0,55,40,5] : [0,0,30,50,20]) : ODDS.find(o => lv < o[0])[1];
   let roll = Math.random()*100, rar = 0; while (rar < 4 && (roll -= odds[rar]) >= 0) rar++;
   const all = Object.keys(BASES), junk = !boss && Math.random() < (lv < 8 ? .65 : lv < 20 ? .45 : .3), pool = all.filter(b => JUNK(b) === junk);
-  const base = pool[Math.random()*pool.length|0];
+  const fit = pool.filter(b => !art(b) || art(b).tier <= top), base = fit[Math.random()*fit.length|0];
   return key(base, Math.max(0, top - (boss || Math.random() < .55 ? 0 : 1)), rar, Math.random()*variants(base)|0);
 }
 
@@ -103,7 +108,7 @@ export function loot(lv, boss){
 const geos = {};
 export async function loadItems(){
   const gl = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  await Promise.all([textures(), ...[...Object.keys(BASES).filter(b => !SHAPES[b]), 'pocao'].map(async n => {
+  await Promise.all([textures(), loadReliq(), ...[...Object.keys(BASES).filter(b => !SHAPES[b] && !art(b)), 'pocao'].map(async n => {
     const g = await gl.loadAsync(`assets/i/${n}.glb`); g.scene.updateMatrixWorld(true); const parts = [];
     g.scene.traverse(o => { if (!o.isMesh) return; const geo = toCreasedNormals(o.geometry.clone().applyMatrix4(o.matrixWorld), .7); uvs(geo); parts.push({ geo, role:o.material.name }); });
     geos[n] = parts;
@@ -131,6 +136,7 @@ export function daylight(k){ for (const m of mats.values()) m.envMapIntensity = 
 // geometrias e materiais são compartilhados: remover o item da cena já basta
 export function model(id){
   const g = new THREE.Group(), it = id === 'potion' ? null : info(id);
+  if (it?.art) return reliqModel(it.art);
   let parts = it ? geos[it.base] : geos.pocao;
   if (it && SHAPES[it.base]){ parts = forge(it.base, it.shape, SIZES[it.size].s); for (const p of parts) if (!p.geo.attributes.uv2){ uvs(p.geo); p.geo.attributes.uv2 = p.geo.attributes.uv; } }
   for (const p of parts || []){
@@ -148,7 +154,10 @@ function extras(){
 }
 /* ---------- imagem do item ---------- */
 let shot = null; const icons = new Map();
+const POTION_ART = { potion:'pocaovida', 'potion.speed':'pocaomana', 'potion.power':'elixir', 'potion.shield':'antidoto', pergaminho:'pergaminho' };
 export function icon(id){
+  const painted = String(id).startsWith('a_') && info(id)?.art; if (painted) return artIcon(painted);
+  if (POTION_ART[id]) return artIcon(POTION_ART[id]);
   if (icons.has(id)) return icons.get(id);
   if (!shot){
     const r = new THREE.WebGLRenderer({ alpha:true, antialias:true, preserveDrawingBuffer:true }); r.setSize(128, 128); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = .9;
