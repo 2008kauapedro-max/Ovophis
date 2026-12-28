@@ -64,7 +64,7 @@ export function start(c){
 const cleanRoom = c => String(c || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20);
 export const room = () => data.room || '';
 function open(){
-  net = connect({ room:'ovophis-jogo-7f3a-v2-' + (room() || 'geral'), id:data.id, onMessage:receive, onLeave:remove, onStatus:s => { status.s = s; ctx.changed(); } });
+  net = connect({ room:'ovophis-jogo-7f3a-v3-' + (room() || 'geral'), id:data.id, onMessage:receive, onLeave:remove, onStatus:s => { status.s = s; ctx.changed(); } });
 }
 export const newRoomCode = () => Array.from({ length:6 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random()*31|0]).join('');
 // troca de sala sem recarregar o jogo ('' = sala pública)
@@ -143,7 +143,7 @@ function state(id, m){
     if (p.key !== key){ p.hero?.dispose(); p.hero = makeHero(look, eq); p.hero.group.position.set(p.x, ground(p.x,p.z), p.z); ctx.scene.add(p.hero.group); p.key = key; }
     const kind = PETS[m.pk] ? m.pk : 'cobra';
     if (p.st !== stage + kind){ p.snake?.dispose(); p.snake = makePet(kind, stage); p.snake.solid = ctx.solid(); p.snake.place(p.x+1.4, p.z+1); ctx.scene.add(p.snake.group); p.st = stage + kind; }
-    Object.assign(p, { name:text(m.name, 14) || 'Jogador', lv:int(m.lv, 100), clanId:text(m.cid, 24), clanName:text(m.cn, 18), clanColor:m.cc ? color(m.cc) : '' });
+    Object.assign(p, { name:text(m.name, 14) || 'Jogador', lv:int(m.lv, 100000), clanId:text(m.cid, 24), clanName:text(m.cn, 18), clanColor:m.cc ? color(m.cc) : '' });
     p.label.textContent = `${tag(p.clanName)}${p.name} · Nv ${p.lv}${p.afk ? ' · AFK' : ''}`; p.label.style.color = p.clanColor || '#9fe8ff';
   }
   Object.assign(p, { tx:num(m.x,-210,210), tz:num(m.z,-210,210), y:num(m.y,0,5), face:num(m.f,-1e4,1e4),

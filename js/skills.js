@@ -11,6 +11,7 @@ export const SKILLS = [
   { id:'bote',    nome:'Bote da Cobra',       lv:6,  cd:10, ico:'strike', cor:'#ffd666' },
   { id:'queda',   nome:'Queda do Ovo',        lv:9,  cd:14, ico:'fire',   cor:'#ff8a4c' },
   { id:'olhos',   nome:'Olhos na Escuridão',  lv:14, cd:30, ico:'bolt',   cor:'#c07bff' },
+  { id:'lenda',   nome:'Fúria Ovophis',       lv:100, cd:45, ico:'crown', cor:'#ffd23e' },
 ];
 let G = null, box = null;
 const cool = {}, fx = [], later = [];
@@ -74,6 +75,11 @@ const RUN = {
     P.land = () => { hitAll(P.pos.x, P.pos.z, 5, dmg*2.5); for (const [t, r, c] of [[0, 5.2, 0xff8a4c], [.08, 3.6, 0xffd666], [.16, 6.2, 0xff5a1c]]) after(t, () => ring(P.pos.x, P.pos.z, c, r, .55));
       flash(P.pos.x, ground(P.pos.x,P.pos.z) + .8, P.pos.z, 0xff8a4c, 7, .4); vortex(P.pos.x, ground(P.pos.x,P.pos.z), P.pos.z, 4.5); G.dust.puff(P.pos.x, P.pos.z, 20, 2, .3); G.shake(.6); G.play('boom', .9); };
   },
+  lenda(P, hero, dmg){
+    hero.spin(.7, 2); hero.act('Spellcast_Shoot', .7, 1.2); G.play('boom', .9); greyFlash(300);
+    after(.25, () => { hitAll(P.pos.x, P.pos.z, 7, dmg*3); for (const [t, r] of [[0, 7], [.1, 5], [.2, 8.5]]) after(t, () => ring(P.pos.x, P.pos.z, 0xffd23e, r, .6));
+      vortex(P.pos.x, ground(P.pos.x,P.pos.z), P.pos.z, 6); G.shake(.6); });
+  },
   olhos(P, hero, dmg){
     hero.act('Spellcast_Shoot', .7, 1.1); G.play('cast', .9, .7); greyFlash(600); ring(P.pos.x, P.pos.z, 0xc07bff, 12, .7);
     const targets = near(P.pos.x, P.pos.z, 12).sort((a,b) => Math.hypot(a.x-P.pos.x, a.z-P.pos.z) - Math.hypot(b.x-P.pos.x, b.z-P.pos.z)).slice(0, 6);
@@ -87,7 +93,7 @@ const RUN = {
 };
 // ---------- barra de baixo: 8 espaços que o jogador monta ---------- */
 export const BAR_SIZE = 8;
-const DEFAULT_BAR = [...SKILLS.map(k => k.id), 'pot:heal', 'pot:speed', 'pet'];
+const DEFAULT_BAR = [...SKILLS.filter(k => k.lv < 100).map(k => k.id), 'pot:heal', 'pot:speed', 'pet'];
 export const barSlots = () => { if (!Array.isArray(data.bar)) data.bar = [...DEFAULT_BAR]; while (data.bar.length < BAR_SIZE) data.bar.push(null); return data.bar; };
 // o que dá para colocar na barra
 export function barChoices(){

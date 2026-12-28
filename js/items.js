@@ -7,6 +7,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SHAPES, forge } from './forge.js';
 import { ART, art, artIcon } from './arte.js';
 import { reliqModel, loadReliq } from './reliq.js';
+import { armorStats, weaponAtk, MODELS, MATLV, UP_MAX } from './balance.js';
 export { art };
 
 // reflexo de estúdio: é o que faz o metal parecer metal
@@ -20,7 +21,7 @@ async function textures(){
   }));
 }
 // textura, quanto é metal e quanto é áspero, na ordem de MATS
-const SURF = [['madeira',0,.62],['pedra',0,.85],['metal',.9,.42],['metal',.95,.34],['metal',1,.2],['metal',1,.26],['gelo',.35,.08],['gelo',.55,.1],['lava',.3,.6],['pedra',.65,.14]];
+const SURF = [['madeira',0,.62],['pedra',0,.85],['metal',.9,.42],['metal',.95,.34],['metal',1,.2],['metal',1,.26],['gelo',.35,.08],['gelo',.55,.1],['lava',.3,.6],['pedra',.65,.14],['metal',1,.16],['gelo',.7,.12],['lava',.55,.4],['metal',1,.1]];
 // coloca a textura nas faces conforme o lado para o qual cada uma aponta
 function uvs(geo){
   const p = geo.attributes.position, n = geo.attributes.normal, uv = new Float32Array(p.count*2), k = 2.6;
@@ -50,7 +51,7 @@ export const BASES = {
   osso:eq('Osso','m','junk',{}), gosma:eq('Gosma','f','junk',{}), pergaminho:eq('Pergaminho','m','junk',{}), gema:eq('Gema','f','junk',{}),
 };
 export const MATS = [ ['de Madeira',0xa9713f,1], ['de Pedra',0x8d8a85,3], ['de Ferro',0x9aa5b1,6], ['de Bronze',0xc47a3a,10], ['de Prata',0xe4ecf5,14],
-  ['de Ouro',0xffc233,19], ['de Gelo',0x9fe4ff,24], ['de Esmeralda',0x2fd07a,30], ['de Lava',0xff5a1f,37], ['de Obsidiana',0x3d2b55,45] ]
+  ['de Ouro',0xffc233,19], ['de Gelo',0x9fe4ff,24], ['de Esmeralda',0x2fd07a,30], ['de Lava',0xff5a1f,37], ['de Obsidiana',0x3d2b55,45], ['de Mithril',0xbfd8ff,55], ['Rúnico',0x6a7bff,68], ['Dracônico',0xb8232f,82], ['Primordial',0xffe9a8,100] ]
   .map(([nome, color, lv]) => ({ nome, color, lv }));
 export const RARS = [ { id:'comum', m:'comum', f:'comum', color:0xcfd8e8, mult:1, price:1 }, { id:'incomum', m:'incomum', f:'incomum', color:0x5ee07a, mult:1.2, price:1.8 },
   { id:'raro', m:'raro', f:'rara', color:0x4aa8ff, mult:1.45, price:3.2 }, { id:'epico', m:'épico', f:'épica', color:0xc06cff, mult:1.8, price:6 },
@@ -67,28 +68,33 @@ export const FORMS = Object.keys(BASES).reduce((n, b) => n + variants(b), 0);
 
 export const key = (base, mat, rar, v = 0) => `${base}.${JUNK(base) ? 0 : art(base)?.tier ?? mat}.${rar}` + (v ? '.' + v : '');
 const cache = new Map();
+export const upgraded = id => { const it = info(id), [core] = String(id).split('+'), p = core.split('.'); return `${p[0]}.${p[1]}.${p[2]}.${p[3] || 0}+${it.up + 1}`; };
+export const relicTop = lv => Math.max(0, MATS.reduce((a, m, i) => m.lv <= Math.min(lv, 100) ? i : a, 0));
+export const retier = (id, tier) => { const [core, plus] = String(id).split('+'), p = core.split('.'); p[1] = tier; return p.join('.') + (plus ? '+' + plus : ''); };
 export function info(id){
   if (cache.has(id)) return cache.get(id);
-  const [base, m, r, vv] = String(id).split('.'), B = BASES[base]; if (!B || !MATS[m] || !RARS[r]) return null;
-  const A = art(base), M = MATS[A ? A.tier : m], R = RARS[r], tier = A ? A.tier : +m, junk = B.slot === 'junk', v = Math.min(+vv || 0, variants(base) - 1);
+  // "base.material.raridade.forma+melhoria"
+  const [core, plus] = String(id).split('+'), [base, m, r, vv] = core.split('.'), B = BASES[base]; if (!B || !MATS[m] || !RARS[r]) return null;
+  // relíquia começa no material dela e a forja pode subir até o do seu nível
+  const A = art(base), tier = A ? Math.max(A.tier, +m) : +m, M = MATS[tier], R = RARS[r], upg = Math.max(0, Math.min(UP_MAX, +plus || 0)), junk = B.slot === 'junk', v = Math.min(+vv || 0, variants(base) - 1);
   const { shape, size } = split(base, v), V = SHAPES[base]?.[shape], mods = A?.mods || V?.mods || {}, Z = SIZES[size];
-  const power = (1 + tier*.75)*R.mult, up = 1 + tier*.18 + +r*.15, slot = B.slot;
+  const slot = B.slot, weapon = slot === 'weapon';
   const name = A || !V ? B.nome : (base === 'escudo' || base === 'broquel' ? 'Escudo' : base === 'martelo' && !/^(de|Estrela)/.test(V.nome) ? V.nome : ['Maça','Marreta','Katana','Alfanje','Florete','Cimitarra','Estilete','Punhal','Cutelo','Tridente','Alabarda','Picareta','Tiara','Colete'].includes(V.nome) ? V.nome : `${B.nome} ${V.nome}`) + (base === 'escudo' || base === 'broquel' ? ' ' + V.nome : '') + (Z[B.g] ? ' ' + Z[B.g] : '');
-  const it = { id, base, v, shape, size, mat:tier, rar:+r, slot, style:B.style, rarity:R.id, nome:`${name}${junk || A ? '' : ' ' + M.nome} ${R[B.g]}`, art:B.art, lv:junk ? 1 : M.lv };
-  const k = x => Math.round((x || 0)*up);
-  it.atk = slot === 'weapon' ? Math.round(3*power*B.k*(mods.atk || 1)*Z.atk) : k(mods.atk);
-  it.def = B.def ? Math.round(B.def*power*.6*(mods.def || 1)) : slot === 'neck' && mods.def ? Math.round(3*power*mods.def*.6) : 0;
-  it.hp = (slot === 'chest' ? Math.round(14*power*.6) : base === 'coroa' ? Math.round(10*power*.5) : 0) + Math.round((mods.hp || 0)*up);
-  it.crit = Math.round((mods.crit || 0) + (slot === 'head' ? 3 + tier*.5 + +r : mods.crit && slot !== 'weapon' ? +r : 0));
-  it.cdmg = Math.round((mods.cdmg || 0) + (slot === 'head' ? 8 + tier*2 + r*4 : mods.cdmg && slot !== 'weapon' ? r*4 : 0));
-  it.spd = slot === 'boots' ? Math.round(4 + tier*.6 + +r + (mods.spd || 0)) : slot === 'weapon' ? 0 : mods.spd || 0;
+  const it = { id, base, v, shape, size, mat:tier, rar:+r, slot, style:B.style, rarity:R.id, nome:`${name}${junk || A ? '' : ' ' + M.nome} ${R[B.g]}`, art:B.art, lv:junk ? 1 : M.lv, up:upg };
+  if (upg) it.nome += ` +${upg}`;
+  it.atk = it.atkPct = it.def = it.hp = it.crit = it.cdmg = it.spd = 0;
+  if (weapon){ it.crit = Math.round(mods.crit || 0); it.cdmg = Math.round(mods.cdmg || 0); it.atk = Math.round(weaponAtk(M.lv, +r, upg, it.crit, it.cdmg)); }
+  else if (!junk){
+    const model = A ? MODELS[base] : MODELS[base]?.[shape], st = armorStats(slot, model, M.lv, +r, upg);
+    if (st){ const one = v => Math.round(v*10)/10; it.def = st.def; it.hp = st.hp; it.atkPct = one(st.atk); it.crit = one(st.crit); it.cdmg = one(st.cdmg); it.spd = one(st.mov); }
+  }
   it.speed = slot === 'weapon' ? (mods.speed || 1)*Z.speed : 1; it.range = slot === 'weapon' ? (mods.range || 0) + Z.range : 0;
   it.value = Math.round((junk ? 2 : 5 + tier*tier*4 + tier*8)*R.price);
   it.price = it.value*(junk ? 8 : 14);
   if (A && slot === 'hands') it.def = Math.round(B.def*power*.6);
   cache.set(id, it); return it;
 }
-export const stats = it => [it.atk && `⚔️ +${it.atk}`, it.def && `🛡️ +${it.def}`, it.hp && `❤️ +${it.hp}`, it.crit && `🎯 ${it.crit > 0 ? '+' : ''}${it.crit}% crítico`, it.cdmg && `💥 +${it.cdmg}% dano crítico`, it.spd && `👟 ${it.spd > 0 ? '+' : ''}${it.spd}% veloc.`,
+export const stats = it => [it.atk && `⚔️ +${it.atk}`, it.atkPct && `⚔️ ${it.atkPct > 0 ? '+' : ''}${it.atkPct}%`, it.def && `🛡️ +${it.def}`, it.hp && `❤️ +${it.hp}`, it.crit && `🎯 ${it.crit > 0 ? '+' : ''}${it.crit}% crítico`, it.cdmg && `💥 +${it.cdmg}% dano crítico`, it.spd && `👟 ${it.spd > 0 ? '+' : ''}${it.spd}% veloc.`,
   it.speed > 1.01 && '⚡ ataque rápido', it.speed < .99 && '🐢 ataque lento', it.range > .1 && '↔ alcance maior', it.range < -.1 && '↔ alcance curto'].filter(Boolean).join('  ');
 // itens do jogo antigo (guardados por número)
 export const fromOld = v => typeof v === 'number' ? ['gosma.0.0','osso.0.0','espada.4.2','anel.5.3','peitoral.5.4'][v] || 'osso.0.0' : v;

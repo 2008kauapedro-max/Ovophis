@@ -1,15 +1,13 @@
 // A cobrinha preta: corpo contínuo que segue o dono, pescoço levantado e seis formas.
 import * as THREE from 'three';
 import { glow, ground } from './world.js';
+import { levelOf } from './balance.js';
 
 export const STAGES = [
   { nome:'Filhote', lv:1 }, { nome:'Serpente', lv:4 }, { nome:'Serpente Sombria', lv:9 }, { nome:'Víbora de Chifres', lv:15 },
   { nome:'Naja Real', lv:22 }, { nome:'Serpente de Gelo', lv:30 }, { nome:'Serpente de Fogo', lv:40 }, { nome:'Serpente Alada', lv:52 },
   { nome:'Dragão Negro', lv:68 }, { nome:'Dragão Primordial', lv:85 } ];
-export const MAXLV = 100;
-const cost = l => Math.round(60 + 22*Math.pow(l, 1.85));   // essência para sair do nível l
-// devolve o nível, quanto já juntou dentro dele e quanto falta
-export function levelOf(xp){ let lv = 1; while (lv < MAXLV && xp >= cost(lv)){ xp -= cost(lv); lv++; } return { lv, cur:xp, need:lv < MAXLV ? cost(lv) : 0 }; }
+export { levelOf };
 export const stageOf = xp => { const { lv } = levelOf(xp); let i = STAGES.length - 1; while (lv < STAGES[i].lv) i--; return i; };
 
 //           costas    barriga   detalhe   olho      aura

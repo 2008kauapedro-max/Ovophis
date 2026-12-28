@@ -1,8 +1,8 @@
 // Modo de teste (endereço com ?teste): equipar qualquer item e escolher o nível do herói e do pet.
 import * as Items from './items.js';
-import { levelOf, MAXLV, STAGES, stageOf } from './snake.js';
-
-export const xpFor = lv => { let lo = 0, hi = 1; while (levelOf(hi).lv < lv) hi *= 2; while (lo < hi){ const m = Math.floor((lo + hi)/2); if (levelOf(m).lv < lv) lo = m + 1; else hi = m; } return lo; };
+import { STAGES, stageOf } from './snake.js';
+import { levelOf, xpFor } from './balance.js';
+const MAXLV = 5000;
 
 export function setupTest(c){
   const { data, el, btn, PETS } = c;
@@ -23,6 +23,7 @@ export function setupTest(c){
       row(box, btn('Moedas e poções', () => { data.coins = 999999; data.potions = 5; data.bandages = 3; c.changed(); c.toast('Moedas e poções cheias'); }),
         btn('Tirar tudo', () => { data.equip = {}; c.changed(); c.toast('Sem equipamento'); }));
       row(box, el('b', 'Raridade'), select(Items.RARS.map((r, i) => [i, r.m]), rar, v => { rar = +v; open(); }), el('b', 'Material'), select(Items.MATS.map((m, i) => [i, m.nome]), mat, v => { mat = +v; open(); }));
+      row(box, el('b', 'Níveis prontos'), ...[1, 10, 50, 99, 100, 101, 500, 1000, 5000].map(n => btn(String(n), () => { data.xp = xpFor(n); data.petXp[data.petKind] = xpFor(n); if (!c.changed()) open(); })));
       for (const [slot, title] of Object.entries(Items.SLOTS)){
         const d = el('details'); d.open = c.opened.has(slot); d.ontoggle = () => c.opened[d.open ? 'add' : 'delete'](slot); d.append(el('summary', title));
         const list = el('div', undefined, 'trow');

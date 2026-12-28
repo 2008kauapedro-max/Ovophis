@@ -2,19 +2,19 @@
 import * as Items from './items.js';
 import { data, save } from './save.js';
 import { svg } from './icons.js';
-import { PET_SLOTS, PET_STATS, petItem, petLevel, petFree, points, worn as petWorn } from './petgear.js';
+import { PET_SLOTS, PET_STATS, petItem, petLevel, petFree, points, worn as petWorn, pointCap } from './petgear.js';
+import { ATTR_CAP, attrPoints, respecCost, combine, reduction, dps, perHit, forgeCost, short, UP_MAX } from './balance.js';
 
 let G = null;   // o que o jogo empresta
 export const initInv = x => G = x;
 
 export const ATTRS = {
-  for:{ nome:'Força', cor:'#ff8a4c', desc:'+1,5 de ataque por ponto', stat:'atk', per:1.5 },
-  des:{ nome:'Destreza', cor:'#ffd84a', desc:'+0,5% de crítico por ponto', stat:'crit', per:.5 },
-  vit:{ nome:'Vitalidade', cor:'#ff5c74', desc:'+8 de vida por ponto', stat:'hp', per:8 },
-  sor:{ nome:'Sorte', cor:'#6fe07a', desc:'+1% de chance de item cair (máx. 30%)', stat:'luck', per:1 },
+  for:{ nome:'Força', cor:'#ff8a4c', desc:'+0,4% de ataque por ponto' },
+  des:{ nome:'Destreza', cor:'#ffd84a', desc:'+0,2% de crítico, +0,4% de dano crítico e +0,2% de velocidade' },
+  vit:{ nome:'Vitalidade', cor:'#ff5c74', desc:'+0,6% de vida por ponto' },
+  sor:{ nome:'Sorte', cor:'#6fe07a', desc:'+1% de chance de item cair' },
 };
-export const attrBonus = k => Object.entries(ATTRS).reduce((n, [id, a]) => n + (a.stat === k ? Math.round((data.attr?.[id] || 0)*a.per) : 0), 0);
-export const freePoints = lv => Math.max(0, (lv - 1)*3 - Object.values(data.attr || {}).reduce((a, b) => a + b, 0));
+export const freePoints = lv => Math.max(0, attrPoints(lv) - Object.values(data.attr || {}).reduce((a, b) => a + b, 0));
 
 const RCOL = { comum:'#8b93a8', incomum:'#4fd66a', raro:'#3fa2ff', epico:'#b86cff', lendario:'#ffc23c' };
 const H = (tag, cls, ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids.filter(k => k !== null && k !== undefined && k !== false)); return n; };
@@ -42,7 +42,7 @@ const go = (k, v) => { view[k] = v; view.sel = null; view.marks.clear(); view.co
 export function visitMarket(){ view.marks.clear(); view.confirm = false; view.sel = null; openMarket(); }
 const coins = () => H('b', 'coins', art('coin'), data.coins.toLocaleString('pt-BR'));
 
-const STATS = [['atk','Ataque',''],['def','Defesa',''],['hp','Vida',''],['crit','Crítico','%'],['cdmg','Dano crítico','%'],['spd','Velocidade','%']];
+const STATS = [['atk','Ataque',''],['atkPct','Ataque','%'],['def','Defesa',''],['hp','Vida',''],['crit','Crítico','%'],['cdmg','Dano crítico','%'],['spd','Velocidade','%']];
 function itemThing(id, key, extra){
   const it = Items.info(id);
   return Object.assign({ key, id, name:it.nome, rarity:it.rarity, badge:it.lv > 1 ? it.lv : '', item:it }, extra);
@@ -107,6 +107,9 @@ function barEditor(){
 }
 
 /* ---------- pet ---------- */
+// o que a espécie faz, em uma frase
+const petPower = p => [p.sp && `${p.sp.nome}: ${short(p.spHit)} a cada ${p.sp.cd}s${p.sp.aoe ? ' (dividido entre os alvos)' : ''}`, p.dot && `Veneno: ${short(p.dotDps)} por segundo`,
+  p.taunt && `provoca ${p.taunt*100}% dos ataques`, p.slow && `monstros atacam ${p.slow*100}% mais devagar`, p.heal && `cura ${p.heal*100}% da sua vida a cada ${p.healCd}s`, p.move && `você anda ${p.move*100}% mais rápido`, p.loot && `+${p.loot*100}% de chance de item`].filter(Boolean).join(' · ');
 function whoTabs(){
   const p = G.pet();
   return tabs([['hero', `${data.name} · nível ${G.lvl()}`], ['pet', `${p.name} · nível ${petLevel().lv}`]], view.who, k => go('who', k));
@@ -130,19 +133,39 @@ function petScreen(b){
     [view.drop === 'pb' + k + id ? 'Jogar fora mesmo?' : 'Jogar fora', () => { if (view.drop !== 'pb' + k + id){ view.drop = 'pb' + k + id; return G.redraw(); } view.drop = null; bagIds.splice(k, 1); change(); }, 'danger']] }));
   const bar = (label, v, max, cls) => { const i = H('i'); i.style.width = Math.min(100, v/max*100) + '%'; return H('div', 'petbar ' + cls, H('small', '', label), H('span', '', i)); };
   const num = (label, v, cls) => H('div', cls, H('small', '', label), H('b', '', String(v)));
-  const attrs = [['for','Força','+2 de dano do pet por ponto','#ff8a4c'], ['vit','Vitalidade','+10 de vida do pet por ponto','#ff5c74']].map(([id, nome, desc, cor]) => {
-    const plus = G.btn('+', () => { if (!petFree()) return G.toast('Sem pontos. Suba o nível do pet.'); points()[id]++; G.play('click', .4); change(); }); if (!free) plus.classList.add('off');
+  const attrs = [['for','Força','+0,1% de preparo de dano por ponto','#ff8a4c'], ['vit','Vitalidade','+0,1% de preparo de vida por ponto','#ff5c74']].map(([id, nome, desc, cor]) => {
+    const plus = G.btn('+', () => { if (!petFree()) return G.toast('Sem pontos. Suba o nível do pet.'); if (points()[id] >= pointCap) return G.toast('No máximo'); points()[id]++; G.play('click', .4); change(); }); if (!free) plus.classList.add('off');
     const row = H('div', 'attr', H('div', '', H('b', '', nome), H('small', '', desc)), H('strong', '', String(points()[id])), plus); row.style.setProperty('--r', cor); return row; });
   const info = H('div', 'col',
     bar(p.down > 0 ? `Desmaiado: volta em ${Math.ceil(p.down)}s` : `Vida ${Math.round(p.cur)} / ${p.hp}`, p.cur, p.hp, 'vida'),
     bar(lv.need ? `Experiência ${lv.cur} / ${lv.need}` : 'Nível máximo', lv.need ? lv.cur : 1, lv.need || 1, 'xp'),
-    H('div', 'nums', num('DANO', p.dmg, 'a'), num('DEF', p.def + '%', 'd'), num('VIDA', p.hp, 'v'), num('CRÍT', p.crit + '%', 'c')),
-    H('p', 'pts', `${free} ponto(s) do pet · ganha 2 por nível`), ...attrs);
+    H('div', 'nums', num('GOLPE', short(p.autoHit), 'a'), num('DPS', short(p.dps), 'c'), num('DEF', short(p.df), 'd'), num('VIDA', short(p.hp), 'v')),
+    H('p', 'note', `${p.papel} · ${Math.round(p.p*100)}% do seu DPS com preparo completo · preparo: ${Math.round(p.prep.qd*100)}% dano, ${Math.round(p.prep.qh*100)}% vida`),
+    H('p', 'note', petPower(p)),
+    H('p', 'pts', `${free} ponto(s) do pet · 1 por nível até o 100`), ...attrs);
   const sel = [...bag, ...Object.values(eq)].find(t => t.key === view.sel);
   b.append(whoTabs(), H('div', 'rpg-cols',
     box(p.name, H('small', '', `fase ${p.stage + 1} de ${p.stages}`), info),
     box('Equipamento do pet', H('small', '', `bolsa ${bagIds.length}/20`), gear, grid('petbag', bag, 20), H('p', 'note', 'Monstros derrubam coleiras, peitorais, garras e amuletos para o seu pet.')),
     detail(sel, 'Toque numa peça para ver o que ela faz. Toque duas vezes para vestir.')), H('footer', 'rfoot', coins()));
+}
+
+/* ---------- forja ---------- */
+// melhora (+1 a +10) sem chance de quebrar; relíquia também pode subir de material até o do seu nível
+function forgeActions(id, set){
+  const it = Items.info(id); if (!Items.SLOTS[it.slot]) return [];
+  const out = [], junk = data.bag.map((x, k) => [Items.info(x), k]).filter(([x]) => x.slot === 'junk');
+  const pay = (c, make, msg) => () => {
+    if (data.coins < c.coins) return G.toast('Moedas insuficientes');
+    if (junk.length < c.junk) return G.toast(`Precisa de ${c.junk} material(is) de monstro na mochila (osso, gosma, pergaminho ou gema)`);
+    const used = new Set(junk.slice(0, c.junk).map(([, k]) => k));
+    data.coins -= c.coins; set(make(), used); save(); view.sel = null; G.play('coin', .6); G.toast(msg); G.refit(); G.redraw();
+  };
+  const label = c => `${c.coins} moedas${c.junk ? ` + ${c.junk} material` : ''}`;
+  if (it.up < UP_MAX){ const c = forgeCost(it.value, it.up); out.push([`Forjar +${it.up + 1} · ${label(c)}`, pay(c, () => Items.upgraded(id), 'Item melhorado!')]); }
+  const top = Items.relicTop(G.lvl());
+  if (it.art && top > it.mat){ const c = forgeCost(Items.info(Items.retier(id, top)).value, 0); out.push([`Subir material · ${c.coins} moedas`, pay({ coins:c.coins, junk:0 }, () => Items.retier(id, top), 'Relíquia renovada!')]); }
+  return out;
 }
 
 /* ---------- mochila ---------- */
@@ -154,10 +177,11 @@ export function openBag(){
     const lv = G.lvl();
     const bag = data.bag.map((id, k) => {
       const it = Items.info(id), wear = Items.SLOTS[it.slot], equip = () => G.equip(k);
-      return itemThing(id, 'bag' + k + id, { quick:wear ? equip : null, actions:[...(wear ? [[it.lv > lv ? `Precisa nível ${it.lv}` : 'Equipar', equip, 'primary', it.lv > lv]] : []),
+      const set = (next, used) => { data.bag[k] = next; data.bag = data.bag.filter((x, i) => !used.has(i)); };
+      return itemThing(id, 'bag' + k + id, { quick:wear ? equip : null, actions:[...(wear ? [[it.lv > lv ? `Precisa nível ${it.lv}` : 'Equipar', equip, 'primary', it.lv > lv]] : []), ...forgeActions(id, set),
         [view.drop === 'bag' + k + id ? 'Jogar fora mesmo?' : 'Jogar fora', () => { if (view.drop !== 'bag' + k + id){ view.drop = 'bag' + k + id; return G.redraw(); } view.drop = null; data.bag.splice(k, 1); save(); view.sel = null; G.redraw(); }, 'danger']] });
     });
-    const worn = {}; for (const s in Items.SLOTS) if (data.equip[s]) worn[s] = itemThing(data.equip[s], 'eq-' + s, { worn:true, quick:() => G.unequip(s), actions:[['Tirar', () => G.unequip(s)]] });
+    const worn = {}; for (const s in Items.SLOTS) if (data.equip[s]) worn[s] = itemThing(data.equip[s], 'eq-' + s, { worn:true, quick:() => G.unequip(s), actions:[['Tirar', () => G.unequip(s)], ...forgeActions(data.equip[s], (next, used) => { data.equip[s] = next; data.bag = data.bag.filter((x, i) => !used.has(i)); })] });
     const extra = supplies(false);
 
     let left;
@@ -166,15 +190,29 @@ export function openBag(){
       const doll = H('div', 'doll'); doll.append(img(G.portrait()));
       for (const s in Items.SLOTS){ const c = slot(worn[s], Items.SLOTS[s]); c.classList.add('s-' + s); doll.append(c); }
       const num = (label, v, cls) => H('div', cls, H('small', '', label), H('b', '', String(v)));
-      left = H('div', 'col', doll, H('div', 'nums', num('ATQUE', Math.round(16 + lv*1.6 + G.gear('atk')), 'a'), num('DEF', G.gear('def'), 'd'), num('VIDA', G.maxHp(), 'v'), num('CRÍT', Math.round(G.critChance()*100) + '%', 'c')));
+      const me = G.stats(), cat = G.category(), pct = x => Math.round(x*100) + '%';
+      left = H('div', 'col', doll, H('div', 'nums', num('ATAQUE', short(me.atk), 'a'), num('DEF', short(me.df), 'd'), num('VIDA', short(me.hp), 'v'), num('CRÍT', pct(me.crit), 'c')),
+        H('p', 'note', `Golpe médio ${short(perHit(me, cat))} · DPS ${short(dps(me, cat))} · Dano crítico ${pct(me.cm)}`),
+        H('p', 'note', `A defesa tira ${pct(reduction(me.df, lv))} do golpe de um monstro do seu nível (máximo total: 70%).`));
     } else {
-      const free = freePoints(lv);
-      left = H('div', 'col', H('p', 'pts', `${free} ponto(s) livres · você ganha 3 por nível`));
+      const free = freePoints(lv), now = combine(lv, { attr:data.attr });
+      left = H('div', 'col', H('p', 'pts', `${free} ponto(s) livres · 1 por nível até o 100`));
+      // o que um ponto a mais faria, com o equipamento atual
+      const show1 = (id, s) => id === 'for' ? `Ataque ${short(s.atk)}` : id === 'vit' ? `Vida ${short(s.hp)}` : id === 'des' ? `Crítico ${(s.crit*100).toFixed(1)}%` : `Sorte ${Math.round(s.luck*100)}%`;
+      const real = G.stats();
       for (const [id, a] of Object.entries(ATTRS)){
-        const n = data.attr?.[id] || 0, plus = G.btn('+', () => { if (!freePoints(lv)) return G.toast('Sem pontos livres. Suba de nível.'); if (id === 'sor' && n >= 30) return G.toast('Sorte já está no máximo'); data.attr = { ...data.attr, [id]:n + 1 }; save(); G.attrChanged(); G.redraw(); });
-        if (!free) plus.classList.add('off');
-        const row = H('div', 'attr', H('div', '', H('b', '', a.nome), H('small', '', a.desc)), H('strong', '', String(n)), plus); row.style.setProperty('--r', a.cor); left.append(row);
+        const n = data.attr?.[id] || 0, cap = ATTR_CAP[id];
+        const next = combine(lv, { attr:{ ...data.attr, [id]:n + 1 } });
+        const after = { atk:real.atk*next.atk/now.atk, hp:real.hp*next.hp/now.hp, crit:real.crit + next.crit - now.crit, luck:next.luck };
+        const plus = G.btn('+', () => { if (!freePoints(lv)) return G.toast('Sem pontos livres. Suba de nível.'); if (n >= cap) return G.toast(`${a.nome} já está no máximo (${cap})`); data.attr = { ...data.attr, [id]:n + 1 }; save(); G.attrChanged(); G.redraw(); });
+        if (!free || n >= cap) plus.classList.add('off');
+        const row = H('div', 'attr', H('div', '', H('b', '', a.nome), H('small', '', a.desc), H('small', '', n >= cap ? `${show1(id, real)} · no máximo` : `${show1(id, real)} → ${show1(id, after)}`)), H('strong', '', `${n}/${cap}`), plus); row.style.setProperty('--r', a.cor); left.append(row);
       }
+      const cost = respecCost(lv, data.respecs || 0);
+      left.append(G.btn(cost ? `Redistribuir pontos · ${cost} moedas` : 'Redistribuir pontos (a primeira é grátis)', () => {
+        if (view.drop !== 'respec'){ view.drop = 'respec'; return G.toast('Toque de novo para confirmar'); }
+        view.drop = null; if (data.coins < cost) return G.toast('Moedas insuficientes');
+        data.coins -= cost; data.attr = null; data.respecs = (data.respecs || 0) + 1; save(); G.attrChanged(); G.redraw(); }));
       left.dataset.scroll = 'attr';
     }
     const all = [...bag, ...Object.values(worn), ...extra], sel = all.find(t => t.key === view.sel);

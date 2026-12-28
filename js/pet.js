@@ -11,7 +11,6 @@ export const drawPet = () => { const k = Object.keys(PETS); return k[Math.floor(
 export const BORN = { cobra:'Nasceu uma cobrinha preta!', lobo:'Nasceu um lobinho!', leao:'Nasceu um leãozinho!', aguia:'Nasceu um filhote de águia!', dragao:'Nasceu um dragãozinho!', raposa:'Nasceu uma raposinha!', cervo:'Nasceu um filhote de cervo!', touro:'Nasceu um bezerro bravo!', cavalo:'Nasceu um potrinho!', husky:'Nasceu um filhote de husky!' };
 const LOOK = { lobo:['lobo'], leao:['leao'], aguia:['aguia'], dragao:['dragon'], raposa:['raposa'], cervo:['cervo'], touro:['touro'], cavalo:['cavalo'], husky:['husky'] };
 // força igual para todos: só o nível conta
-export const petStats = (lv, stage) => ({ hp:Math.round(90 + lv*11 + stage*15), dmg:Math.round(9 + lv*2 + stage*3) });
 
 class Beast {
   constructor(kind, stage){
