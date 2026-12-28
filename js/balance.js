@@ -63,8 +63,8 @@ export const catOf = (base, style) => style === 'bow' ? 'arco' : style === 'magi
 export const GUARD = .25;                                  // corpo a corpo toma 25% menos
 export const BLOCK = .75, SHIELD_POTION = .4, DR_CAP = .70;
 export const SPLASH = { cajado:{ r:2.4, f:.7, big:3.2 }, varinha:{ r:1.4, f:.5, big:2.4 } };
-export const PIERCE = [1, .9, .8, .7];                         // flecha atravessa até 3
-export const VOLLEY = { every:1, angle:.2, arrows:5, slow:.45, slowTime:1.2 };     // a cada 3º tiro saem 3 flechas
+export const PIERCE = [1, .9, .8, .7];                         // flecha atravessa até 4 monstros
+export const VOLLEY = { every:1, angle:.2, arrows:5, slow:.45, slowTime:1.2 };     // todo tiro sai em leque de 5 flechas
 export const rate = c => sum(CAT[c].w)/sum(CAT[c].cyc);
 export const critAvg = h => 1 + h.crit*(h.cm - 1);
 

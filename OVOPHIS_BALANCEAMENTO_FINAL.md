@@ -9,7 +9,7 @@ Todas as fórmulas novas estão em `js/balance.js`. As tabelas abaixo são gerad
 - **Nível sem limite** (antes parava no 100). Depois do 100 ataque, vida e defesa sobem um pouco a cada nível.
 - **Nível 100 (uma vez só):** +10% de força, habilidade *Fúria Ovophis* (precisa colocar na barra), título “Lenda” e aura. A cada 25 níveis o número da Lenda sobe.
 - **Pet no 100:** aura dourada. Sem bônus extra de força.
-- **Pet:** o botão chama e recolhe; golpes e habilidade saem sozinhos. Cada espécie tem papel (dano, área, defesa, suporte) e fica entre 18% e 35% do seu dano por segundo. Habilidade em área divide o dano entre os alvos.
+- **Pet:** o botão chama e recolhe; golpes e habilidade saem sozinhos. Cada espécie tem papel (dano, área, defesa, suporte) e, com o preparo completo (peças e pontos), vale de 18% a 35% do seu dano por segundo; sem preparo, menos. Habilidade em área divide o dano entre os alvos.
 - **Armas:** golpe e dano por segundo aparecem separados. Arma rápida ou lenta não muda o DPS.
 - **Arco:** leque de 5 flechas (um monstro só leva uma), atravessa até 4 e deixa o alvo lento por 1,2 s. Coeficiente do arco: 1,20.
 - **Magia:** estoura em área.
