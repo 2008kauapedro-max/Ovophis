@@ -9,7 +9,7 @@ const NOMES = { deitado:'celular deitado', empe:'celular em pé', pc:'computador
 // [distância da esquerda (+) ou da direita (-), distância do topo (+) ou de baixo (-)] em pixels
 const DEF = {
   deitado:{ skills:['c',-34], prone:[-228,-118], status:[118,36], minimap:[-46,50], menu:[-156,26], joy:[100,-80], atk:[-60,-62], skill:[-136,-40], dodge:[-46,-138], potion:[-122,-102], use:[-240,-42], jump:[-196,-92], block:[-100,-184], chat:[34,152], crouch:[-164,-138], run:[-42,-214], ride:[-46,-286], flyup:[-46,-214], flydown:[-46,-140], tracker:[92,104] },
-  empe:   { skills:['c',-308], prone:[-230,-112], status:[112,36], minimap:[-46,50], menu:[-70,120], joy:[76,-96], atk:[-52,-80], skill:[-122,-50], dodge:[-44,-156], potion:[-112,-122], use:[-70,-288], jump:[-46,-222], block:[-106,-192], chat:[34,158], crouch:[-166,-218], run:[-44,-286], ride:[-44,-348], flyup:[-44,-232], flydown:[-44,-160], tracker:[92,112] },
+  empe:   { skills:['c',-308], prone:[-230,-112], status:[112,36], minimap:[-46,50], menu:[-70,120], joy:[76,-96], atk:[-52,-80], skill:[-122,-50], dodge:[-44,-156], potion:[-112,-122], use:[-70,-288], jump:[-46,-222], block:[-106,-192], chat:[34,158], crouch:[-166,-218], run:[44,-206], ride:[-44,-378], flyup:[-44,-232], flydown:[-44,-160], tracker:[92,112] },
   pc:     { skills:['c',-42], prone:[-720,-70], status:[150,48], minimap:[-107,122], menu:[-314,36], joy:[120,-110], atk:[-90,-70], skill:[-90,-70], dodge:[-180,-70], potion:[-270,-70], use:[-90,-175], jump:[-360,-70], block:[-540,-70], chat:[40,184], crouch:[-630,-70], run:[-450,-70], ride:[-70,-270], flyup:[-70,-370], flydown:[-160,-370], tracker:[118,138] },
 };
 let layout = {}, editing = false, draft = null, selected = null, backup = null;

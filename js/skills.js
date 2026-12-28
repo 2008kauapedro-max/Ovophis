@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { glow, ground } from './world.js';
 import { svg } from './icons.js';
+import { data } from './save.js';
 import { slashCard, vortex, blast, greyFlash } from './fx.js';
 
 export const SKILLS = [
@@ -84,8 +85,26 @@ const RUN = {
     });
   },
 };
+// ---------- barra de baixo: 8 espaços que o jogador monta ---------- */
+export const BAR_SIZE = 8;
+const DEFAULT_BAR = [...SKILLS.map(k => k.id), 'pot:heal', 'pot:speed', 'pet'];
+export const barSlots = () => { if (!Array.isArray(data.bar)) data.bar = [...DEFAULT_BAR]; while (data.bar.length < BAR_SIZE) data.bar.push(null); return data.bar; };
+// o que dá para colocar na barra
+export function barChoices(){
+  return [...SKILLS.map(k => barThing(k.id)), ...Object.keys(G.POTS).map(k => barThing('pot:' + k)), barThing('pet'), barThing('mount')];
+}
+export function barThing(id){
+  if (!id) return null;
+  const skill = SKILLS.find(k => k.id === id);
+  if (skill) return { id, nome:skill.nome, cor:skill.cor, svg:skill.ico, skill };
+  if (id.startsWith('pot:')){ const k = id.slice(4), p = G.POTS[k]; return p ? { id, nome:p.nome, cor:'#ff6b7d', img:G.potImg(k), count:G.potCount(k) } : null; }
+  if (id === 'pet') return { id, nome:'Pet: atacar / voltar', cor:'#ffd666', svg:'pet' };
+  if (id === 'mount') return { id, nome:'Montar / descer', cor:'#c07bff', svg:'boots' };
+  return null;
+}
 export function useSkill(i){
-  const s = SKILLS[i]; if (!s || !G.canAct()) return;
+  const id = barSlots()[i], t = barThing(id); if (!t || !G.canAct()) return;
+  const s = t.skill; if (!s) return G.useItem(id);
   if (G.lvl() < s.lv) return G.toast(`${s.nome} libera no nível ${s.lv}`);
   if (cool[s.id] > 0) return G.toast(`${s.nome}: ${Math.ceil(cool[s.id])}s`);
   const P = G.P, hero = G.hero(); if (P.slam || P.land) return;
@@ -97,16 +116,22 @@ export function updateSkills(dt){
   for (let i = later.length - 1; i >= 0; i--) if ((later[i].t -= dt) <= 0){ const [o] = later.splice(i, 1); if (!G.hero().dead) o.fn(); }
   for (let i = fx.length - 1; i >= 0; i--){ const f = fx[i]; f.life -= dt; if (f.life <= 0){ drop(f.obj); fx.splice(i, 1); } else f.step(1 - f.life/f.max); }
 }
+let drawn = '';
 export function skillHud(){
-  if (!box) return; const lv = G.lvl();
-  SKILLS.forEach((s, i) => {
-    const b = box.children[i], locked = lv < s.lv, c = Math.max(0, cool[s.id] || 0), u = b.querySelector('u'), tx = locked ? 'Nv ' + s.lv : c > .05 ? String(Math.ceil(c)) : '';
-    b.classList.toggle('locked', locked); u.style.setProperty('--cd', locked ? '100%' : c/s.cd*100 + '%'); if (u.textContent !== tx) u.textContent = tx;
+  if (!box) return; const lv = G.lvl(), bar = barSlots(), sign = bar.join(',');
+  if (sign !== drawn){
+    drawn = sign;
+    box.innerHTML = bar.map((id, i) => { const t = barThing(id); return `<button class="skill${t ? '' : ' vazia'}" data-i="${i}" aria-label="${t ? t.nome : 'Espaço vazio'}" title="${t ? t.nome : ''}" style="--c:${t ? t.cor : '#555'}">${t ? (t.img ? `<img alt="" src="${t.img}">` : svg(t.svg)) : ''}<kbd></kbd><em></em><u></u></button>`; }).join('');
+  }
+  bar.forEach((id, i) => {
+    const b = box.children[i], t = barThing(id), s = t?.skill, locked = !!s && lv < s.lv, c = s ? Math.max(0, cool[s.id] || 0) : t?.img ? Math.max(0, G.P.potCd || 0) : 0;
+    const u = b.querySelector('u'), tx = locked ? 'Nv ' + s.lv : c > .05 ? String(Math.ceil(c)) : '', n = t?.img ? String(t.count) : '';
+    b.classList.toggle('locked', locked); b.classList.toggle('sem', t?.img && !t.count || false); u.style.setProperty('--cd', locked ? '100%' : c ? c/(s ? s.cd : G.potCdMax)*100 + '%' : '0%'); if (u.textContent !== tx) u.textContent = tx;
+    const em = b.querySelector('em'); if (em.textContent !== n) em.textContent = n;
     const key = G.keyLabel('sk' + (i+1)); if (b.querySelector('kbd').textContent !== key) b.querySelector('kbd').textContent = key;
   });
 }
 export function initSkills(ctx){
-  G = ctx; box = document.getElementById('skillbar');
-  box.innerHTML = SKILLS.map((s, i) => `<button class="skill" data-i="${i}" aria-label="${s.nome}" title="${s.nome}" style="--c:${s.cor}">${svg(s.ico)}<kbd></kbd><u></u></button>`).join('');
+  G = ctx; box = document.getElementById('skillbar'); drawn = '';
   box.addEventListener('pointerdown', e => { const b = e.target.closest('.skill'); if (!b || G.editing()) return; e.preventDefault(); e.stopPropagation(); useSkill(+b.dataset.i); });
 }

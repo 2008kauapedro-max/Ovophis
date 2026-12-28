@@ -2,6 +2,7 @@
 import * as Items from './items.js';
 import { data, save } from './save.js';
 import { svg } from './icons.js';
+import { PET_SLOTS, PET_STATS, petItem, petLevel, petFree, points, worn as petWorn } from './petgear.js';
 
 let G = null;   // o que o jogo empresta
 export const initInv = x => G = x;
@@ -19,7 +20,7 @@ const RCOL = { comum:'#8b93a8', incomum:'#4fd66a', raro:'#3fa2ff', epico:'#b86cf
 const H = (tag, cls, ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids.filter(k => k !== null && k !== undefined && k !== false)); return n; };
 const art = name => { const t = document.createElement('template'); t.innerHTML = svg(name, 'slot-svg'); return t.content.firstChild; };
 const img = (src, filter) => { const i = H('img'); i.src = src; i.alt = ''; i.draggable = false; if (filter) i.style.filter = filter; return i; };
-const view = { bag:'equip', shop:'buy', cat:'arte', mat:0, rar:0, sel:null, marks:new Map(), confirm:false };
+const view = { who:'hero', slot:0, bag:'equip', shop:'buy', cat:'arte', mat:0, rar:0, sel:null, marks:new Map(), confirm:false };
 let scroll = {};
 
 /* ---------- peças ---------- */
@@ -91,11 +92,65 @@ function supplies(forShop){
   return out;
 }
 
+/* ---------- barra de atalhos ---------- */
+function barEditor(){
+  const bar = G.bar(), col = H('div', 'col baredit');
+  const face = t => t ? (t.img ? img(t.img) : art(t.svg)) : null;
+  const cell = (t, on, fn, label) => { const b = H('button', 'slot' + (on ? ' on' : ''), face(t), label ? H('i', '', label) : null); b.style.setProperty('--r', t?.cor || '#666'); b.setAttribute('aria-label', t ? t.nome : 'Espaço vazio'); b.title = t ? t.nome : ''; b.onclick = fn; return b; };
+  const row = H('div', 'slots barra'); bar.forEach((id, i) => row.append(cell(G.barThing(id), view.slot === i, () => { view.slot = i; G.play('click', .4); G.redraw(); }, String(i + 1))));
+  const put = id => { const at = bar.indexOf(id); if (at >= 0) bar[at] = bar[view.slot]; bar[view.slot] = id; save(); view.slot = Math.min(bar.length - 1, view.slot + 1); G.play('pickup', .5); G.redraw(); };
+  const all = H('div', 'choices'); for (const t of G.barChoices()) all.append(H('button', 'choice' + (bar.includes(t.id) ? ' usado' : ''), face(t), H('span', '', t.nome)));
+  [...all.children].forEach((b, i) => { const t = G.barChoices()[i]; b.style.setProperty('--r', t.cor); b.onclick = () => put(t.id); });
+  const clear = G.btn('Esvaziar o espaço ' + (view.slot + 1), () => { bar[view.slot] = null; save(); G.redraw(); });
+  col.append(H('p', 'note', 'Toque num espaço da barra e depois no que quer colocar nele.'), row, all, clear);
+  return col;
+}
+
+/* ---------- pet ---------- */
+function whoTabs(){
+  const p = G.pet();
+  return tabs([['hero', `${data.name} · nível ${G.lvl()}`], ['pet', `${p.name} · nível ${petLevel().lv}`]], view.who, k => go('who', k));
+}
+function petThing(id, key, extra){
+  const it = petItem(id);
+  return Object.assign({ key, svg:it.ico, name:it.nome, rarity:it.rarity, pet:it, sub:`${it.rarity} · ${PET_SLOTS[it.slot].nome} de pet`,
+    lines:[Object.entries(PET_STATS).filter(([k]) => it[k]).map(([k, [n, u]]) => `${n} +${it[k]}${u}`).join(' · ')] }, extra);
+}
+function petScreen(b){
+  const p = G.pet(), lv = petLevel(), on = petWorn(), bagIds = data.petBag || (data.petBag = []), free = petFree();
+  const change = () => { save(); view.sel = null; G.petChanged(); G.redraw(); };
+  const equip = k => { const id = bagIds[k], it = petItem(id), old = on[it.slot]; bagIds.splice(k, 1); if (old) bagIds.push(old); on[it.slot] = id; G.play('pickup', .6); change(); };
+  const unequip = s => { if (bagIds.length >= 20) return G.toast('Bolsa do pet cheia'); bagIds.push(on[s]); delete on[s]; change(); };
+  const gear = H('div', 'slots petgear'), eq = {};
+  for (const [s, def] of Object.entries(PET_SLOTS)){
+    if (on[s]) eq[s] = petThing(on[s], 'pet-' + s, { quick:() => unequip(s), actions:[['Tirar', () => unequip(s)]] });
+    gear.append(H('div', 'col', slot(eq[s]), H('small', '', def.nome)));
+  }
+  const bag = bagIds.map((id, k) => petThing(id, 'pb' + k + id, { quick:() => equip(k), actions:[['Equipar no pet', () => equip(k), 'primary'],
+    [view.drop === 'pb' + k + id ? 'Jogar fora mesmo?' : 'Jogar fora', () => { if (view.drop !== 'pb' + k + id){ view.drop = 'pb' + k + id; return G.redraw(); } view.drop = null; bagIds.splice(k, 1); change(); }, 'danger']] }));
+  const bar = (label, v, max, cls) => { const i = H('i'); i.style.width = Math.min(100, v/max*100) + '%'; return H('div', 'petbar ' + cls, H('small', '', label), H('span', '', i)); };
+  const num = (label, v, cls) => H('div', cls, H('small', '', label), H('b', '', String(v)));
+  const attrs = [['for','Força','+2 de dano do pet por ponto','#ff8a4c'], ['vit','Vitalidade','+10 de vida do pet por ponto','#ff5c74']].map(([id, nome, desc, cor]) => {
+    const plus = G.btn('+', () => { if (!petFree()) return G.toast('Sem pontos. Suba o nível do pet.'); points()[id]++; G.play('click', .4); change(); }); if (!free) plus.classList.add('off');
+    const row = H('div', 'attr', H('div', '', H('b', '', nome), H('small', '', desc)), H('strong', '', String(points()[id])), plus); row.style.setProperty('--r', cor); return row; });
+  const info = H('div', 'col',
+    bar(p.down > 0 ? `Desmaiado: volta em ${Math.ceil(p.down)}s` : `Vida ${Math.round(p.cur)} / ${p.hp}`, p.cur, p.hp, 'vida'),
+    bar(lv.need ? `Experiência ${lv.cur} / ${lv.need}` : 'Nível máximo', lv.need ? lv.cur : 1, lv.need || 1, 'xp'),
+    H('div', 'nums', num('DANO', p.dmg, 'a'), num('DEF', p.def + '%', 'd'), num('VIDA', p.hp, 'v'), num('CRÍT', p.crit + '%', 'c')),
+    H('p', 'pts', `${free} ponto(s) do pet · ganha 2 por nível`), ...attrs);
+  const sel = [...bag, ...Object.values(eq)].find(t => t.key === view.sel);
+  b.append(whoTabs(), H('div', 'rpg-cols',
+    box(p.name, H('small', '', `fase ${p.stage + 1} de ${p.stages}`), info),
+    box('Equipamento do pet', H('small', '', `bolsa ${bagIds.length}/20`), gear, grid('petbag', bag, 20), H('p', 'note', 'Monstros derrubam coleiras, peitorais, garras e amuletos para o seu pet.')),
+    detail(sel, 'Toque numa peça para ver o que ela faz. Toque duas vezes para vestir.')), H('footer', 'rfoot', coins()));
+}
+
 /* ---------- mochila ---------- */
 export function openBag(){
   if (G.dead()) return;
   G.current = openBag;
   show('Inventário', b => {
+    if (view.who === 'pet') return petScreen(b);
     const lv = G.lvl();
     const bag = data.bag.map((id, k) => {
       const it = Items.info(id), wear = Items.SLOTS[it.slot], equip = () => G.equip(k);
@@ -106,7 +161,8 @@ export function openBag(){
     const extra = supplies(false);
 
     let left;
-    if (view.bag === 'equip'){
+    if (view.bag === 'bar') left = barEditor();
+    else if (view.bag === 'equip'){
       const doll = H('div', 'doll'); doll.append(img(G.portrait()));
       for (const s in Items.SLOTS){ const c = slot(worn[s], Items.SLOTS[s]); c.classList.add('s-' + s); doll.append(c); }
       const num = (label, v, cls) => H('div', cls, H('small', '', label), H('b', '', String(v)));
@@ -122,8 +178,8 @@ export function openBag(){
       left.dataset.scroll = 'attr';
     }
     const all = [...bag, ...Object.values(worn), ...extra], sel = all.find(t => t.key === view.sel);
-    b.append(H('div', 'rpg-cols',
-      box('Personagem', H('small', '', `${data.name} · nível ${lv}`), tabs([['equip','Equipamento'],['attr', 'Atributos' + (freePoints(lv) ? ` (${freePoints(lv)})` : '')]], view.bag, k => go('bag', k)), left),
+    b.append(whoTabs(), H('div', 'rpg-cols',
+      box('Personagem', H('small', '', `${data.name} · nível ${lv}`), tabs([['equip','Equipamento'],['attr', 'Atributos' + (freePoints(lv) ? ` (${freePoints(lv)})` : '')], ['bar','Barra']], view.bag, k => go('bag', k)), left),
       box('Bolsa', H('small', '', `${data.bag.length}/20`), grid('bag', bag, 20), extra.length ? grid('sup', extra, 0, 'sup') : null, H('p', 'note', 'Se morrer fora da cidade, perde o que não estiver no corpo.')),
       detail(sel, 'Toque num item para ver os detalhes. Toque duas vezes para equipar.')), H('footer', 'rfoot', coins()));
   });

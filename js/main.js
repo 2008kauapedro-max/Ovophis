@@ -21,9 +21,10 @@ import { partImage, heroImage } from './thumbs.js';
 import { sentir } from './passagens.js';
 import { setFxAmount, fxCount, initFx, burst, streak, impact, sparks, hitFlash, dome, makeTrail, greyFlash, updateFx } from './fx.js';
 import { COMBO_TIME, HIT_AT } from './poses.js';
-import { initSkills, useSkill, updateSkills, skillHud, resetSkills, arc as slashArc, SKILLS } from './skills.js';
+import { initSkills, useSkill, updateSkills, skillHud, resetSkills, arc as slashArc, SKILLS, barSlots, barChoices, barThing, BAR_SIZE } from './skills.js';
 import { initInv, openBag, openBank, visitMarket, attrBonus } from './invui.js';
 import { data, save, wipe, TEST } from './save.js';
+import { petItem, petLoot, petBonus, petLevel } from './petgear.js';
 import { RIDE_DRAGON, DRAGON_NEWS } from './dragon.js';
 import { setupTest } from './teste.js';
 import { celebrate } from './celebrate.js';
@@ -154,7 +155,10 @@ function petIcons(){ const k = PETS[data.petKind] ? data.petKind : 'cobra', face
 // vida do pet e o que ele está fazendo
 const pet = { hp:100, max:100, down:0, fight:false, target:null, cd:0, a:0 };
 const petAlive = () => pet.down <= 0;
-function petReset(){ pet.max = petStats(lvl(), stageOf(petXp())).hp; pet.hp = pet.max; pet.down = 0; pet.fight = false; pet.target = null; }
+// força do pet: nível dele, fase, pontos e peças
+function petNow(){ const b = petBonus(), s = petStats(petLevel().lv, stageOf(petXp())); return { hp:s.hp + b.hp, dmg:s.dmg + b.dmg, def:b.def, crit:b.crit }; }
+const petHit = () => { const n = petNow(); return Math.random()*100 < n.crit ? n.dmg*1.6 : n.dmg; };
+function petReset(){ pet.max = petNow().hp; pet.hp = pet.max; pet.down = 0; pet.fight = false; pet.target = null; }
 function petCommand(){
   if (!canAct()) return;
   if (pet.fight){ pet.fight = false; pet.target = null; toast('Seu pet voltou pra perto de você'); return play('click', .5); }
@@ -164,11 +168,11 @@ function petCommand(){
   if (P.skillCd <= 0){ P.skillCd = 5; snake.attack({ x:e.x, z:e.z }); petSound(data.petKind, 'atk', 1, .5);
     const ult = (P.uses = (P.uses || 0) + 1) % 3 === 0;
     if (ult){ shake(.6); play('boom', .7); greyFlash(); dust.puff(e.x, e.z, 14, 1.2, .3); float(e.x, 3.2, e.z, 'Golpe especial!', '#ffd23e'); }
-    P.hitQueue.push({ t:.3, dmg:(25 + lvl()*3 + stageOf(petXp())*6)*(ult ? 2.5 : 1), target:e, pet:true }); }
+    P.hitQueue.push({ t:.3, dmg:(25 + petLevel().lv*3 + stageOf(petXp())*6 + petBonus().dmg)*(ult ? 2.5 : 1), target:e, pet:true }); }
 }
 function petHurt(dmg, from){
   if (!petAlive()) return;
-  dmg *= .7; pet.hp -= dmg; float(snake.pos.x, 1.8, snake.pos.z, '-' + Math.round(dmg), '#ff9a5c');
+  dmg *= .7*(1 - petBonus().def/100); pet.hp -= dmg; float(snake.pos.x, 1.8, snake.pos.z, '-' + Math.round(dmg), '#ff9a5c');
   if (pet.hp > 0) return;
   pet.hp = 0; pet.down = 20; pet.fight = false; pet.target = null; toast('Seu pet desmaiou! Volta em 20 segundos.'); play('lose', .4);
 }
@@ -189,7 +193,7 @@ function touchDown(){
 }
 const lift = { up:false, down:false };
 function updatePet(dt, t){
-  pet.max = petStats(lvl(), stageOf(petXp())).hp;
+  pet.max = petNow().hp;
   if (pet.down > 0){ pet.down -= dt; if (pet.down <= 0){ pet.hp = pet.max*.6; toast('Seu pet acordou'); } }
   let goal = null;
   if (pet.fight){
@@ -197,7 +201,7 @@ function updatePet(dt, t){
     if (!e || e.gone || !enemies.includes(e) || Math.hypot(e.x-P.pos.x, e.z-P.pos.z) > 22) e = pet.target = nearest(12) || null;
     if (!e) pet.fight = false;
     else { pet.a += dt*1.6; const r = e.r + .9 + snake.size + (snake.saddle ? snake.h*.4 : 0); goal = { x:e.x + Math.sin(pet.a)*r, z:e.z + Math.cos(pet.a)*r };
-      if ((pet.cd -= dt) <= 0 && Math.hypot(e.x-snake.pos.x, e.z-snake.pos.z) < e.r + 2.4 + snake.size*3 + (snake.saddle ? snake.h*.5 : 0)){ pet.cd = 1.4; snake.attack({ x:e.x, z:e.z }); petSound(data.petKind, 'atk', .8, 1.1); P.hitQueue.push({ t:.2, dmg:petStats(lvl(), stageOf(petXp())).dmg, target:e, pet:true }); } }
+      if ((pet.cd -= dt) <= 0 && Math.hypot(e.x-snake.pos.x, e.z-snake.pos.z) < e.r + 2.4 + snake.size*3 + (snake.saddle ? snake.h*.5 : 0)){ pet.cd = 1.4; snake.attack({ x:e.x, z:e.z }); petSound(data.petKind, 'atk', .8, 1.1); P.hitQueue.push({ t:.2, dmg:petHit(), target:e, pet:true }); } }
   } else if (petAlive()) pet.hp = Math.min(pet.max, pet.hp + dt*pet.max*(enemies.some(e => !e.gone && e.aggro > 0) ? .02 : .12));
   if (P.riding && (!petAlive() || hero.dead)) mount(false);
   if (P.riding){ const ahead = snake.anim ? 0 : Math.min(2, snake.length*.24); snake.ridden = true; goal = { x:P.pos.x + Math.sin(P.face)*ahead, z:P.pos.z + Math.cos(P.face)*ahead };
@@ -695,15 +699,18 @@ function openArc(){
   // o arco abre para o lado que tem espaço na tela
   const mid = Math.atan2(innerHeight*.42 - cy, innerWidth/2 - cx);
   arc.open = true; arc.dx = arc.dy = 0; arc.pick = data.potSel || 'heal'; arc.cx = cx; arc.cy = cy; box.replaceChildren(); box.classList.remove('hidden');
-  arc.list = keysList.map((k, i) => { const a = mid + (i - (keysList.length-1)/2)*.62, x = Math.cos(a)*92, y = Math.sin(a)*92, n = document.createElement('div');
-    n.style.left = cx + x + 'px'; n.style.top = cy + y + 'px';
-    const img = el('img'); img.src = Items.icon(potIcon(k)); n.append(img, el('b', 'x' + potCount(k)), el('small', POTS[k].nome.replace('Poção de ', ''))); box.append(n); return { k, a, n }; });
+  // as opções ficam numa fileira bem acima do botão, sem uma cobrir a outra
+  const GAP = Math.min(82, (innerWidth - 24)/keysList.length), wide = GAP*(keysList.length - 1);
+  const left = THREE.MathUtils.clamp(cx - wide/2, GAP/2 + 4, innerWidth - wide - GAP/2 - 4), top = Math.max(70, cy - 170);
+  arc.list = keysList.map((k, i) => { const x = left + i*GAP, n = document.createElement('div');
+    n.style.left = x + 'px'; n.style.top = top + 'px';
+    const img = el('img'); img.src = Items.icon(potIcon(k)); n.append(img, el('b', 'x' + potCount(k)), el('small', POTS[k].nome.replace('Poção de ', ''))); box.append(n); return { k, x, y:top, n }; });
   $('b-pot').classList.add('big'); markArc(); play('click', .4);
 }
 function markArc(){ for (const o of arc.list) o.n.classList.toggle('on', o.k === arc.pick); }
 function aimArc(dx, dy){
-  if (Math.hypot(dx,dy) < 22) return;
-  const a = Math.atan2(dy,dx), gap = o => Math.abs(Math.atan2(Math.sin(a-o.a), Math.cos(a-o.a)));
+  if (Math.hypot(dx,dy) < 26) return;
+  const px = arc.cx + dx, py = arc.cy + dy, gap = o => Math.hypot(o.x - px, (o.y - py)*.35);
   arc.pick = arc.list.reduce((b, o) => gap(o) < gap(b) ? o : b).k; markArc();
 }
 function closeArc(){ arc.open = false; $('arc').classList.add('hidden'); $('b-pot').classList.remove('big'); }
@@ -712,9 +719,9 @@ function potUp(){
   if (!arc.open) return;
   data.potSel = arc.pick; save(); closeArc(); hudT = 0; toast(`${POTS[arc.pick].nome} selecionada`);
 }
-function potion(){
+function potion(kind){
   if (!canAct()) return;
-  const k = POTS[data.potSel] ? data.potSel : 'heal';
+  const k = POTS[kind] ? kind : POTS[data.potSel] ? data.potSel : 'heal';
   if (potCount(k) <= 0) return toast(`Sem ${POTS[k].nome.toLowerCase()}. Compre no mercado.`);
   if (k === 'heal' && P.hp >= P.maxHp) return toast('Vida já está cheia');
   if (P.potCd > 0) return toast(`Poção recarregando: ${Math.ceil(P.potCd)}s`);
@@ -783,6 +790,8 @@ function slay(e, left, by = [], quiet = false){
   dropAt(e.x, e.z, { essence:e.xp });
   if (e.boss) dropAt(e.x+1, e.z, { item:Items.loot(e.lv, true) });
   else if (Math.random() < (e.lv < 8 ? .28 : .42)*(1 + Math.min(30, gear('luck'))/100)) dropAt(e.x+.8, e.z+.4, { item:Items.loot(e.lv) });
+  // peça para o pet
+  if (e.boss || Math.random() < .16*(1 + Math.min(30, gear('luck'))/100)) dropAt(e.x-.8, e.z-.4, { pet:petLoot(e.lv, e.boss) });
   save();
 }
 function campClear(d){
@@ -791,11 +800,12 @@ function campClear(d){
   quest('dungeon', d.id); toast(`${d.nome} limpa!`); gained(`+${coins} moedas`, '#ffd666'); play('win', .9);
 }
 function dropAt(x, z, what){
-  const color = what.essence ? 0xc07bff : Items.RARS[Items.info(what.item).rar].color;
+  const color = what.essence ? 0xc07bff : what.pet ? Items.RARS[petItem(what.pet).rar]?.color ?? 0xffc23c : Items.RARS[Items.info(what.item).rar].color;
   const free = { x, z }; unstick(free, .5); ({ x, z } = free);
   const obj = new THREE.Group();
   let gem;
   if (what.essence) gem = new THREE.Mesh(shared('gem', () => new THREE.OctahedronGeometry(.3)), paint(color));
+  else if (what.pet) gem = new THREE.Mesh(shared('petgem', () => new THREE.TorusGeometry(.26, .09, 8, 18)), paint(color));
   else { gem = Items.model(what.item); const box = new THREE.Box3().setFromObject(gem), size = box.getSize(new THREE.Vector3()), k = .8/Math.max(size.x, size.y, size.z);
     gem.scale.setScalar(k); gem.position.copy(box.getCenter(new THREE.Vector3())).multiplyScalar(-k); }
   obj.add(gem, glow(color, 1.8)); obj.position.set(x, ground(x,z)+.7, z); scene.add(obj);
@@ -817,6 +827,9 @@ function gained(text, color){
 function collect(d){
   if (d.what.essence){
     feed(d.what.essence);
+  } else if (d.what.pet){
+    data.petBag ||= []; if (data.petBag.length >= 20) return false;
+    data.petBag.push(d.what.pet); const it = petItem(d.what.pet); gained(it.nome + ' (pet)', PET_RCOL[it.rarity]); play('pickup', .6);
   } else {
     if (data.bag.length >= 20){ return false; }
     data.bag.push(d.what.item); const it = Items.info(d.what.item); gained(it.nome, '#' + new THREE.Color(Items.RARS[it.rar].color).getHexString()); play('pickup', .6);
@@ -900,9 +913,12 @@ function equip(k){
   const old = data.equip[it.slot]; data.bag.splice(k, 1); if (old) data.bag.push(old); data.equip[it.slot] = id; refit(); play('pickup', .6); openBag();
 }
 function unequip(slot){ if (data.bag.length >= 20) return toast('Mochila cheia'); data.bag.push(data.equip[slot]); delete data.equip[slot]; refit(); openBag(); }
+const PET_RCOL = { comum:'#8b93a8', incomum:'#4fd66a', raro:'#3fa2ff', epico:'#b86cff', lendario:'#ffc23c' };
 const invCtx = { openModal, btn, toast, play, lvl, gear, maxHp, equip, unequip, POTS, POT_MAX, potPrice, potCount, potAdd, BANDAGE,
   dead:() => hero.dead, critChance:() => critChance(), portrait:() => heroImage(data.look, data.equip),
   attrChanged:() => { const before = P.maxHp; P.maxHp = maxHp(); P.hp = Math.min(P.maxHp, P.hp + Math.max(0, P.maxHp - before)); hudT = 0; },
+  bar:barSlots, barChoices, barThing, pet:() => ({ kind:data.petKind, name:PETS[data.petKind] || 'Pet', stage:stageOf(petXp()), stages:STAGES.length, cur:pet.hp, down:pet.down, ...petNow() }),
+  petChanged:() => { pet.max = petNow().hp; pet.hp = Math.min(pet.hp, pet.max); hudT = 0; },
   redraw:() => invCtx.current?.() };
 let testSeen = null;
 if (TEST) setupTest({ data, el, btn, toast, openModal:(...a) => { testSeen = { lv:lvl(), stage:stageOf(petXp()), kind:data.petKind }; openModal(...a); }, PETS, opened:new Set(), changed:() => {
@@ -913,7 +929,8 @@ if (TEST) setupTest({ data, el, btn, toast, openModal:(...a) => { testSeen = { l
   if (was && testSeen.lv > was.lv){ closeModal(); celebrateLevel(was.lv); }
   petReset(); hudT = 0; save(); return up || !!was && testSeen.lv > was.lv; } });
 initInv(invCtx);
-initSkills({ P, scene, canAct, lvl, toast, play, shake, dust, damage:(e, d) => damageEnemy(e, d), shoot:cast, enemies:() => enemies, hero:() => hero, editing:isEditing,
+initSkills({ POTS, potCount, potCdMax:POT_CD, potImg:k => Items.icon(potIcon(k)),
+  useItem:id => { if (id.startsWith('pot:')) return potion(id.slice(4)); if (id === 'pet') return petCommand(); if (id === 'mount') return toggleMount(); }, P, scene, canAct, lvl, toast, play, shake, dust, damage:(e, d) => damageEnemy(e, d), shoot:cast, enemies:() => enemies, hero:() => hero, editing:isEditing,
   keyLabel:id => touch ? '' : keyName(KEYS[id]), stand:() => { if (P.crouch) setCrouch(false); if (P.prone) setProne(false); },
   aim:() => { const e = nearest(9); if (e) P.face = Math.atan2(e.x-P.pos.x, e.z-P.pos.z); else if (!touch) P.face = yaw; },
   damageBase:() => (16 + lvl()*1.6 + stageOf(petXp())*2 + gear('atk'))*(buff('power') ? 1.3 : 1) });
@@ -1057,7 +1074,7 @@ function resetJoy(){ joy.x = joy.y = 0; joy.id = null; $('knob').style.transform
 const ACTIONS = [['up','Andar para frente','KeyW'], ['down','Andar para trás','KeyS'], ['left','Andar para a esquerda','KeyA'], ['right','Andar para a direita','KeyD'],
   ['attack','Atacar (ou clique esquerdo)','KeyF'], ['crouch','Agachar','Space'], ['prone','Deitar e rastejar','KeyZ'], ['block','Defender','Mouse2'], ['jump','Pular','KeyC'], ['dodge','Esquivar (segure para correr)','ShiftLeft'], ['mount','Montar / descer do pet','KeyG'],
   ['skill','Pet: atacar / voltar','KeyR'], ['potion','Usar poção','KeyQ'], ['use','Interagir / coletar','KeyE'], ['bag','Mochila','Tab'], ['map','Mapa','KeyM'],
-  ...SKILLS.map((s, i) => ['sk' + (i+1), s.nome, 'Digit' + (i+1)])];
+  ...Array.from({ length:BAR_SIZE }, (_, i) => ['sk' + (i+1), 'Barra: espaço ' + (i+1), 'Digit' + (i+1)])];
 if (data.keysV !== 4){ data.keys = null; data.keysV = 4; }   // controles novos
 const KEYS = Object.assign(Object.fromEntries(ACTIONS.map(a => [a[0], a[2]])), data.keys);
 const ALT = { Mouse0:'attack', ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right', KeyJ:'attack', KeyI:'bag', KeyK:'skill', ControlLeft:'crouch' };
@@ -1158,7 +1175,7 @@ const sensOf = axis => data['sens' + axis] ?? data.sens ?? 1;
 function turnCamera(dx, dy, k){ yaw -= dx*k*sensOf('X'); pitch = THREE.MathUtils.clamp(pitch + (data.invertY ? -dy : dy)*k*sensOf('Y')*.8, .06, 1.15); }
 addEventListener('mousemove', e => {
   if (mode !== 'play' || touch || !$('modal').classList.contains('hidden')) return;
-  if (arc.open){ if (document.pointerLockElement){ arc.dx += e.movementX; arc.dy += e.movementY; const d = Math.hypot(arc.dx, arc.dy); if (d > 80){ arc.dx *= 80/d; arc.dy *= 80/d; } aimArc(arc.dx, arc.dy); } else aimArc(e.clientX - arc.cx, e.clientY - arc.cy); return; }
+  if (arc.open){ if (document.pointerLockElement){ arc.dx += e.movementX; arc.dy += e.movementY; const d = Math.hypot(arc.dx, arc.dy); if (d > 320){ arc.dx *= 320/d; arc.dy *= 320/d; } aimArc(arc.dx, arc.dy); } else aimArc(e.clientX - arc.cx, e.clientY - arc.cy); return; }
   if (document.pointerLockElement === $('game')) turnCamera(e.movementX, e.movementY, .0026);
   else if (e.buttons && e.target === $('game')) turnCamera(e.movementX, e.movementY, .006);
 });

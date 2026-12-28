@@ -473,3 +473,25 @@ details summary{cursor:pointer;font-weight:800;padding:8px 0}
 .act b.key{position:absolute;top:-4px;right:-4px;min-width:19px;padding:0 4px;border-radius:6px;background:#fff;color:#1d1838;font:900 12px/18px Nunito,system-ui;pointer-events:none}
 body.riding:not(.editing) #b-dodge,body.riding:not(.editing) #b-run,body.riding:not(.editing) #b-crouch,body.riding:not(.editing) #b-prone,body.riding:not(.editing) #b-block,body.riding:not(.editing) #b-jump{visibility:hidden}
 #b-up,#b-down{touch-action:none;user-select:none;display:flex;align-items:center;justify-content:center}#b-up.hidden,#b-down.hidden{display:none}#b-up svg,#b-down svg{flex:none;pointer-events:none}
+
+/* barra de itens maior, com 8 espaços */
+#skillbar{flex-wrap:nowrap}
+.skill{width:58px;height:58px}
+.skill img{width:100%;height:100%;object-fit:contain;pointer-events:none;display:block}
+.skill em{position:absolute;right:3px;bottom:1px;font:900 12px Nunito,system-ui;font-style:normal;color:#fff;text-shadow:0 1px 3px #000,0 0 3px #000;pointer-events:none}
+.skill.vazia{opacity:.45;background:#0006}
+.skill.sem{filter:grayscale(1) brightness(.7)}
+@media (pointer:coarse){.skill{width:min(48px,10.4vw);height:min(48px,10.4vw);padding:6px}#skillbar{gap:3px;padding:3px}}
+#arc div{width:62px;height:62px}
+/* inventário: escolha da barra e tela do pet */
+#modal.rpg #m-body>.rtabs{margin-bottom:6px}
+.slots.barra{grid-template-columns:repeat(4,1fr)}
+.choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:5px}
+#modal.rpg .choice{display:flex;align-items:center;gap:6px;padding:5px 6px;text-align:left;font-size:11px;background:#0008;border:1px solid color-mix(in srgb,var(--r) 60%,transparent);border-radius:6px;color:#f3e7c6}
+.choice img,.choice svg{width:24px;height:24px;flex:none;fill:currentColor}
+.choice.usado{opacity:.55}
+.slots.petgear{grid-template-columns:repeat(4,1fr)}
+.petgear .col{align-items:center;gap:3px}.petgear .slot{width:100%}.petgear small{font-size:10px;opacity:.8}
+.petbar small{display:block;font-size:11px;margin-bottom:2px}
+.petbar span{display:block;height:9px;border-radius:5px;background:#0009;overflow:hidden}
+.petbar i{display:block;height:100%}.petbar.vida i{background:#e5484d}.petbar.xp i{background:#b86cff}
