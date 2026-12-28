@@ -49,7 +49,7 @@ const lib = [];
 export async function loadDragon(){
   const gl = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   await Promise.all(FORMS.map(async (f, i) => {
-    const g = await gl.loadAsync(`assets/m/q/dragao${i}.glb`); g.scene.updateMatrixWorld(true);
+    const g = await gl.loadAsync(`assets/m/q/dragao${i}.glb?v=5`); g.scene.updateMatrixWorld(true);
     let mesh; g.scene.traverse(o => { if (o.isMesh) mesh = o; });
     // passa para números soltos, vira de frente e deixa com 1 de altura, em pé no chão
     const geo = new THREE.BufferGeometry(), src = mesh.geometry;

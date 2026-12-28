@@ -36,7 +36,7 @@ export async function loadHuman(gl, tl, tick = () => {}){
   for (const g of ['m','f']){ files.push(g + '_body'); for (const [set, list] of Object.entries(PIECES)) for (const p of list) files.push(`${g}_${set}_${p}`); }
   const tex = ['eye','hair1','hair2','peasant1','peasant2','peasant3','peasant_n','ranger1','ranger2','ranger3','ranger_n','m_skin','f_skin'];
   await Promise.all([
-    ...files.map(async n => { parts[n] = (await gl.loadAsync(DIR + n + '.glb')).scene; tick(); }),
+    ...files.map(async n => { parts[n] = (await gl.loadAsync(DIR + n + '.glb?v=4')).scene; tick(); }),
     ...tex.map(async n => { const t = await tl.loadAsync(DIR + n + '.jpg'); t.flipY = false; if (!n.endsWith('_n')) t.colorSpace = THREE.SRGBColorSpace; maps[n] = t; tick(); }),
     gl.loadAsync(DIR + 'rosto.glb?v=3').then(a => { a.scene.updateMatrixWorld(true); a.scene.traverse(o => { if (o.isMesh) faceGeo = o.geometry.clone().applyMatrix4(o.matrixWorld); }); tick(); }),
     tl.loadAsync(DIR + 'rosto.jpg?v=3').then(t => { faceImg = t.image; tick(); }),

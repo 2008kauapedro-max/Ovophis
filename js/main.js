@@ -42,12 +42,12 @@ const touch = matchMedia('(pointer:coarse)').matches;
 // os níveis gráficos: resolução máxima, sombra, quanto da grama/flores aparece, se a mata faz sombra e distância de visão
 const LEVELS = {
   baixa:{ pr:1,    shadow:0,    grass:.25, vegShadow:false, view:80,  lod:4, grassDist:30, fx:.4 },
-  media:{ pr:1.25, shadow:1024, grass:.6,  vegShadow:false, view:100, lod:14, grassDist:45, fx:.7 },
-  alta: { pr:2,    shadow:2048, grass:1,   vegShadow:true,  view:120, lod:48, grassDist:75, fx:1 },
+  media:{ pr:1.2,  shadow:1024, grass:.35, vegShadow:false, view:90,  lod:10, grassDist:32, fx:.7 },
+  alta: { pr:1.5,  shadow:1024, grass:.6,  vegShadow:false, view:110, lod:24, grassDist:48, fx:1 },
   ultra:{ pr:2,    shadow:4096, grass:1,   vegShadow:true,  view:140, lod:70, grassDist:95, fx:1 },
 };
 const level = () => LEVELS[data.quality] ? data.quality : auto.level;
-const VIDEO = { scale:100, shadows:-1, view:100, viewSet:false, fov:45, camDist:100, bright:100, contrast:100, sat:100, fps:0, showFps:false, dust:true, aa:true };
+const VIDEO = { scale:100, shadows:-1, view:100, viewSet:false, fov:45, camDist:100, bright:100, contrast:100, sat:100, fps:0, showFps:false, dust:true, aa:true, autoRes:true };
 const video = () => { const v = Object.assign({}, VIDEO, matchMedia('(pointer:coarse)').matches ? { aa:false } : null, data.video); if (!v.viewSet) v.view = LEVELS[level()].view; return v; };
 const renderer = new THREE.WebGLRenderer({ canvas:$('game'), antialias:video().aa, powerPreference:'high-performance' });
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
@@ -57,7 +57,7 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(150, 24, 14), new THREE.Shad
   uniforms:{ low:{ value:new THREE.Color() }, high:{ value:new THREE.Color() }, drift:{ value:0 }, day:{ value:1 } },
   vertexShader:'varying float h; varying vec3 d; void main(){ d = normalize(position); h = d.y; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
   fragmentShader:'uniform vec3 low; uniform vec3 high; uniform float drift; uniform float day; varying float h; varying vec3 d; float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); vec4 v = fract(sin(vec4(dot(i,vec2(127.1,311.7)), dot(i+vec2(1,0),vec2(127.1,311.7)), dot(i+vec2(0,1),vec2(127.1,311.7)), dot(i+1.0,vec2(127.1,311.7))))*43758.5453); return mix(mix(v.x,v.y,f.x), mix(v.z,v.w,f.x), f.y); } void main(){ vec3 sky = mix(low, high, smoothstep(0.02, 0.6, h)); vec2 p = d.xz/(abs(d.y)+0.22)*1.7 + vec2(drift, drift*0.4); float c = n(p)*0.55 + n(p*2.3)*0.27 + n(p*5.1)*0.13 + n(p*11.0)*0.05; float k = smoothstep(0.5, 0.74, c)*smoothstep(0.02, 0.2, h)*day; gl_FragColor = vec4(mix(sky, vec3(1.0, 0.98, 0.95)*(0.82 + 0.25*smoothstep(0.55, 0.9, c)), k), 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }' }));
-sky.renderOrder = -1; sky.frustumCulled = false; sky.onBeforeRender = () => {}; scene.add(sky);
+sky.renderOrder = 1000;   // o céu é desenhado por último: só nos pontos que sobraram sky.frustumCulled = false; sky.onBeforeRender = () => {}; scene.add(sky);
 const dust = makeDust(scene), rawPuff = dust.puff;
 dust.puff = (...a) => { if (video().dust) rawPuff(...a); };
 const camera = new THREE.PerspectiveCamera(45, 1, .5, 200);
@@ -82,12 +82,26 @@ function resize(){
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
 }
+// resolução automática: quando engasga, o mundo é desenhado um pouco menor (o menu continua nítido)
+let basePR = 1, dyn = 1, dynSum = 0, dynN = 0, dynHold = 0, odd = false;
+function dynRes(ms, cap){
+  if (ms > 400) return;
+  dynSum += ms; dynN++; dynHold -= ms; if (dynSum < 1500) return;
+  const avg = dynSum/dynN, goal = 1000/(cap || 60); dynSum = dynN = 0;
+  let to = dyn;
+  if (avg > goal*1.3){ to = Math.max(.65, dyn - .1); dynHold = 12000; }
+  else if (avg < goal*1.12 && dynHold <= 0) to = Math.min(1, dyn + .05);
+  if (to !== dyn){ dyn = to; renderer.setPixelRatio(basePR*dyn); resize(); }
+}
 function setQuality(){
   const L = LEVELS[level()], v = video();
   const base = Math.min(devicePixelRatio, L.pr);
-  renderer.setPixelRatio(Math.max(.4, Math.min(3, base*v.scale/100)));
+  basePR = Math.max(.4, Math.min(3, base*v.scale/100)); if (!v.autoRes) dyn = 1;
+  renderer.setPixelRatio(basePR*dyn);
   const size = v.shadows >= 0 ? v.shadows : L.shadow;
-  renderer.shadowMap.enabled = size > 0; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = size > 0; renderer.shadowMap.type = level() === 'ultra' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  // fora do Ultra a sombra é redesenhada um quadro sim, um não
+  renderer.shadowMap.autoUpdate = level() === 'ultra'; renderer.shadowMap.needsUpdate = true;
   if (!size || sun.shadow.mapSize.x !== size){ sun.shadow.map?.dispose(); sun.shadow.map = null; }
   if (size) sun.shadow.mapSize.set(size,size);
   area?.setDetail?.(L); setFxAmount(L.fx);
@@ -307,10 +321,10 @@ function spawnChunk(key, c){
 }
 const CAMP_BACK = 600000;   // o bando só volta depois de 10 minutos
 function dropChunk(key){ for (const e of enemies.filter(e => e.chunk === key)) removeEnemy(e); enemies = enemies.filter(e => e.chunk !== key); }
-function removeEnemy(e){ e.label.remove(); e.aura?.material.dispose(); if (e.hero) e.hero.dispose(); else { e.group.traverse(o => o.material?.dispose()); e.anim.dispose(); e.group.removeFromParent(); } }
+function removeEnemy(e){ unwhiten(e); e.label.remove(); e.aura?.material.dispose(); if (e.hero) e.hero.dispose(); else { e.group.traverse(o => o.material?.dispose()); e.anim.dispose(); e.group.removeFromParent(); } }
 function makeLabel(text, bar, color){
   const d = document.createElement('div'); d.className = 'lb'; d.textContent = text; if (color) d.style.color = color;
-  if (bar){ const b = document.createElement('div'); b.className = 'bar'; b.innerHTML = '<i style="width:100%"></i>'; d.append(b); }
+  if (bar){ const b = document.createElement('div'); b.className = 'bar'; b.innerHTML = '<s style="width:100%"></s><i style="width:100%"></i>'; d.append(b); }
   d.style.visibility = 'hidden'; $('labels').append(d); return d;
 }
 
@@ -731,6 +745,13 @@ function potion(kind){
   save();
 }
 const critChance = big => Math.min(.75, .05 + gear('crit')/100 + (big ? .25 : 0)), critPower = () => 1.6 + gear('cdmg')/100;
+// piscada branca em quem apanhou (o material volta logo em seguida)
+const WHITE = new THREE.MeshBasicMaterial({ color:0xffffff });
+function whiten(e){
+  e.flash = .09;
+  e.group.traverse(o => { if (o.isMesh && o.visible && o.material !== WHITE){ o.userData.pele = o.material; o.material = WHITE; } });
+}
+function unwhiten(e){ e.flash = 0; e.group.traverse(o => { if (o.material === WHITE){ o.material = o.userData.pele; delete o.userData.pele; } }); }
 function damageEnemy(e, dmg, byPet, big){
   if (e.gone) return;
   big ||= e.bigHit; e.bigHit = false;
@@ -743,10 +764,10 @@ function damageEnemy(e, dmg, byPet, big){
   // quem apanha passa a perseguir, mesmo de longe
   e.aggro = 9;
   if (!byPet && pet.fight) pet.target = e;
-  const a = Math.atan2(e.x-P.pos.x, e.z-P.pos.z), firm = e.boss || gap >= 3, kb = firm ? 0 : (crit ? 4 : 2.2);
-  e.kx = Math.sin(a)*kb; e.kz = Math.cos(a)*kb; e.hit = 1; if (!firm && e.stunCd <= 0){ e.stun = .18; e.stunCd = 2.5; }
+  const a = Math.atan2(e.x-P.pos.x, e.z-P.pos.z), firm = e.boss || gap >= 3, kb = firm ? 0 : (crit ? 6.5 : 3.8);
+  e.kx = Math.sin(a)*kb; e.kz = Math.cos(a)*kb; e.hit = 1; whiten(e); if (!firm && e.stunCd <= 0){ e.stun = .18; e.stunCd = 2.5; }
   dust.puff(e.x - Math.sin(a)*e.r, e.z - Math.cos(a)*e.r, crit ? 8 : 4, .35, .12);
-  if (!byPet){ shake(crit ? .34 : .2); freeze = Math.max(freeze, crit ? .09 : .045); }
+  if (!byPet){ shake(crit ? .42 : .24); }
   if (shared){
     if (social.hosting()){
       const r = mobs.hit(e.id, v, { id:data.id, x:P.pos.x, z:P.pos.z, lv:lvl(), me:true }); if (!r) return;
@@ -780,7 +801,7 @@ function slay(e, left, by = [], quiet = false){
   if (!e.dg){ e.until = Date.now() + left; if (e.id){ remember(e.id, left); save(); } }
   if (e.hero) e.hero.die(); else e.anim.die();
   if (quiet || !by.includes(data.id)) return deathSound(e, at(e.x, e.z, .3));
-  shake(e.boss ? .7 : .15); freeze = Math.max(freeze, e.boss ? .16 : .06); data.kills++; quest('kill', e.type);
+  shake(e.boss ? .7 : .2); data.kills++; quest('kill', e.type);
   if (by.find(p => p === data.id || party.has(p)) === data.id) for (const id of party) if (!by.includes(id) && !(e.dg && run?.members.has(id)) && !(e.dg && run?.leader)) social.send(id, 'abate', { k:e.type });
   deathSound(e, at(e.x, e.z, e.boss ? .9 : .55));
   if (e.type === 'rival'){ endDuel(true); return; }
@@ -1012,7 +1033,7 @@ function openSettings(){
         slide('Distância da câmera', 'camDist', 70, 160, 5), slide('Brilho', 'bright', 60, 160, 5), slide('Contraste', 'contrast', 80, 130, 5), slide('Saturação', 'sat', 50, 160, 5),
         choice('Sombras', [[-1,'Auto'],[0,'Sem'],[1024,'Média'],[2048,'Alta'],[4096,'Ultra']], v.shadows, k => setVideo('shadows', k)),
         choice('Limite de quadros', [[30,'30'],[60,'60'],[0,'Sem limite']], v.fps, k => setVideo('fps', k)),
-        toggle('Mostrar FPS', v.showFps, k => setVideo('showFps', k)), toggle('Painel de desenvolvedor', !!data.dev, k => set('dev', k)), toggle('Poeira dos passos', v.dust, k => setVideo('dust', k)),
+        toggle('Mostrar FPS', v.showFps, k => setVideo('showFps', k)), toggle('Resolução automática', v.autoRes, k => setVideo('autoRes', k)), toggle('Painel de desenvolvedor', !!data.dev, k => set('dev', k)), toggle('Poeira dos passos', v.dust, k => setVideo('dust', k)),
         toggle('Tremor da tela', data.shake, k => set('shake', k)), toggle('Suavizar serrilhado (vale ao reabrir o jogo)', v.aa, k => setVideo('aa', k)));
       if (document.documentElement.requestFullscreen) b.append(btn('Tela cheia', () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()));
       b.append(btn('Restaurar vídeo padrão', () => { data.video = null; data.quality = 'auto'; autoReset(); save(); setQuality(); openSettings(); }));
@@ -1671,7 +1692,8 @@ function updateHud(dt){
   const v = new THREE.Vector3();
   const put = (node, x, y, z) => { v.set(x, y + ground(x,z), z).project(camera); const vis = Math.hypot(x-P.pos.x, z-P.pos.z) < 45 && v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
     node.style.visibility = vis ? '' : 'hidden'; if (vis){ node.style.left = (v.x+1)/2*innerWidth + 'px'; node.style.top = (1-v.y)/2*innerHeight + 'px'; } };
-  for (const e of enemies){ if (e.gone) continue; put(e.label, e.x, e.h, e.z); const gap = e.lv - lvl(); e.label.style.color = gap >= 6 ? '#ff5468' : gap >= 3 ? '#ffb02e' : ''; e.label.lastChild.firstChild.style.width = Math.max(0, e.hp/e.max*100) + '%'; }
+  for (const e of enemies) if (e.flash && (e.flash -= dt) <= 0) unwhiten(e);
+  for (const e of enemies){ if (e.gone) continue; put(e.label, e.x, e.h, e.z); const gap = e.lv - lvl(); e.label.style.color = gap >= 6 ? '#ff5468' : gap >= 3 ? '#ffb02e' : ''; const hw = Math.max(0, e.hp/e.max*100) + '%'; for (const b of e.label.lastChild.children) if (b.style.width !== hw) b.style.width = hw; }
   for (const n of npcActors) put(n.label, n.x, n.top || 2.8, n.z);
   for (const p of social.players.values()) put(p.label, p.x, 2.8 + p.y, p.z);
   for (const [id, cd, max] of [['b-atk',P.atkCd,P.atkMax||1],['b-pot',P.potCd,POT_CD],['b-skill',pet.down > 0 ? pet.down : P.skillCd, pet.down > 0 ? 20 : 5],['b-dodge',P.dodgeCd,.75]]){
@@ -1707,6 +1729,8 @@ function frame(now){
   fpsN++; if (now - fpsT > 500){ $('fps').textContent = Math.round(fpsN*1000/(now - fpsT)) + ' FPS'; fpsN = 0; fpsT = now; }
   const ms = now - last;
   if (data.quality === 'auto' && mode === 'play' && !document.hidden && autoFrame(ms, video().fps)){ setQuality(); toast(`Qualidade automática: ${({ baixa:'Baixa', media:'Média', alta:'Alta' })[auto.level]}`); }
+  if (mode === 'play' && !document.hidden && video().autoRes) dynRes(ms, video().fps);
+  if (!renderer.shadowMap.autoUpdate && (odd = !odd)) renderer.shadowMap.needsUpdate = true;
   const dt = Math.min(.05, Math.max(0, (now-last)/1000)); last = now; clockT += dt;
   area?.update(clockT, dt); updateSky(dt); dust.update(dt);
   if (mode === 'play'){ const sdt = freeze > 0 ? dt*.08 : dt; freeze -= dt; updatePlay(sdt, clockT); updateCamera(dt); updateHud(dt); if ((saveT += dt) > 5){ saveT = 0; save(); } }
