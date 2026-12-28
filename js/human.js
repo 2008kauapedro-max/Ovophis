@@ -175,7 +175,7 @@ export function makeHuman(look, height, outfitMap, chips){
   covered.push(FIT.top(L, short ? .28 : 1, 0, .02), FIT.legs(L, L.ankle + .02), FIT.feet(L, L.ankle + .1));
   if (!short) covered.push(FIT.hands(L, L.wx - .1));
   const own = g === 'm' && faceGeo;
-  if (own) covered.push(p => p.y - (L.head - .045));   // a cabeça e o pescoço de cima são os nossos
+  if (own) covered.push(p => Math.min(p.y - (L.head - .2), .2 - Math.abs(p.x)));   // o pescoço inteiro é o nosso: pele do corpo ali vazava pela gola em pedaços
   // a barra da calça é curta: completa por baixo para não ficar vão antes do calçado
   const shin = FIT.legs(L, L.ankle + .01);
   sew('meia', p => Math.min(shin(p), L.knee - .08 - p.y), .004, mat('meia', () => new THREE.MeshLambertMaterial({ color:0x1d2119, map:fabric(), vertexColors:true })));
