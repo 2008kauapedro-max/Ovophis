@@ -120,9 +120,9 @@ export const forgeCost = (value, up) => ({ coins:Math.round((value + 20)*(up + 1
 
 /* Soma do personagem.
    atk/hp/df de itens entram antes dos pontos; os percentuais de item multiplicam o ataque. */
-export function combine(L, { atkBase = ATKb, weapon = 0, df = 0, hp = 0, atkPct = 0, crit = 0, cdmg = 0, mov = 0, affix = 0, attr = {}, reward = true } = {}){
+export function combine(L, { atkBase = ATKb, weapon = 0, df = 0, hp = 0, atkPct = 0, crit = 0, cdmg = 0, mov = 0, affix = 0, attr = null, reward = true } = {}){
   const b = Math.min(L, 100), g = grow(L), mult = reward ? M100(L) : 1;
-  const p = k => clamp(attr[k] || 0, 0, ATTR_CAP[k]);
+  const p = k => clamp(attr?.[k] || 0, 0, ATTR_CAP[k]);
   const atk = (atkBase(b) + weapon)*(1 + ATTR_FX.for.atk*p('for'))*(1 + atkPct/100)*g.atk*mult;
   const life = (HPb(b) + hp)*(1 + ATTR_FX.vit.hp*p('vit'))*g.hp*mult;
   return { L, atk, hp:life, df:df*g.df*mult,

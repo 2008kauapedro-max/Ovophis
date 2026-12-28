@@ -68,15 +68,18 @@ export const FORMS = Object.keys(BASES).reduce((n, b) => n + variants(b), 0);
 
 export const key = (base, mat, rar, v = 0) => `${base}.${JUNK(base) ? 0 : art(base)?.tier ?? mat}.${rar}` + (v ? '.' + v : '');
 const cache = new Map();
-export const upgraded = id => { const it = info(id), [core] = String(id).split('+'), p = core.split('.'); return `${p[0]}.${p[1]}.${p[2]}.${p[3] || 0}+${it.up + 1}`; };
+// identificador: "base.material.raridade.forma", com "^material" (relíquia renovada) e "+melhoria" opcionais
+const idParts = id => { const [rest, plus] = String(id).split('+'), [core, forged] = rest.split('^'); return { core, forged, plus }; };
+const idJoin = (core, forged, plus) => core + (forged !== undefined ? '^' + forged : '') + (plus ? '+' + plus : '');
+export const upgraded = id => { const { core, forged } = idParts(id); return idJoin(core, forged, info(id).up + 1); };
 export const relicTop = lv => Math.max(0, MATS.reduce((a, m, i) => m.lv <= Math.min(lv, 100) ? i : a, 0));
-export const retier = (id, tier) => { const [core, plus] = String(id).split('+'), p = core.split('.'); p[1] = tier; return p.join('.') + (plus ? '+' + plus : ''); };
+export const retier = (id, tier) => { const { core, plus } = idParts(id); return idJoin(core, tier, plus); };
 export function info(id){
   if (cache.has(id)) return cache.get(id);
   // "base.material.raridade.forma+melhoria"
-  const [core, plus] = String(id).split('+'), [base, m, r, vv] = core.split('.'), B = BASES[base]; if (!B || !MATS[m] || !RARS[r]) return null;
+  const { core, forged, plus } = idParts(id), [base, m, r, vv] = core.split('.'), B = BASES[base]; if (!B || !MATS[m] || !RARS[r]) return null;
   // relíquia começa no material dela e a forja pode subir até o do seu nível
-  const A = art(base), tier = A ? Math.max(A.tier, +m) : +m, M = MATS[tier], R = RARS[r], upg = Math.max(0, Math.min(UP_MAX, +plus || 0)), junk = B.slot === 'junk', v = Math.min(+vv || 0, variants(base) - 1);
+  const A = art(base), tier = A ? Math.min(MATS.length - 1, Math.max(A.tier, +forged || 0)) : +m, M = MATS[tier], R = RARS[r], upg = Math.max(0, Math.min(UP_MAX, +plus || 0)), junk = B.slot === 'junk', v = Math.min(+vv || 0, variants(base) - 1);
   const { shape, size } = split(base, v), V = SHAPES[base]?.[shape], mods = A?.mods || V?.mods || {}, Z = SIZES[size];
   const slot = B.slot, weapon = slot === 'weapon';
   const name = A || !V ? B.nome : (base === 'escudo' || base === 'broquel' ? 'Escudo' : base === 'martelo' && !/^(de|Estrela)/.test(V.nome) ? V.nome : ['Maça','Marreta','Katana','Alfanje','Florete','Cimitarra','Estilete','Punhal','Cutelo','Tridente','Alabarda','Picareta','Tiara','Colete'].includes(V.nome) ? V.nome : `${B.nome} ${V.nome}`) + (base === 'escudo' || base === 'broquel' ? ' ' + V.nome : '') + (Z[B.g] ? ' ' + Z[B.g] : '');
@@ -91,7 +94,6 @@ export function info(id){
   it.speed = slot === 'weapon' ? (mods.speed || 1)*Z.speed : 1; it.range = slot === 'weapon' ? (mods.range || 0) + Z.range : 0;
   it.value = Math.round((junk ? 2 : 5 + tier*tier*4 + tier*8)*R.price);
   it.price = it.value*(junk ? 8 : 14);
-  if (A && slot === 'hands') it.def = Math.round(B.def*power*.6);
   cache.set(id, it); return it;
 }
 export const stats = it => [it.atk && `⚔️ +${it.atk}`, it.atkPct && `⚔️ ${it.atkPct > 0 ? '+' : ''}${it.atkPct}%`, it.def && `🛡️ +${it.def}`, it.hp && `❤️ +${it.hp}`, it.crit && `🎯 ${it.crit > 0 ? '+' : ''}${it.crit}% crítico`, it.cdmg && `💥 +${it.cdmg}% dano crítico`, it.spd && `👟 ${it.spd > 0 ? '+' : ''}${it.spd}% veloc.`,

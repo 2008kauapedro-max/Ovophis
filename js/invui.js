@@ -153,8 +153,8 @@ function petScreen(b){
 /* ---------- forja ---------- */
 // melhora (+1 a +10) sem chance de quebrar; relíquia também pode subir de material até o do seu nível
 function forgeActions(id, set){
-  const it = Items.info(id); if (!Items.SLOTS[it.slot]) return [];
-  const out = [], junk = data.bag.map((x, k) => [Items.info(x), k]).filter(([x]) => x.slot === 'junk');
+  const it = id && Items.info(id); if (!it || !Items.SLOTS[it.slot]) return [];
+  const out = [], junk = data.bag.map((x, k) => [Items.info(x), k]).filter(([x]) => x?.slot === 'junk');
   const pay = (c, make, msg) => () => {
     if (data.coins < c.coins) return G.toast('Moedas insuficientes');
     if (junk.length < c.junk) return G.toast(`Precisa de ${c.junk} material(is) de monstro na mochila (osso, gosma, pergaminho ou gema)`);
@@ -198,7 +198,8 @@ export function openBag(){
       const free = freePoints(lv), now = combine(lv, { attr:data.attr });
       left = H('div', 'col', H('p', 'pts', `${free} ponto(s) livres · 1 por nível até o 100`));
       // o que um ponto a mais faria, com o equipamento atual
-      const show1 = (id, s) => id === 'for' ? `Ataque ${short(s.atk)}` : id === 'vit' ? `Vida ${short(s.hp)}` : id === 'des' ? `Crítico ${(s.crit*100).toFixed(1)}%` : `Sorte ${Math.round(s.luck*100)}%`;
+      const one = v => v < 1000 ? v.toFixed(1).replace('.', ',') : short(v);
+      const show1 = (id, s) => id === 'for' ? `Ataque ${one(s.atk)}` : id === 'vit' ? `Vida ${one(s.hp)}` : id === 'des' ? `Crítico ${(s.crit*100).toFixed(1)}%` : `Sorte ${Math.round(s.luck*100)}%`;
       const real = G.stats();
       for (const [id, a] of Object.entries(ATTRS)){
         const n = data.attr?.[id] || 0, cap = ATTR_CAP[id];
@@ -206,7 +207,7 @@ export function openBag(){
         const after = { atk:real.atk*next.atk/now.atk, hp:real.hp*next.hp/now.hp, crit:real.crit + next.crit - now.crit, luck:next.luck };
         const plus = G.btn('+', () => { if (!freePoints(lv)) return G.toast('Sem pontos livres. Suba de nível.'); if (n >= cap) return G.toast(`${a.nome} já está no máximo (${cap})`); data.attr = { ...data.attr, [id]:n + 1 }; save(); G.attrChanged(); G.redraw(); });
         if (!free || n >= cap) plus.classList.add('off');
-        const row = H('div', 'attr', H('div', '', H('b', '', a.nome), H('small', '', a.desc), H('small', '', n >= cap ? `${show1(id, real)} · no máximo` : `${show1(id, real)} → ${show1(id, after)}`)), H('strong', '', `${n}/${cap}`), plus); row.style.setProperty('--r', a.cor); left.append(row);
+        const row = H('div', 'attr', H('div', '', H('b', '', a.nome), H('small', '', a.desc), H('small', '', n >= cap ? `${show1(id, real)} · no máximo` : `Agora: ${show1(id, real)} · com +1: ${show1(id, after)}`)), H('strong', '', `${n}/${cap}`), plus); row.style.setProperty('--r', a.cor); left.append(row);
       }
       const cost = respecCost(lv, data.respecs || 0);
       left.append(G.btn(cost ? `Redistribuir pontos · ${cost} moedas` : 'Redistribuir pontos (a primeira é grátis)', () => {
