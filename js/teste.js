@@ -17,7 +17,8 @@ export function setupTest(c){
       level(box, `Nível do herói (1 a ${MAXLV})`, levelOf(data.xp).lv, n => { data.xp = xpFor(n); if (!c.changed()) open(); });
       const xp = data.petXp[data.petKind] || 0;
       level(box, `Nível de ${PETS[data.petKind]} (fase ${stageOf(xp) + 1} de ${STAGES.length})`, levelOf(xp).lv, n => { data.petXp[data.petKind] = xpFor(n); if (!c.changed()) open(); });
-      row(box, el('b', 'Trocar pet (só no teste)'), select(Object.entries(PETS), data.petKind, k => { data.petKind = k; if (!c.changed()) open(); }));
+      row(box, el('b', 'Escolha o pet (só no teste)'));
+      row(box, ...Object.entries(PETS).sort((a, b) => (b[0] === 'dragao') - (a[0] === 'dragao')).map(([k, nome]) => btn(nome, () => { data.petKind = k; if (!c.changed()) open(); }, k === data.petKind ? 'primary' : '')));
       row(box, ...STAGES.map((s, i) => btn(`Fase ${i + 1}`, () => { data.petXp[data.petKind] = xpFor(s.lv); if (!c.changed()) open(); }, i === stageOf(xp) ? 'primary' : '')));
       row(box, btn('Moedas e poções', () => { data.coins = 999999; data.potions = 5; data.bandages = 3; c.changed(); c.toast('Moedas e poções cheias'); }),
         btn('Tirar tudo', () => { data.equip = {}; c.changed(); c.toast('Sem equipamento'); }));

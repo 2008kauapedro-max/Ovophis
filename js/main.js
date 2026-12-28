@@ -989,6 +989,8 @@ function openSettings(){
     } else if (cfgTab === 'jogo'){
       b.append(toggle('Nomes em cima dos personagens', data.showNames, k => set('showNames', k)), toggle('Régua de direções', data.showRuler, k => set('showRuler', k)),
         toggle('Mensagens do chat na tela', data.showChat, k => set('showChat', k)), btn('Ver o tutorial de novo', () => { closeModal(); tutorial(0); }),
+        // o app instalado não deixa digitar ?teste no endereço
+        btn(TEST ? 'Sair do modo de teste' : 'Abrir modo de teste (dragão, níveis e itens)', () => { save(); location.search = TEST ? '' : '?teste'; }, 'primary'),
         el('p', 'Com um menu aberto você fica AFK: os monstros param e os outros jogadores veem “AFK” no seu nome.', 'note'));
     } else {
       b.append(btn('Apagar progresso', confirmWipe, 'danger'),

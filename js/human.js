@@ -12,7 +12,7 @@ const HAIR = ['long','simpleparted','beard','buzzed','buzzedfemale'];
 const EXTRA = { sword:'Sword', punch:'Punch' };
 const parts = {}, maps = {}; let anim = null, restHips = 1;
 // cabeça própria do homem (nas medidas do corpo do jogo), com o corte pintado
-const HEAD = 1.45;
+const HEAD = 1.22;
 let faceGeo = null, faceImg = null, faceMask = null; const faceMaps = new Map();
 // pele e cabelo escolhidos no criador: recolore só o que a máscara marca (R = cabelo, G = pele)
 function faceMap(skin, hair){
@@ -38,9 +38,9 @@ export async function loadHuman(gl, tl, tick = () => {}){
   await Promise.all([
     ...files.map(async n => { parts[n] = (await gl.loadAsync(DIR + n + '.glb')).scene; tick(); }),
     ...tex.map(async n => { const t = await tl.loadAsync(DIR + n + '.jpg'); t.flipY = false; if (!n.endsWith('_n')) t.colorSpace = THREE.SRGBColorSpace; maps[n] = t; tick(); }),
-    gl.loadAsync(DIR + 'rosto.glb').then(a => { a.scene.updateMatrixWorld(true); a.scene.traverse(o => { if (o.isMesh) faceGeo = o.geometry.clone().applyMatrix4(o.matrixWorld); }); tick(); }),
-    tl.loadAsync(DIR + 'rosto.jpg').then(t => { faceImg = t.image; tick(); }),
-    tl.loadAsync(DIR + 'rosto_m.png').then(t => { faceMask = t.image; tick(); }),
+    gl.loadAsync(DIR + 'rosto.glb?v=3').then(a => { a.scene.updateMatrixWorld(true); a.scene.traverse(o => { if (o.isMesh) faceGeo = o.geometry.clone().applyMatrix4(o.matrixWorld); }); tick(); }),
+    tl.loadAsync(DIR + 'rosto.jpg?v=3').then(t => { faceImg = t.image; tick(); }),
+    tl.loadAsync(DIR + 'rosto_m.png?v=3').then(t => { faceMask = t.image; tick(); }),
     gl.loadAsync(DIR + 'anim.glb').then(a => { anim = a; tick(); }),
   ]);
   for (const g of ['m','f']) slim(g, parts[g + '_body']);
