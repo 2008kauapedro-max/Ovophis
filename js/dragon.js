@@ -25,6 +25,26 @@ export const DRAGON_NEWS = [ null,
   ['Ele ficou ainda maior!', 'Mais tamanho, mais vida e mais força.'],
   ['Tamanho máximo!', 'Seu dragão chegou no auge. É o maior que existe.'] ];
 
+// o filhote veio com um olho aberto e o outro quase fechado: o olho bom é espelhado por cima do outro.
+// Só um círculo em volta do olho é trocado; a boca e o resto da cabeça ficam como vieram.
+function sameEyes(src){
+  const C = .085, EX = -.1, EY = .775, R = .155, geo = src.index ? src.toNonIndexed() : src, names = Object.keys(geo.attributes), out = Object.fromEntries(names.map(n => [n, []]));
+  const read = (v, flip) => Object.fromEntries(names.map(n => { const a = geo.attributes[n], p = Array.from(a.array.subarray(v*a.itemSize, (v+1)*a.itemSize));
+    if (flip){ if (n === 'position') p[0] = 2*C - p[0]; if (n === 'normal' || n === 'tangent') p[0] = -p[0]; if (n === 'tangent') p[3] = -p[3]; } return [n, p]; }));
+  // positivo = fora do círculo do olho (só na frente da cabeça)
+  const outside = p => { const [x, y, z] = p.position; return z < .05 ? 1 : Math.hypot(x - EX, y - EY) - R; };
+  const add = (tri, sign) => { const poly = [], f = tri.map(p => outside(p)*sign);
+    for (let k = 0; k < 3; k++){ const j = (k+1)%3, a = tri[k], b = tri[j]; if (f[k] >= 0) poly.push(a);
+      if ((f[k] >= 0) !== (f[j] >= 0)){ const t = f[k]/(f[k] - f[j]); poly.push(Object.fromEntries(names.map(n => [n, a[n].map((x, i) => x + (b[n][i] - x)*t)]))); } }
+    for (let k = 1; k + 1 < poly.length; k++) for (const p of [poly[0], poly[k], poly[k+1]]) for (const n of names) out[n].push(...p[n]); };
+  for (let v = 0; v < geo.attributes.position.count; v += 3){
+    add([read(v), read(v+1), read(v+2)], 1);                               // original, sem o olho ruim
+    add([read(v+2, true), read(v+1, true), read(v, true)], -1);            // espelho, só o olho
+  }
+  const r = new THREE.BufferGeometry(); for (const n of names) r.setAttribute(n, new THREE.Float32BufferAttribute(out[n], geo.attributes[n].itemSize));
+  r.computeBoundingBox(); r.computeBoundingSphere(); return r;
+}
+
 const lib = [];
 export async function loadDragon(){
   const gl = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -38,8 +58,9 @@ export async function loadDragon(){
       geo.setAttribute(name, new THREE.BufferAttribute(out, a.itemSize)); }
     geo.setIndex(src.index); geo.applyMatrix4(mesh.matrixWorld); geo.rotateY(f.turn); geo.computeBoundingBox();
     const b = geo.boundingBox, h = b.max.y - b.min.y; geo.translate(-(b.min.x+b.max.x)/2, -b.min.y, -(b.min.z+b.max.z)/2); geo.scale(1/h, 1/h, 1/h); if (f.back) geo.translate(0, 0, f.back); geo.computeBoundingBox();
-    geo.userData.keep = true; skin(geo, i);
-    lib[i] = { geo, mat:mesh.material };
+    const out = i === 0 ? sameEyes(geo) : geo;
+    out.userData.keep = true; skin(out, i);
+    lib[i] = { geo:out, mat:mesh.material };
   }));
 }
 
