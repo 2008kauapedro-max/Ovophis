@@ -495,3 +495,5 @@ body.riding:not(.editing) #b-dodge,body.riding:not(.editing) #b-run,body.riding:
 .petbar small{display:block;font-size:11px;margin-bottom:2px}
 .petbar span{display:block;height:9px;border-radius:5px;background:#0009;overflow:hidden}
 .petbar i{display:block;height:100%}.petbar.vida i{background:#e5484d}.petbar.xp i{background:#b86cff}
+/* tela de teste: rola pra baixo (dedo ou roda do mouse) */
+#modal.wide #m-body:has(>.tbox){display:block;overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain}
