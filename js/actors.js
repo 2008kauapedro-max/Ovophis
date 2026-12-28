@@ -53,7 +53,7 @@ export class Hero {
     if (b !== this.base){ this.base = b; if (free) this.play(b, .18); }
     if (free && this.current && b !== 'Idle') this.current.timeScale = b === 'Walking_A' ? Math.max(.6, speed/2.6) : Math.max(.75, speed/5.6);
   }
-  act(name, time, speed){ if (this.dead) return; this.play(name, .07, true, speed); this.busy = time; }
+  act(name, time, speed){ if (this.dead) return; if (name === 'Spellcast_Shoot') this.castT = time*.8; this.play(name, .07, true, speed); this.busy = time; }
   rest(){ return this.air ? 'Jump_Idle' : this.guarding ? 'Blocking' : this.base; }
   guard(on){ if (on === this.guarding) return; this.guarding = on; if (!this.dead && !this.air && this.busy <= 0) this.play(this.rest(), .1); }
   jump(){ if (this.dead) return; this.air = true; this.busy = 0; this.play('Jump_Start', .06, true, 2.2); this.floatIn = .2; }

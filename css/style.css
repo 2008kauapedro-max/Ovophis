@@ -445,3 +445,26 @@ body.no-names .lb{font-size:0}
 
 #grey{position:fixed;inset:0;z-index:1;pointer-events:none;opacity:0;visibility:hidden;backdrop-filter:grayscale(1) contrast(1.25);-webkit-backdrop-filter:grayscale(1) contrast(1.25);transition:opacity .25s,visibility 0s .25s}
 #grey.on{opacity:1;visibility:visible;transition:opacity .05s}
+
+/* modo de teste */
+#hud .menu button.tbtest{width:auto;padding:0 10px;font-weight:800;font-size:13px;color:#ffd23e}
+.trow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}
+.trow button{padding:7px 10px;font-size:13px}
+.trow input{width:74px;padding:7px;border-radius:8px;border:0;font:inherit}
+.trow select{padding:7px;border-radius:8px;font:inherit}
+details summary{cursor:pointer;font-weight:800;padding:8px 0}
+.tbox{grid-column:1/-1;column-span:all;width:100%;text-align:left}
+
+/* comemoração de nível */
+#cele{position:fixed;left:0;right:0;top:15%;display:flex;justify-content:center;pointer-events:none;z-index:60}
+#cele .card{pointer-events:auto;position:relative;text-align:center;padding:10px 30px 12px;max-width:min(440px,82vw);border-radius:18px;background:linear-gradient(#2a1d47f2,#150e26f2);border:2px solid #ffd666;box-shadow:0 0 28px #ffb02a80,inset 0 0 18px #ffd66633;animation:celeIn .55s cubic-bezier(.2,1.6,.4,1) both}
+#cele small{display:block;color:#ffd666;font-weight:800;letter-spacing:.18em;text-transform:uppercase;font-size:11px}
+#cele h2{margin:2px 0;font-size:25px;line-height:1.15;color:#fff;text-shadow:0 2px 0 #7a4b00,0 0 14px #ffc23a}
+#cele p{margin:0;font-size:13px;line-height:1.35;color:#e7defa}
+#cele.big h2{font-size:29px}
+#cele .rays{position:absolute;left:50%;top:40px;width:440px;height:440px;margin:-220px;border-radius:50%;background:repeating-conic-gradient(#ffd66638 0 9deg,transparent 9deg 24deg);-webkit-mask:radial-gradient(#000 10%,transparent 68%);mask:radial-gradient(#000 10%,transparent 68%);animation:celeSpin 9s linear infinite,celeFade .6s both}
+#cele i{position:absolute;left:50%;top:38px;width:8px;height:8px;border-radius:50%;background:#fff3b0;box-shadow:0 0 10px 3px #ffb02a;animation:celeSpark 1.3s ease-out both}
+@keyframes celeIn{from{transform:scale(.3);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes celeSpin{to{transform:rotate(360deg)}}
+@keyframes celeFade{from{opacity:0}}
+@keyframes celeSpark{0%{transform:translate(0,0) scale(1.4);opacity:1}100%{transform:translate(var(--x),var(--y)) scale(.2);opacity:0}}

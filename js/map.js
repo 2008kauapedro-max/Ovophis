@@ -1,5 +1,5 @@
 // Mapa com névoa: preto onde ainda não passou; cores de cada ambiente e bolinhas para as árvores.
-import { AREAS, WORLD, CHUNK, colorAt, ground, planChunk } from './world.js';
+import { AREAS, ZONES, WORLD, CHUNK, colorAt, ground, planChunk } from './world.js';
 import { data } from './save.js';
 import * as THREE from 'three';
 
@@ -60,6 +60,8 @@ function draw(ctx, info, cx, cz, span, res){
   for (const p of info.others || []) dot(p.x, p.z, 5, data.clan && p.clanId === data.clan.id ? '#5ef0a0' : '#5ac8ff');
   ctx.fillStyle = '#ff3b55'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const [,x,z] of info.bosses) if (known(x,z) && span < 3000) star(ctx, X(x), Z(z), W/45);
+  // anéis das terras de bichos fortes
+  if (span >= 800) for (const q of ZONES){ ctx.strokeStyle = '#' + q.color.toString(16).padStart(6,'0'); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(X(0), Z(0), q.r*k, 0, 7); ctx.stroke(); }
   ctx.strokeStyle = '#fff'; ctx.lineWidth = W/110; ctx.beginPath(); ctx.moveTo(X(info.x), Z(info.z)); ctx.lineTo(X(info.x) + Math.sin(info.yaw)*W*.07, Z(info.z) + Math.cos(info.yaw)*W*.07); ctx.stroke();
   if (info.way){ ctx.strokeStyle = '#ff5468'; ctx.lineWidth = 3; ctx.setLineDash([8,6]); ctx.beginPath(); ctx.moveTo(X(info.x), Z(info.z)); ctx.lineTo(X(info.way.x), Z(info.way.z)); ctx.stroke(); ctx.setLineDash([]); dot(info.way.x, info.way.z, 8, '#ff5468'); }
   dot(info.x, info.z, 6, '#fff');

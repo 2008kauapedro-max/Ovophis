@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { humanize } from './body.js';
-import { flora, rock } from './flora.js';
+import { loadNature, isNature, natureParts } from './nature.js';
 import { part, SKINS, HAIRS } from './look.js';
 import { accessories } from './extras.js';
 import { loadHuman, makeHuman, HUMAN_FILES } from './human.js';
@@ -40,6 +40,7 @@ export async function loadAll(progress){
       t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; textures[n] = t; tick(); }),
     ...[...CHARS, ...PROPS].map(async n => { models[n] = await gl.loadAsync(`assets/m/${n}.glb`); if (CHARS.includes(n)) humanize(models[n]); tick(); }),
     loadHuman(gl, tl, tick),
+    loadNature(gl),
   ]);
 }
 
@@ -217,11 +218,9 @@ export function makeCharacter(kind, colorIndex = 0, height = 2.1){
 
 const propCache = new Map();
 // Devolve as malhas do cenário já na altura pedida e apoiadas no chão.
-export function propParts(name, low = false){
-  const natural = /^(rock_single|trees?_(single|snow|giant|tall|A|B))/.test(name), key = natural && low ? name + '|low' : name;
-  if (propCache.has(key)) return propCache.get(key);
-  if (name.startsWith('rock_single')){ const made = rock(name, false, low); propCache.set(key, made); return made; }
-  if (natural){ const made = flora(name, low); propCache.set(key, made); return made; }
+export function propParts(name){
+  if (isNature(name)) return natureParts(name);
+  if (propCache.has(name)) return propCache.get(name);
   const scene = models[name].scene; scene.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(scene), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
   const mat = new THREE.MeshLambertMaterial({ map: textures[HALLOWEEN.test(name) ? 'halloween' : 'hex'] });

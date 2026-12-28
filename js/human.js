@@ -52,10 +52,10 @@ function fabric(){
 const fitted = new Map();
 function underHood(mesh, L, low = .11, top = .085, fit = .9){
   const geo = mesh.geometry, key = geo.uuid + [low, top, fit]; if (fitted.has(key)) return fitted.get(key);
-  const P = geo.attributes.position, back = mesh.bindMatrix.clone().invert(), c = new THREE.Vector3(0, L.eye - .02, L.hz || 0), v = new THREE.Vector3();
+  const P = geo.attributes.position, back = mesh.userData.rest.clone().invert(), c = new THREE.Vector3(0, L.eye - .02, L.hz || 0), v = new THREE.Vector3();
   const pos = new Float32Array(P.count*3), y = [];
   for (let i = 0; i < P.count; i++){
-    v.fromBufferAttribute(P, i).applyMatrix4(mesh.bindMatrix); y.push(v.y);
+    v.fromBufferAttribute(P, i).applyMatrix4(mesh.userData.rest); y.push(v.y);
     v.sub(c).multiply({ x:fit, y:fit, z:fit + .02 }).add(c).applyMatrix4(back); pos.set([v.x, v.y, v.z], i*3);
   }
   const I = geo.index.array, keep = [];
@@ -75,11 +75,16 @@ function lock(points, width, material){
   return new THREE.Mesh(g, material);
 }
 // franja dividida no meio e duas mechas de cada lado do rosto; ficam por fora da pele e por dentro de capuz, elmo, óculos e máscara
-function faceLocks(body, L, material, helmet){
+function faceLocks(body, L, material, cover){
   const P = body.geometry.attributes.position, group = new THREE.Group();
   const skinZ = (x, y) => { let z = -9; for (let i = 0; i < P.count; i++) if (Math.abs(P.getX(i) - x) < .012 && Math.abs(P.getY(i) - y) < .012) z = Math.max(z, P.getZ(i)); return z; };
   // debaixo do elmo a franjinha começa logo abaixo do aro, para não passar por cima do metal
-  const paths = helmet ? [
+  // no capuz: franjinha rala e curta, só até a altura do queixo
+  const paths = cover === 'capuz' ? [
+    [[.004,.074], [.022,.064], [.038,.048], [.05,.03]],
+    [[.008,.076], [.038,.062], [.058,.036], [.064,.004], [.062,-.022]],
+    [[.02,.072], [.052,.052], [.068,.016], [.07,-.03], [.064,-.062], [.058,-.078]],
+  ] : cover === 'elmo' ? [
     [[.008,.036], [.034,.031], [.055,.016], [.066,-.012], [.064,-.06], [.052,-.104], [.056,-.128]],
     [[.014,.035], [.046,.028], [.068,.006], [.074,-.035], [.068,-.085], [.07,-.112]],
   ] : [
@@ -89,19 +94,25 @@ function faceLocks(body, L, material, helmet){
   for (const side of [-1, 1]) paths.forEach((path, n) => {
     let last = skinZ(0, L.eye + .06);
     const points = path.map(([x, y]) => { let z = skinZ(side*x, L.eye + y); if (z < last - .009) z = last - .009; last = z; return new THREE.Vector3(side*x, L.eye + y, z + (y < -.02 ? .013 : .007) - n*.002); });
-    group.add(lock(points, n ? .0075 : .0115, material));
+    group.add(lock(points, cover === 'capuz' ? .0065 - n*.0008 : n ? .0075 : .0115, material));
   });
   return group;
 }
-// o capuz foi feito para outra cabeça: sobe um pouco o topo para o couro cabeludo não atravessar
-const raised = new Map();
-function raiseTop(mesh, L){
-  const geo = mesh.geometry; if (raised.has(geo)) return raised.get(geo);
-  const P = geo.attributes.position, back = mesh.bindMatrix.clone().invert(), v = new THREE.Vector3(), pos = new Float32Array(P.count*3);
+// capuz solto: afasta o pano da cabeça, abre a boca do capuz para trás (testa e cabelo aparecem) e faz uma ponta caída nas costas
+const loosened = new Map();
+function loosen(mesh, L){
+  const geo = mesh.geometry; if (loosened.has(geo)) return loosened.get(geo);
+  const P = geo.attributes.position, back = mesh.userData.rest.clone().invert(), v = new THREE.Vector3(), pos = new Float32Array(P.count*3), hz = L.hz || 0, { clamp, smoothstep } = THREE.MathUtils;
   for (let i = 0; i < P.count; i++){
-    v.fromBufferAttribute(P, i).applyMatrix4(mesh.bindMatrix); const k = THREE.MathUtils.clamp((v.y - L.eye - .02)/.08, 0, 1); v.y += .022*k; v.applyMatrix4(back); pos.set([v.x, v.y, v.z], i*3);
+    v.fromBufferAttribute(P, i).applyMatrix4(mesh.userData.rest);
+    const k = smoothstep(v.y, L.eye - .14, L.eye - .02), up = clamp((v.y - L.eye)/.1, 0, 1);
+    const front = smoothstep(v.z - hz, .02, .09), rear = smoothstep(hz - v.z, .03, .11);
+    v.x *= 1 + .3*k; v.z = hz + (v.z - hz)*(1 + .24*k); v.y += .05*up;
+    v.z -= .045*front*k; v.y += .012*front*up;                       // boca do capuz recuada
+    v.z -= .07*rear*up; v.y -= .075*rear*rear*up;                    // ponta caída atrás
+    v.applyMatrix4(back); pos.set([v.x, v.y, v.z], i*3);
   }
-  const out = geo.clone(); out.setAttribute('position', new THREE.BufferAttribute(pos, 3)); raised.set(geo, out); return out;
+  const out = geo.clone(); out.setAttribute('position', new THREE.BufferAttribute(pos, 3)); out.computeVertexNormals(); loosened.set(geo, out); return out;
 }
 // monta o corpo vestido
 export function makeHuman(look, height, outfitMap, chips){
@@ -123,10 +134,11 @@ export function makeHuman(look, height, outfitMap, chips){
   };
   const body = base.find(m => /Superhero/.test(m.userData.mats?.[0] || ''));
   const { L } = measure(g, body);
-  const add = (file, slot, material2) => parts[file]?.traverse(s => { if (!s.isSkinnedMesh) return;
+  const add = (file, slot, material2) => (parts[file]?.updateMatrixWorld(true), parts[file]?.traverse(s => { if (!s.isSkinnedMesh) return;
     const m = s.clone(false); rig.add(m);
     m.bind(new THREE.Skeleton(s.skeleton.bones.map(b => bones[b.name]), s.skeleton.boneInverses.map(i => i.clone())), s.bindMatrix);
-    m.material = material2 || material(m.userData.mats?.[0] || '', slot); m.castShadow = true; m.frustumCulled = false; meshes.push(m); });
+    m.material = material2 || material(m.userData.mats?.[0] || '', slot); m.castShadow = true; m.frustumCulled = false;
+    m.userData.rest = new THREE.Matrix4().multiplyMatrices(s.skeleton.bones[0].matrixWorld, s.skeleton.boneInverses[0]).multiply(s.bindMatrix); meshes.push(m); }));
   const sew = (name, f, off, material, opt) => meshes.push(skinned(rig, bones, body, cut(g, body, name, f, off, opt), material));
 
   // roupa
@@ -149,21 +161,20 @@ export function makeHuman(look, height, outfitMap, chips){
   // capuz ou cabelo
   const hood = armor.head === 'capuz' || (!armor.head && (look.hood === 'on' || !!full));
   if (hood){ const color = full ? new THREE.Color(...full) : new THREE.Color(0xffffff), map = outfitMap('ranger', full ? 0 : look.colors?.torso || 0, maps);
-    add(g + '_ranger_hood', 'torso', mat('hood', () => new THREE.MeshLambertMaterial({ map, color, side:THREE.DoubleSide }))); const h = meshes.at(-1); h.geometry = raiseTop(h, L); }
+    const n0 = meshes.length; add(g + '_ranger_hood', 'torso', mat('hood', () => new THREE.MeshLambertMaterial({ map, color, side:THREE.DoubleSide }))); for (const h of meshes.slice(n0)) h.geometry = loosen(h, L); }
   // o cabelo nunca some: debaixo do capuz ou do elmo fica o contorno na testa e, nela, o comprido caindo
   const covering = hood || !!armor.head;
   const from = meshes.length;
   if (covering && !(g === 'f')) add('hair_buzzed', 'head');
-  if (g === 'f'){ add('hair_long', 'head');
+  if (hood && g === 'f') add('hair_buzzedfemale', 'head');   // no capuz: curtinho e ralo, rente à cabeça
+  if (g === 'f'){ if (!hood) add('hair_long', 'head');
   } else if (!covering) add('hair_simpleparted', 'head');
   if (g === 'f'){
-    const front = faceLocks(body, L, mat('locks', () => new THREE.MeshLambertMaterial({ color:new THREE.Color(HAIRS[look.hair] ?? HAIRS[1]).multiplyScalar(.8), side:THREE.DoubleSide })), !!armor.head);
+    const front = faceLocks(body, L, mat('locks', () => new THREE.MeshLambertMaterial({ color:new THREE.Color(HAIRS[look.hair] ?? HAIRS[1]).multiplyScalar(.8), side:THREE.DoubleSide })), hood ? 'capuz' : armor.head ? 'elmo' : '');
     pin(bones, body, 'head', front); front.traverse(o => o.isMesh && meshes.push(o));
   }
-  // no capuz fica curtinho e por dentro
-  if (hood) for (const m of meshes.slice(from)) if (m.isSkinnedMesh) m.geometry = underHood(m, L);
   // no elmo: o topo fica por dentro e as pontas aparecem por baixo da aba
-  else if (armor.head) for (const m of meshes.slice(from)) if (m.isSkinnedMesh) m.geometry = underHood(m, L, .2, .012, .93);
+  if (!hood && armor.head) for (const m of meshes.slice(from)) if (m.isSkinnedMesh) m.geometry = underHood(m, L, .2, .012, .93);
   if (g === 'm' && look.beard === 'on') add('hair_beard', 'head');
 
   // máscara de pano no rosto
@@ -188,7 +199,8 @@ export function makeHuman(look, height, outfitMap, chips){
   const mixer = new THREE.AnimationMixer(root), actions = {};
   for (const c of clipsFor(g, bones.hips)) actions[c.name] = mixer.clipAction(c);
   // nomes de golpe que o jogo já pede
-  const alias = { '1H_Melee_Attack_Chop':'Sword', '1H_Melee_Attack_Slice_Diagonal':'Sword', '1H_Melee_Attack_Slice_Horizontal':'Punch', '1H_Melee_Attack_Stab':'Jab', '2H_Melee_Attack_Chop':'Sword', Unarmed_Melee_Attack_Punch_A:'Punch' };
+  const alias = { Spellcast_Shoot:'Punch',   // a animação original lançava com o braço do escudo
+    '1H_Melee_Attack_Chop':'Sword', '1H_Melee_Attack_Slice_Diagonal':'Sword', '1H_Melee_Attack_Slice_Horizontal':'Punch', '1H_Melee_Attack_Stab':'Jab', '2H_Melee_Attack_Chop':'Sword', Unarmed_Melee_Attack_Punch_A:'Punch' };
   for (const [n, from] of Object.entries(alias)) actions[n] = actions[from];
   return { group, root, bones, mixer, actions, meshes, scale, mats };
 }

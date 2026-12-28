@@ -6,11 +6,13 @@ const touch = matchMedia('(pointer:coarse)').matches;
 // ponto de partida: só um palpite; quem manda depois é a medição
 function guess(){
   if (navigator.deviceMemory && navigator.deviceMemory <= 2) return 'baixa';
-  return touch ? 'media' : 'alta';
+  return touch ? 'baixa' : 'alta';
 }
-export const auto = { level:ORDER.includes(data.autoLevel) ? data.autoLevel : guess(), changes:0, ceiling:2 };
+// o nível guardado pela regra antiga era pesado demais para celular: mede de novo uma vez
+if (touch && data.perfV !== 2){ delete data.autoLevel; data.perfV = 2; }
+export const auto = { level:ORDER.includes(data.autoLevel) ? data.autoLevel : guess(), changes:0, ceiling:touch ? 1 : 2 };
 let sum = 0, n = 0, span = 0, slow = 0, fast = 0, hold = 8000;
-export function autoReset(){ auto.level = guess(); auto.changes = 0; auto.ceiling = 2; sum = n = span = slow = fast = 0; hold = 8000; delete data.autoLevel; }
+export function autoReset(){ auto.level = guess(); auto.changes = 0; auto.ceiling = touch ? 1 : 2; sum = n = span = slow = fast = 0; hold = 8000; delete data.autoLevel; }
 // ms = duração do quadro. Devolve true quando o nível mudou.
 export function autoFrame(ms, cap){
   if (ms > 3000) return false;           // aba escondida ou travada de carregamento não conta

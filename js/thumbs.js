@@ -2,7 +2,6 @@
 import { makeHero } from './heroi.js';
 import * as THREE from 'three';
 import { makeCharacter } from './assets.js';
-import { makePet } from './pet.js';
 
 let shot = null; const cache = new Map();
 // altura do centro e meia largura do enquadramento, nas medidas do boneco
@@ -25,12 +24,6 @@ export function partImage(look, slot){
   h.group.rotation.y = slot === 'cape' || slot === 'back' ? Math.PI - .45 : slot === 'boots' || slot === 'legs' ? .65 : slot === 'weapon' || slot === 'shield' ? .25 : .35;
   const url = snap(h.group, 0, y*k, half*k, slot === 'boots' ? 3 : 0);
   h.mixer.stopAllAction(); h.mat.dispose(); cache.set(key, url); return url;
-}
-export function petImage(kind){
-  const key = 'pet' + kind; if (cache.has(key)) return cache.get(key);
-  const p = makePet(kind, 2); p.place(0,0); p.dir = 1.1; p.update(.016, 1, p.pos, 0, { x:0, z:0 });
-  const box = new THREE.Box3().setFromObject(p.group), m = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
-  const url = snap(p.group, m.x, m.y, Math.max(size.x, size.y)*.56, 3); p.dispose(); cache.set(key, url); return url;
 }
 // boneco inteiro, para a tela de inventário
 // com equip, mostra o boneco vestido do mesmo jeito que ele anda pelo mapa

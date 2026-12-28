@@ -2,6 +2,7 @@ import { boxHidden } from './oculta.js';
 import { brecha, troncoBaixo, barraca } from './passagens.js';
 import * as THREE from 'three';
 import { propParts } from './assets.js';
+import { natureFar, stoneArch } from './nature.js';
 
 import { tuft } from './flora.js';
 export const AREAS = {
@@ -39,6 +40,13 @@ const warp = (x,z) => { const far = smooth(120, 600, Math.hypot(x,z))*360;
 const SLICE = Object.entries(AREAS).filter(([id]) => id !== 'cidade').map(([id,a]) => [id, Math.atan2(a.x, a.z)]);
 const dists = (x,z) => { const [wx,wz] = warp(x,z), ang = Math.atan2(wx,wz), r = Math.min(Math.hypot(wx,wz), 160);
   return SLICE.map(([id,a]) => [id, Math.abs(Math.atan2(Math.sin(ang-a), Math.cos(ang-a)))*r]); };
+// quanto mais longe da vila, mais bravos ficam os bichos
+export const ZONES = [
+  { id:'alfa', r:600, nome:'Terras Alfa', pre:'Alfa', hp:1.6, dmg:1.35, xp:1.6, size:1.25, color:0xffa030 },
+  { id:'anciao', r:1500, nome:'Terras Anciãs', pre:'Ancião', hp:2.4, dmg:1.7, xp:2.5, size:1.5, color:0xb060ff },
+  { id:'lendario', r:3000, nome:'Terras Lendárias', pre:'Lendário', hp:3.6, dmg:2.2, xp:4, size:1.85, color:0xff2e4d },
+];
+export const zoneAt = (x, z) => { const r = Math.hypot(x,z); let out = null; for (const q of ZONES) if (r >= q.r) out = q; return out; };
 export function biomeAt(x, z){
   if (Math.hypot(x,z) < 58) return 'cidade';
   let best = 'floresta', d = 1e9; for (const [id,k] of dists(x,z)) if (k < d){ d = k; best = id; } return best;
@@ -84,8 +92,8 @@ export function glow(color, size){ GLOW ||= glowTexture();
 // o que existe em cada pedaço do mapa (sempre igual, sem precisar guardar)
 // [nomes, quantas por pedaço, altura, colisão] (colisão negativa = proporcional à altura)
 const DECOR = {
-  floresta:[[['tree_giant_A','tree_giant_B'],7,25,-.062],[['tree_tall_A','tree_tall_B'],13,13,-.05],[['tree_single_A','tree_single_B'],10,6,.8],[['rock_single_A','rock_single_C','rock_single_E'],6,1.1,0]],
-  cidade:  [[['tree_single_A','tree_single_B'],10,7,.9],[['rock_single_A','rock_single_C'],4,.6,0]],
+  floresta:[[['tree_giant_A','tree_giant_B'],7,25,-.062],[['tree_tall_A','tree_tall_B'],13,13,-.05],[['tree_single_A','tree_single_B'],10,6,.8],[['rock_single_A','rock_single_C','rock_single_E'],6,1.1,0],[['bush','bush_flowers'],14,1.3,0]],
+  cidade:  [[['tree_single_A','tree_single_B'],10,7,.9],[['rock_single_A','rock_single_C'],4,.6,0],[['bush','bush_flowers'],7,1.1,0]],
   deserto: [[['rock_single_A','rock_single_C','rock_single_E'],12,2.8,.9],[['tree_dead_medium'],3,5,.5]],
   neve:    [[['tree_snow_A','tree_snow_B'],13,10,.9],[['rock_single_A','rock_single_E'],9,2.4,.9]],
   vulcao:  [[['tree_dead_large','tree_dead_medium'],11,8,.7],[['rock_single_A','rock_single_C','rock_single_E'],10,2,.7],[['gravestone'],3,1.4,.5]],
@@ -147,18 +155,6 @@ function tile(name, color){
   if (color) t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 // bem longe (dentro da névoa): um sólido de 10 triângulos com o tamanho e a cor da peça
-const tinyCache = new WeakMap();
-function tiny(geo){
-  if (tinyCache.has(geo)) return tinyCache.get(geo);
-  geo.computeBoundingBox(); const b = geo.boundingBox, c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3()), col = geo.attributes.color;
-  const avg = [1,1,1]; if (col){ avg.fill(0); for (let i = 0; i < col.count; i++){ avg[0] += col.getX(i); avg[1] += col.getY(i); avg[2] += col.getZ(i); } for (let k = 0; k < 3; k++) avg[k] /= col.count; }
-  const top = [c.x, b.max.y, c.z], bot = [c.x, b.min.y, c.z], mid = b.min.y + s.y*.38, ring = [...Array(5)].map((_, i) => [c.x + Math.cos(i*1.2566)*s.x*.52, mid, c.z + Math.sin(i*1.2566)*s.z*.52]);
-  const pos = []; for (let i = 0; i < 5; i++){ const a = ring[i], d = ring[(i+1)%5]; pos.push(...top, ...d, ...a, ...bot, ...a, ...d); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
-  if (col) g.setAttribute('color', new THREE.Float32BufferAttribute([].concat(...Array(30).fill(avg)), 3));
-  const uv = geo.attributes.uv; if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute([].concat(...Array(30).fill([uv.getX(0), uv.getY(0)])), 2));
-  tinyCache.set(geo, g); return g;
-}
 export function buildWorld(){
   const group = new THREE.Group(), glows = [], npcs = [], spinners = [], clouds = [];
   const city = [], obstacles = [], lavas = [], chunks = new Map();
@@ -174,19 +170,22 @@ export function buildWorld(){
     const key = hi + ',' + shade + ',' + grass + ',' + far; if (c.key === key) return; c.key = key;
     c.g.traverse(o => {
       if (o.userData.full !== undefined){ o.count = Math.round(o.userData.full*grass); o.visible = o.count > 0; }
-      else if (o.userData.hi){ const geo = hi ? o.userData.hi : far && o.userData.natural ? tiny(o.userData.lo) : o.userData.lo; if (o.geometry !== geo) o.geometry = geo; o.castShadow = o.userData.veg && shade; } });
+      else if (o.isInstancedMesh && 'veg' in o.userData){ if (o.userData.only) o.visible = (o.userData.only === 'hi') === hi; o.castShadow = o.userData.veg && shade; } });
   }
   const reach = (c, x, z) => Math.hypot(Math.max(c.cx*CHUNK - x, 0, x - (c.cx+1)*CHUNK), Math.max(c.cz*CHUNK - z, 0, z - (c.cz+1)*CHUNK));
   function setDetail(d){ for (const k in detail) detail[k] = d[k]; for (const c of chunks.values()){ c.key = ''; apply(c); } }
 
   function many(parent, name, list, shadow = true){
-    const p = propParts(name), far = propParts(name, true), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0,1,0);
-    for (const [n, part] of p.parts.entries()){
+    const p = propParts(name), far = natureFar(name), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0,1,0);
+    const make = (part, only) => {
       const im = new THREE.InstancedMesh(part.geo, part.mat, list.length);
       list.forEach((it, i) => { const s = it.h / p.height; q.setFromAxisAngle(up, it.rot || 0);
         m.compose(new THREE.Vector3(it.x, it.y ?? ground(it.x,it.z) - .12, it.z), q, new THREE.Vector3(s,s,s)); im.setMatrixAt(i, m); });
-      im.userData.natural = /^(rock_single|trees?_)/.test(name); im.userData.veg = shadow; im.userData.hi = part.geo; im.userData.lo = far.parts[n].geo; im.castShadow = shadow && detail.vegShadow; im.receiveShadow = true; im.computeBoundingSphere(); parent.add(im);
-    }
+      im.userData.only = only; im.userData.veg = shadow && only !== 'lo'; im.castShadow = im.userData.veg && detail.vegShadow; im.receiveShadow = true; im.computeBoundingSphere(); parent.add(im);
+    };
+    const small = name.startsWith('bush');   // moita longe quase não aparece: nem desenha
+    for (const part of p.parts) make(part, far || small ? 'hi' : undefined);
+    if (far) make(far, 'lo');
   }
 
   function load(cx, cz){
@@ -297,6 +296,10 @@ export function buildWorld(){
               { id:'roupa',   nome:'Alfaiate Nico', x:-6.8, z:5.2, kind:'barbarian', color:3, label:'Trocar visual' });
     for (const [x,z] of [[-7.5,-7.5],[7.5,-10],[-9,-2.8],[9,3],[3.6,11],[-3.6,11],[3.6,21],[-3.6,21]]){ lamps.push({x,z}); }
 
+  for (const [x, z, turn, broken] of [[0,58,0,false],[58,0,Math.PI/2,true],[-58,0,Math.PI/2,false]]){
+    const arch = stoneArch(broken); arch.position.set(x, ground(x,z) - .1, z); arch.rotation.y = turn; staticGroup.add(arch);
+    for (const s of [-3.8, 3.8]) city.push({ x:x + Math.cos(turn)*s, z:z - Math.sin(turn)*s, r:.9 });
+  }
   const pole = new THREE.CylinderGeometry(.07,.11,2.5,8), box = new THREE.BoxGeometry(.38,.44,.38), cap = new THREE.ConeGeometry(.36,.26,4);
   const iron = lam(0x2f2a3a), light = new THREE.MeshBasicMaterial({ color:0xffd98a });
   for (const l of lamps){

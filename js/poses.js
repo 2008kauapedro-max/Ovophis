@@ -48,9 +48,13 @@ export function applyPose(h, dt){
   ease('wRide', h.riding && !h.dead, 12); ease('wBow', h.drawT > 0 && !h.dead, 20); if (h.drawT > 0) h.drawT -= dt;
   if (!h.sp && (h.wSq > .001 || h.turned)){ h.turned = h.wSq > .001; h.body.rotation.y = h.turned ? -1.2*h.wSq : 0; }
   ease('wRun', running && !h.crouching && !h.prone && !h.narrow, 10); ease('wIdle', still && !h.narrow, 8); ease('wAtk', !!h.atk, 22); ease('wDash', !!h.dash, 24);
+  ease('wCast', h.castT > 0 && !h.dead, 18); if (h.castT > 0) h.castT -= dt;
   if (h.atk) h.lastPose = sample(HITS[h.atk.i], h.atk.t/h.atk.time);
   if (h.dash) h.lastDash = DASH[h.dash.kind];
-  if (Math.max(h.wRun, h.wIdle, h.wAtk, h.wDash, h.wSq, h.wTouch, h.wDuck, h.wSprint, h.wRide, h.wBow) < .02) return;
+  // montado com guidão: sem arma nem escudo na mão
+  const busyHands = !!h.grips && h.wRide > .5;
+  if (busyHands !== !!h.hidSlots){ h.hidSlots = busyHands; for (const n of ['handslotr','handslotl']){ const s = h.body.getObjectByName(n); if (s) s.visible = !busyHands; } }
+  if (Math.max(h.wRun, h.wIdle, h.wAtk, h.wDash, h.wSq, h.wTouch, h.wDuck, h.wSprint, h.wRide, h.wBow, h.wCast) < .02) return;
 
   const find = n => h.body.getObjectByName(n);
   h.rig ||= { up:find('upperarmr'), low:find('lowerarmr'), wrist:find('wristr'), slot:find('handslotr'), upL:find('upperarml'), lowL:find('lowerarml'), wristL:find('wristl') };
@@ -101,7 +105,19 @@ export function applyPose(h, dt){
   }
   if (h.wRide > .02){
     const w = h.wRide;
-    h.legs.forEach(([thigh, shin], i) => { keep(thigh.quaternion); keep(shin.quaternion); h.turnBone(thigh, side, -1.35*w); h.turnBone(thigh, UP, (i ? -.45 : .45)*w); h.turnBone(shin, side, 1.3*w); });
+    h.legs.forEach(([thigh, shin], i) => { keep(thigh.quaternion); keep(shin.quaternion); h.turnBone(thigh, side, -1.35*w); h.turnBone(thigh, UP, (i ? -.62 : .62)*w); h.turnBone(shin, side, 1.3*w); });
+    if (h.grips){
+      // as duas mãos no guidão: acha o cotovelo e leva o punho até o punho do guidão
+      const hold = (up, low, hand, goal, out) => { if (!up || !low || !hand) return;
+        const at = b => b.getWorldPosition(V()), S = at(up), E = at(low), W = at(hand), a = E.distanceTo(S), b = W.distanceTo(E), to = goal.clone().sub(S);
+        const d = THREE.MathUtils.clamp(to.length(), Math.abs(a-b) + .001, a + b - .001), dir = to.normalize(), pole = side.clone().multiplyScalar(out).add(V().set(0,-1,0)).normalize();
+        pole.addScaledVector(dir, -pole.dot(dir)).normalize(); const cos = THREE.MathUtils.clamp((a*a + d*d - b*b)/(2*a*d), -1, 1);
+        const elbow = S.clone().addScaledVector(dir, a*cos).addScaledVector(pole, a*Math.sqrt(1 - cos*cos));
+        rotate(up, E.sub(S).normalize(), elbow.sub(S).normalize(), w);
+        const E2 = at(low); rotate(low, at(hand).sub(E2).normalize(), goal.clone().sub(E2).normalize(), w); };
+      hold(r.up, r.low, r.wrist, h.grips[0], -1); hold(r.upL, r.lowL, r.wristL, h.grips[1], 1);
+      return;
+    }
     free([-30,-45], [-8,-10], w); if (!h.heavy) aim(r.up, r.low, [30,-45], w), aim(r.low, r.wrist, [8,-10], w); else arm([70,-50], [40,-20], [150,20], w);
     return;
   }
@@ -112,6 +128,8 @@ export function applyPose(h, dt){
     aim(r.up, r.low, [105,2], w); aim(r.low, r.wrist, [-55,6], w); twist(h.spine, UP, -.35*w); twist(h.neck, UP, .3*w);
     return;
   }
+  // magia: o braço da arma estica para o alvo e o do escudo fica junto ao corpo
+  if (h.wCast > .02){ const w = h.wCast; arm([14,-12], [2,2], [0,8], w); free([-22,-68], [-8,-38], w); return; }
   if (h.wIdle > .02 && h.heavy) arm(IDLE.a, IDLE.f, IDLE.b, h.wIdle);
   if (h.wRun > .02 && h.heavy){
     // a espada fica de lado, quase parada; o braço livre balança junto com a passada

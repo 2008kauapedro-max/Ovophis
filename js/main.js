@@ -1,28 +1,32 @@
 import { figureHidden } from './oculta.js';
 import * as THREE from 'three';
 import { loadAll, COLORS } from './assets.js';
+import { bakeNature } from './nature.js';
 import * as Items from './items.js';
 import * as Quests from './quests.js';
 import { PARTS, SKINS, HAIRS, part, copy, fromOld, random } from './look.js';
-import { WORLD, planChunk, buildWorld, AREAS, glow, ground, biomeAt } from './world.js';
+import { WORLD, planChunk, buildWorld, AREAS, glow, ground, biomeAt, ZONES, zoneAt } from './world.js';
 import { loadMonsters, makeModel } from './models.js';
 import { reveal, drawMini, drawFull } from './map.js';
 import { Hero, makeDust, makeSlime, makeEgg } from './actors.js';
 import { Snake, STAGES, stageOf, levelOf } from './snake.js';
-import { makePet, petStats, PETS, PRICE, PET_OF } from './pet.js';
+import { makePet, petStats, PETS, BORN, drawPet } from './pet.js';
 import { DUNGEONS, buildPortals, buildChests } from './dungeons.js';
 import './noemoji.js';
 import { svg } from './icons.js';
 import { makeHero } from './heroi.js';
 import { drawCompass, whereText, heading } from './compass.js';
 import { initPanel, openSocial, refreshSocial, setupChat, incoming, openChat, closeChat } from './panel.js';
-import { partImage, petImage, heroImage } from './thumbs.js';
+import { partImage, heroImage } from './thumbs.js';
 import { sentir } from './passagens.js';
 import { setFxAmount, fxCount, initFx, burst, streak, impact, sparks, hitFlash, dome, makeTrail, greyFlash, updateFx } from './fx.js';
 import { COMBO_TIME, HIT_AT } from './poses.js';
 import { initSkills, useSkill, updateSkills, skillHud, resetSkills, arc as slashArc, SKILLS } from './skills.js';
 import { initInv, openBag, openBank, visitMarket, attrBonus } from './invui.js';
-import { data, save, wipe } from './save.js';
+import { data, save, wipe, TEST } from './save.js';
+import { RIDE_DRAGON, DRAGON_NEWS } from './dragon.js';
+import { setupTest } from './teste.js';
+import { celebrate } from './celebrate.js';
 import * as social from './social.js';
 import { createMobs } from './mobs.js';
 import { auto, autoFrame, autoReset, panelSetup, panelFrame } from './perf.js';
@@ -36,14 +40,14 @@ const touch = matchMedia('(pointer:coarse)').matches;
 // configurações de vídeo (o que não foi mexido segue o nível de qualidade)
 // os níveis gráficos: resolução máxima, sombra, quanto da grama/flores aparece, se a mata faz sombra e distância de visão
 const LEVELS = {
-  baixa:{ pr:1,    shadow:0,    grass:.25, vegShadow:false, view:80,  lod:12, grassDist:30, fx:.4 },
-  media:{ pr:1.25, shadow:1024, grass:.6,  vegShadow:false, view:100, lod:24, grassDist:45, fx:.7 },
+  baixa:{ pr:1,    shadow:0,    grass:.25, vegShadow:false, view:80,  lod:4, grassDist:30, fx:.4 },
+  media:{ pr:1.25, shadow:1024, grass:.6,  vegShadow:false, view:100, lod:14, grassDist:45, fx:.7 },
   alta: { pr:2,    shadow:2048, grass:1,   vegShadow:true,  view:120, lod:48, grassDist:75, fx:1 },
   ultra:{ pr:2,    shadow:4096, grass:1,   vegShadow:true,  view:140, lod:70, grassDist:95, fx:1 },
 };
 const level = () => LEVELS[data.quality] ? data.quality : auto.level;
 const VIDEO = { scale:100, shadows:-1, view:100, viewSet:false, fov:45, camDist:100, bright:100, contrast:100, sat:100, fps:0, showFps:false, dust:true, aa:true };
-const video = () => { const v = Object.assign({}, VIDEO, data.video); if (!v.viewSet) v.view = LEVELS[level()].view; return v; };
+const video = () => { const v = Object.assign({}, VIDEO, matchMedia('(pointer:coarse)').matches ? { aa:false } : null, data.video); if (!v.viewSet) v.view = LEVELS[level()].view; return v; };
 const renderer = new THREE.WebGLRenderer({ canvas:$('game'), antialias:video().aa, powerPreference:'high-performance' });
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 const scene = new THREE.Scene(); scene.environment = Items.studio(renderer); scene.background = new THREE.Color(0x87ceeb); scene.fog = new THREE.Fog(0x87ceeb, 38, 95);
@@ -66,7 +70,9 @@ const stars = (() => { const p = []; for (let i = 0; i < 350; i++){ const a = i*
 
 let trauma = 0, freeze = 0;   // tremor da tela e pausa de impacto
 // cada pet tem a própria experiência
-data.pets ||= { cobra:true, [data.petKind]:true }; data.petXp ||= { [data.petKind]:data.xp }; data.hunted ||= {};
+data.petXp ||= { [data.petKind]:data.xp };
+// quem tinha um pet que saiu do jogo volta para a cobra, sem perder a experiência dele
+if (!PETS[data.petKind]){ data.petXp.cobra = Math.max(data.petXp.cobra || 0, data.petXp[data.petKind] || 0); data.petKind = 'cobra'; }
 const petXp = () => data.petXp[data.petKind] || 0, gainXp = n => { data.xp += n; data.petXp[data.petKind] = petXp() + n; };
 const lvl = () => levelOf(data.xp).lv, maxHp = () => 100 + (lvl()-1)*7 + gear('hp');
 const shake = v => { if (data.shake) trauma = Math.min(1, trauma + v); };
@@ -142,7 +148,7 @@ function newHero(){
   scene.add(hero.group);
 }
 function newSnake(){ snake?.dispose(); snake = makePet(data.petKind, stageOf(petXp())); snake.solid = area?.obstacles; scene.add(snake.group); snake.place(P.pos.x + 1.4, P.pos.z + 1); petIcons(); }
-function petIcons(){ const k = PETS[data.petKind] ? data.petKind : 'cobra', face = k === 'cobra' && stageOf(petXp()) >= 8 ? 'dragao' : k;
+function petIcons(){ const k = PETS[data.petKind] ? data.petKind : 'cobra', face = k;
   $('b-skill').querySelector('.ico')?.remove(); $('b-skill').insertAdjacentHTML('afterbegin', svg(face)); $('s-ico').innerHTML = svg(face, 'mini-ico'); }
 // vida do pet e o que ele está fazendo
 const pet = { hp:100, max:100, down:0, fight:false, target:null, cd:0, a:0 };
@@ -222,8 +228,8 @@ const BOSSLV = { ent:8, verme:18, yeti:26, chefe:34, colosso:45 };
 function power(type, x, z){
   const T = TYPES[type];
   const lv = BOSSLV[type] || (type === 'rival' ? Math.max(1, lvl()) : 1 + (DANGER[biomeAt(x,z)] || 0) + Math.floor(Math.sqrt(Math.max(0, Math.hypot(x,z) - 58))/1.3));
-  const up = k => T.boss ? 1 : 1 + k*(lv-1), hp = Math.round(T.hp*(type === 'rival' ? up(.07) : T.boss ? 1.6 : up(.15)));
-  return { T, lv, up, hp };
+  const up = k => T.boss ? 1 : 1 + k*(lv-1), zone = type === 'rival' ? null : zoneAt(x,z), hp = Math.round(T.hp*(type === 'rival' ? up(.07) : T.boss ? 1.6 : up(.15))*(zone?.hp || 1));
+  return { T, lv, up, hp, zone };
 }
 // onde fica o monstro i do pedaço (cx, cz)
 function spot(cx, cz, i, biome){
@@ -243,12 +249,16 @@ function mobSpec(id){
   return { x:p.x, z:p.z, hp:power(p.type, p.x, p.z).hp };
 }
 function makeEnemy(type, x, z){
-  const { T, lv, up, hp } = power(type, x, z);
+  const { T, lv, up, hp, zone } = power(type, x, z);
   const e = Object.assign({ type, x, z, hx:x, hz:z, cd:1, wind:0, gone:0, face:0, kx:0, kz:0, hit:0, stun:0, stunCd:0, aggro:0, dying:0 }, T,
     { lv, hp, max:hp, dmg:Math.round(T.dmg*(type === 'rival' ? up(.04) : up(.07))), xp:Math.round(T.xp*up(.11)), coin:Math.round(T.coin*up(.06)) });
   if (T.model){ const w = makeModel(...T.model); e.group = w.group; e.anim = w; }
   else { e.hero = new Hero(type === 'esq' ? 'sk_minion' : 'sk_warrior', 0, type === 'guer' ? 2 : 1.7); e.group = e.hero.group; }
   e.group.position.set(x, ground(x,z), z); scene.add(e.group);
+  if (zone){   // bicho de longe: maior, mais forte, rende mais e tem uma aura
+    e.nome = `${zone.pre} · ${e.nome}`; e.dmg = Math.round(e.dmg*zone.dmg); e.xp = Math.round(e.xp*zone.xp); e.coin = Math.round(e.coin*zone.xp);
+    const k = T.boss ? 1.15 : zone.size; e.group.scale.multiplyScalar(k); e.h *= k; e.r *= k; e.range *= 1 + (k-1)*.6;
+    e.aura = glow(zone.color, (e.h/k)*.9); e.aura.position.y = (e.h/k)*.45; e.aura.material.opacity = .28; e.group.add(e.aura); }
   e.base = e.group.scale.x;
   e.label = makeLabel(`${e.nome} · Nv ${e.lv}`, true); enemies.push(e); return e;
 }
@@ -274,7 +284,7 @@ function spawnChunk(key, c){
 }
 const CAMP_BACK = 600000;   // o bando só volta depois de 10 minutos
 function dropChunk(key){ for (const e of enemies.filter(e => e.chunk === key)) removeEnemy(e); enemies = enemies.filter(e => e.chunk !== key); }
-function removeEnemy(e){ e.label.remove(); if (e.hero) e.hero.dispose(); else { e.group.traverse(o => o.material?.dispose()); e.anim.dispose(); e.group.removeFromParent(); } }
+function removeEnemy(e){ e.label.remove(); e.aura?.material.dispose(); if (e.hero) e.hero.dispose(); else { e.group.traverse(o => o.material?.dispose()); e.anim.dispose(); e.group.removeFromParent(); } }
 function makeLabel(text, bar, color){
   const d = document.createElement('div'); d.className = 'lb'; d.textContent = text; if (color) d.style.color = color;
   if (bar){ const b = document.createElement('div'); b.className = 'bar'; b.innerHTML = '<i style="width:100%"></i>'; d.append(b); }
@@ -310,7 +320,7 @@ function enterBiome(id){
 }
 function loadWorld(){
   initFx(scene);
-  area = buildWorld(); area.setDetail(LEVELS[level()]); scene.add(area.group);
+  bakeNature(renderer); area = buildWorld(); area.setDetail(LEVELS[level()]); scene.add(area.group);
   for (const n of area.npcs){ const h = new Hero(n.kind, n.color, 1.75); h.group.position.set(n.x,0,n.z); h.group.rotation.y = Math.atan2(-n.x,-n.z); scene.add(h.group);
     npcActors.push({ ...n, use:n.label, hero:h, group:h.group, label:makeLabel(n.nome, false, '#ffd666') }); }
   const h = new Hero('barbarian', 5, 1.75); h.group.position.set(-4.5, ground(-4.5,70), 70); h.group.rotation.y = 1.2; scene.add(h.group);
@@ -541,15 +551,55 @@ function hammerAttack(e, dmg, fast, reach){
 }
 // montar no pet quando ele já é adulto
 const RIDE_STAGE = 3;
-const canRide = () => snake && petAlive() && stageOf(petXp()) >= RIDE_STAGE;
+const rideStage = () => data.petKind === 'dragao' ? RIDE_DRAGON : RIDE_STAGE;
+const canRide = () => snake && petAlive() && stageOf(petXp()) >= rideStage();
 function mount(on){
-  if (on && (!canAct() || P.y > 0 || !canRide())){ if (!canRide()) toast(`Dá pra montar quando o pet chegar no nível ${STAGES[RIDE_STAGE].lv}.`); return; }
+  if (on && (!canAct() || P.y > 0 || !canRide())){ if (!canRide()) toast(`Dá pra montar quando o pet chegar no nível ${STAGES[rideStage()].lv}.`); return; }
   if (on === !!P.riding) return; P.riding = on; snake.ridden = on; setCrouch(false); setProne(false); pet.fight = false;
-  const s = snake; if (s.anim){ s.body.scale.setScalar(s.reach*(on ? 2 : 1)); } else { if (on){ s.base0 = s.size; s.size *= 1.7; s.head.scale.setScalar(1.6); } else { s.size = s.base0; s.head.scale.setScalar(1); } }
+  const s = snake; if (s.mount) s.mount(on); else if (s.anim){ s.body.scale.setScalar(s.reach*(on ? 2 : 1)); } else { if (on){ s.base0 = s.size; s.size *= 1.7; s.head.scale.setScalar(1.6); } else { s.size = s.base0; s.head.scale.setScalar(1); } }
   hero.riding = on; burst(P.pos.x, ground(P.pos.x,P.pos.z) + .8, P.pos.z, P.face, 1.3); dust.puff(P.pos.x, P.pos.z, 8, .8); play('jump', .5);
 }
+// sentado na sela do dragão: o quadril fica no assento, o corpo inclina junto e as mãos vão no guidão
+const sitAt = new THREE.Vector3(), hipAt = new THREE.Vector3();
+function rideSaddle(){
+  const g = hero.group;
+  if (!P.riding || !snake?.saddle){ if (hero.grips){ hero.grips = null; g.rotation.set(0, g.rotation.y, 0, 'XYZ'); } return; }
+  const y = g.rotation.y; g.rotation.set(.06, y, snake.bank*.85, 'YXZ');
+  hero.bones();
+  if (hero.hips && !hero.hipH){ g.updateMatrixWorld(true); hero.hipH = g.worldToLocal(hero.hips.getWorldPosition(hipAt)).y; }
+  snake.seatPoint(sitAt); hipAt.set(0, (hero.hipH || .6) - .1, 0).applyQuaternion(g.quaternion);
+  g.position.copy(sitAt).sub(hipAt);
+  hero.grips ||= [new THREE.Vector3(), new THREE.Vector3()]; snake.gripPoint(0, hero.grips[0]); snake.gripPoint(1, hero.grips[1]);
+}
+function celebrateLevel(was){
+  const novas = SKILLS.filter(k => k.lv > was && k.lv <= lvl()).map(k => k.nome);
+  celebrate({ kicker:'Subiu de nível', title:`Nível ${lvl()}!`, text:novas.length ? `Nova habilidade liberada: ${novas.join(' e ')}. Vida cheia!` : 'Mais vida, mais força e a vida cheia de novo.' });
+}
+// o pet mudou de fase: troca o corpo, comemora e, no dragão adulto, a câmera mostra a sela
+function petEvolved(before){
+  const st = stageOf(petXp()); newSnake(); snake.evolve?.(before); shake(.4);
+  if (data.petKind !== 'dragao') return celebrate({ kicker:'Seu pet evoluiu', big:true, title:data.petKind === 'cobra' ? STAGES[st].nome : `${PETS[data.petKind]} mais forte!`, text:'Ele ficou maior, com mais vida e mais dano.' }, 500);
+  // se passou pela fase 7 (mesmo pulando várias), é a hora da sela
+  const saddle = before < RIDE_DRAGON && st >= RIDE_DRAGON, [title, text] = DRAGON_NEWS[saddle ? RIDE_DRAGON : st];
+  if (saddle){ if (P.riding) mount(false); cine = { t:0, time:9 }; P.invul = Math.max(P.invul, 10); }
+  celebrate({ kicker:'Seu dragão evoluiu', big:true, title, text }, saddle ? 3200 : 900);
+}
+let cine = null;
+const cineAt = new THREE.Vector3();
+addEventListener('pointerdown', () => { if (cine && cine.t > 3.5){ cine = null; P.invul = Math.min(P.invul, 1); } });
+// câmera da sela: gira em volta enquanto ele evolui e termina em cima das costas
+function cineCamera(dt){
+  if (!cine || !snake?.saddle){ cine = null; return false; }
+  cine.t += dt; if (cine.t >= cine.time){ cine = null; return false; }
+  const smooth = (a, b) => THREE.MathUtils.smoothstep(cine.t, a, b), turn = smooth(2.6, 5.4), h = snake.h;
+  snake.seatPoint(cineAt); const center = snake.group.position;
+  const ang = snake.dir + 2.5 - 1.2*smooth(0, 2.6) + (Math.PI - 1.3)*turn + .5*smooth(6, 9), dist = THREE.MathUtils.lerp(h*2.5, h*1.05, turn), up = THREE.MathUtils.lerp(h*.45, h*.62, turn);
+  const look = new THREE.Vector3(center.x, center.y + h*.55, center.z).lerp(cineAt, turn);
+  camera.position.set(look.x + Math.sin(ang)*dist, look.y + up, look.z + Math.cos(ang)*dist); camera.lookAt(look);
+  return true;
+}
 // onde o boneco senta
-const seat = () => snake.anim ? snake.reach*1.25 : snake.size*1.8;
+const seat = () => snake.seatY ?? (snake.anim ? snake.reach*1.25 : snake.size*1.8);
 // inimigo mais perto de onde a câmera está olhando
 function aimed(range){
   const cone = e => Math.cos(Math.atan2(e.x-P.pos.x, e.z-P.pos.z) - yaw) > (touch ? -1 : .8);
@@ -558,7 +608,7 @@ function aimed(range){
 function cast({ face, dmg, big }){
   const color = big ? 0xff7ae0 : 0x7ad8ff, obj = new THREE.Group();
   obj.add(new THREE.Mesh(shared(big ? 'orbBig' : 'orb', () => new THREE.IcosahedronGeometry(big ? .34 : .2, 1)), paint(color)), glow(color, big ? 2.6 : 1.6));
-  obj.position.set(P.pos.x + Math.sin(face)*.8, ground(P.pos.x,P.pos.z)+1.3, P.pos.z + Math.cos(face)*.8); scene.add(obj);
+  obj.position.set(P.pos.x + Math.sin(face)*.8 - Math.cos(face)*.22, ground(P.pos.x,P.pos.z)+1.3, P.pos.z + Math.cos(face)*.8 + Math.sin(face)*.22);   // sai do lado da mão direita scene.add(obj);
   shots.push({ obj, vx:Math.sin(face)*19, vz:Math.cos(face)*19, life:.85, dmg, big }); play('cast', big ? .8 : .5, big ? .9 : 1.35);
 }
 function updateShots(dt){
@@ -597,7 +647,7 @@ function dodge(){
 // o pet se encolhe, e dispara atrás do dono
 let petDash = null;
 function petDashStep(dt, goal){
-  snake.boost = 0; if (!petDash || pet.fight) return goal;
+  snake.ownerY = P.y; snake.boost = 0; if (!petDash || pet.fight) return goal;
   petDash.t += dt; const back = { x:snake.pos.x - Math.sin(P.dashDir)*.8, z:snake.pos.z - Math.cos(P.dashDir)*.8 };
   if (petDash.t < .13){ snake.boost = 7; return back; }
   if (!petDash.done){ petDash.done = true; burst(snake.pos.x, ground(snake.pos.x,snake.pos.z) + .6, snake.pos.z, P.dashDir, 1); dust.puff(snake.pos.x, snake.pos.z, 4, .4); }
@@ -702,7 +752,7 @@ function slay(e, left, by = [], quiet = false){
   if (e.hero) e.hero.die(); else e.anim.die();
   if (quiet || !by.includes(data.id)) return deathSound(e, at(e.x, e.z, .3));
   shake(e.boss ? .7 : .15); freeze = Math.max(freeze, e.boss ? .16 : .06); data.kills++; quest('kill', e.type);
-  const bicho = PET_OF[e.type]; if (bicho && !data.hunted[bicho]){ data.hunted[bicho] = true; if (!data.pets[bicho]) toast(`Novo pet liberado para comprar: ${PETS[bicho]} (veja em Personalizar)`); } if (by.find(p => p === data.id || party.has(p)) === data.id) for (const id of party) if (!by.includes(id) && !(e.dg && run?.members.has(id)) && !(e.dg && run?.leader)) social.send(id, 'abate', { k:e.type });
+  if (by.find(p => p === data.id || party.has(p)) === data.id) for (const id of party) if (!by.includes(id) && !(e.dg && run?.members.has(id)) && !(e.dg && run?.leader)) social.send(id, 'abate', { k:e.type });
   deathSound(e, at(e.x, e.z, e.boss ? .9 : .55));
   if (e.type === 'rival'){ endDuel(true); return; }
   if (e.camp && !enemies.some(o => o.camp === e.camp && !o.gone)) campClear(DUNGEONS.find(d => d.id === e.camp));
@@ -732,8 +782,8 @@ function dropAt(x, z, what){
 function feed(n){
   gained(`+${n} de essência`, '#d8a8ff');
   const before = stageOf(petXp()), was = lvl(); gainXp(n); float(P.pos.x, 2.6, P.pos.z, `✨ +${n}`, '#d8a8ff'); play('essence', .5);
-  if (lvl() > was){ P.maxHp = maxHp(); P.hp = P.maxHp; float(P.pos.x, 3.1, P.pos.z, `⬆️ Nível ${lvl()}`, '#ffe45a'); play('levelup', .7); quest('level'); }
-  if (stageOf(petXp()) > before){ newSnake(); shake(.4); toast(data.petKind === 'cobra' ? `Sua cobrinha evoluiu: ${STAGES[stageOf(petXp())].nome}!` : `Seu ${PETS[data.petKind]} ficou maior e mais forte!`); play('evolve', .9, 1, .25); }
+  if (lvl() > was){ P.maxHp = maxHp(); P.hp = P.maxHp; float(P.pos.x, 3.1, P.pos.z, `⬆️ Nível ${lvl()}`, '#ffe45a'); quest('level'); celebrateLevel(was); }
+  if (stageOf(petXp()) > before) petEvolved(before);
 }
 // lista do que entrou: some sozinha, no máximo cinco linhas
 function gained(text, color){
@@ -831,6 +881,14 @@ const invCtx = { openModal, btn, toast, play, lvl, gear, maxHp, equip, unequip, 
   dead:() => hero.dead, critChance:() => critChance(), portrait:() => heroImage(data.look, data.equip),
   attrChanged:() => { const before = P.maxHp; P.maxHp = maxHp(); P.hp = Math.min(P.maxHp, P.hp + Math.max(0, P.maxHp - before)); hudT = 0; },
   redraw:() => invCtx.current?.() };
+let testSeen = null;
+if (TEST) setupTest({ data, el, btn, toast, openModal:(...a) => { testSeen = { lv:lvl(), stage:stageOf(petXp()), kind:data.petKind }; openModal(...a); }, PETS, opened:new Set(), changed:() => {
+  refit(); P.hp = P.maxHp;
+  const was = testSeen; testSeen = { lv:lvl(), stage:stageOf(petXp()), kind:data.petKind };
+  const up = was && was.kind === data.petKind && testSeen.stage > was.stage;
+  if (up){ closeModal(); if (snake) petEvolved(was.stage); } else if (snake) newSnake();
+  if (was && testSeen.lv > was.lv){ closeModal(); celebrateLevel(was.lv); }
+  petReset(); hudT = 0; save(); return up || !!was && testSeen.lv > was.lv; } });
 initInv(invCtx);
 initSkills({ P, scene, canAct, lvl, toast, play, shake, dust, damage:(e, d) => damageEnemy(e, d), shoot:cast, enemies:() => enemies, hero:() => hero, editing:isEditing,
   keyLabel:id => touch ? '' : keyName(KEYS[id]), stand:() => { if (P.crouch) setCrouch(false); if (P.prone) setProne(false); },
@@ -877,17 +935,6 @@ function drawEditor(){
     next();
   };
   if (COLORABLE.includes(t)) swatches(opts, COLORS.map(c => c.chip), L.colors[t] || 0, i => change(l => l.colors[t] = i));
-  else if (t === 'pet'){
-    pictures(Object.keys(PETS), data.petKind, petImage, k => {
-      if (!data.pets[k]){
-        if (!data.hunted[k]) return toast(`Derrote um(a) ${PETS[k]} para liberar`);
-        if (data.coins < PRICE[k]) return toast(`Faltam ${PRICE[k] - data.coins} moedas`);
-        data.coins -= PRICE[k]; data.pets[k] = true; play('coin', .7);
-      }
-      data.petKind = k; save(); if (snake) newSnake(); drawEditor(); play('click', .4); }, k => PETS[k]);
-    Object.keys(PETS).forEach((k, i) => { const b = opts.children[i]; if (!b) return; const tag = el('em', data.pets[k] ? PETS[k] : data.hunted[k] ? `${PRICE[k]} moedas` : 'Derrote 1');
-      b.classList.toggle('locked', !data.pets[k]); b.append(tag); if (!data.pets[k]) b.insertAdjacentHTML('beforeend', svg('lock', 'lk')); });
-  }
   else pictures(PARTS[t].map(p => p.id).filter(() => t !== 'beard' || L.body !== 'f'), L[t] || 'none', id => partImage(Object.assign(copy(L), { [t]:id }, t === 'weapon' ? {} : { shield:'none' }), t),
     k => change(l => { l[t] = k; }), id => part(t, id).nome);
   if (t === 'beard' && L.body === 'f') opts.append(el('p', 'Só no masculino.'));
@@ -945,7 +992,7 @@ function openSettings(){
         el('p', 'Com um menu aberto você fica AFK: os monstros param e os outros jogadores veem “AFK” no seu nome.', 'note'));
     } else {
       b.append(btn('Apagar progresso', confirmWipe, 'danger'),
-        el('p', 'Os desenhos dos ícones são de uso grátis, do site game-icons.net (licença CC BY 3.0, que pede para citar o nome).', 'note'));
+        el('p', 'Os desenhos dos ícones são de uso grátis, do site game-icons.net (licença CC BY 3.0, que pede para citar o nome). Modelo do leão: Animundo, animundo.app (CC BY 4.0). Árvores e pedras: Quaternius (CC0).', 'note'));
     }
     b.dataset.tab = cfgTab; body.append(nav, b);
   }, false, true);
@@ -1131,6 +1178,8 @@ function places(){
   return [{ id:'centro', cat:'Teleporte', nome:'Centro da vila', x:0, z:5, tp:true, ic:'casa' },
     npc('mercado','Mercado'), npc('bau','Baú'), npc('roupa','Alfaiate'),
     ...Object.entries(AREAS).filter(([k]) => k !== 'cidade').map(([k, a]) => ({ id:k, cat:'Regiões', nome:a.nome, x:a.x*1.4, z:a.z*1.4, ic:'round' })),
+    ...ZONES.map(q => { const a = Math.hypot(P.pos.x, P.pos.z) > 30 ? Math.atan2(P.pos.x, P.pos.z) : 0, r = q.r + 40; return { id:'z-' + q.id, cat:'Bichos fortes', nome:q.nome, x:Math.sin(a)*r, z:Math.cos(a)*r, ic:'skull' }; }),
+    ...(mapPoint || data.way?.id === 'ponto' ? [{ ...(mapPoint || data.way), cat:'Minha marca', ic:'round' }] : []),
     ...DUNGEONS.map(d => ({ id:'d-' + d.id, cat:'Masmorras', nome:d.nome, x:d.x, z:d.z - 3, ic:'skull' }))].filter(Boolean);
 }
 const inCombat = () => Date.now() - (P.hurtAt || 0) < 8000;
@@ -1141,7 +1190,7 @@ function teleport(p){
   closeModal(); place(p.x, p.z); data.way = null; save(); play('invite', .5); toast(`Você voltou para: ${p.nome}`);
 }
 function setWay(p){ data.way = p ? { id:p.id, nome:p.nome, x:p.x, z:p.z } : null; save(); hudT = 0; }
-let mapWorld = false;
+let mapWorld = false, mapPoint = null;
 function openMap(){
   openModal('Mapa', body => {
     const list = places(), sel = list.find(p => p.id === mapSel) || list[0];
@@ -1153,11 +1202,16 @@ function openMap(){
     }
     const c = document.createElement('canvas'); c.width = c.height = 600; c.className = 'bigmap';
     drawFull(c.getContext('2d'), Object.assign(mapInfo(), { way:sel }), mapWorld);
+    // tocar no mapa marca aquele ponto
+    c.onclick = ev => { const b = c.getBoundingClientRect(), side = Math.min(b.width, b.height), u = (ev.clientX - b.left - (b.width - side)/2)/side, v = (ev.clientY - b.top - (b.height - side)/2)/side;
+      if (u < 0 || u > 1 || v < 0 || v > 1) return;
+      const span = mapWorld ? WORLD*2 : 800, x = (mapWorld ? 0 : P.pos.x) + (u - .5)*span, z = (mapWorld ? 0 : P.pos.z) + (v - .5)*span;
+      mapPoint = { id:'ponto', nome:'Ponto marcado', x:Math.round(x), z:Math.round(z) }; mapSel = 'ponto'; setWay(mapPoint); play('click', .5); openMap(); };
     const acts = el('div', undefined, 'map-acts');
     acts.append(btn(mapWorld ? 'Ver perto de mim' : 'Ver o mundo todo', () => { mapWorld = !mapWorld; openMap(); }));
     if (sel.tp) acts.append(btn('Teleportar agora', () => teleport(sel), 'primary'));
     acts.append(data.way?.id === sel.id ? btn('Tirar marcação', () => { setWay(null); openMap(); }) : btn('Marcar e ir andando', () => { setWay(sel); closeModal(); toast(`Siga o marcador na régua: ${sel.nome}`); }, sel.tp ? '' : 'primary'));
-    main.append(c, el('p', `${sel.nome} — ${whereText(sel.x, sel.z)}`), acts, el('p', 'Só aparece no mapa o que você já explorou.', 'note'));
+    main.append(c, el('p', `${sel.nome} — ${whereText(sel.x, sel.z)}`), acts, el('p', 'Toque em qualquer lugar do mapa para marcar. Só aparece o que você já explorou.', 'note'));
     body.append(side, main);
   }, false, true);
 }
@@ -1352,7 +1406,7 @@ function updatePlay(dt, t){
   // "frente" é para onde a câmera olha
   [mx, mz] = [-Math.cos(yaw)*mx - Math.sin(yaw)*mz, Math.sin(yaw)*mx - Math.cos(yaw)*mz];
   P.blocking = blockHold && !hero.dead && P.y === 0 && P.dodge <= 0; hero.guard(P.blocking);
-  const moving = !hero.dead && len > .12;
+  const moving = !hero.dead && !cine && len > .12;
   P.mx = moving ? mx : 0; P.mz = moving ? mz : 0;
   // embalo: arranca e para aos poucos; analógico pela metade = andar
   const near = hero.dead || P.prone ? {} : sentir(area.obstacles, P.pos.x, P.pos.z, moving ? Math.atan2(mx,mz) : P.face, P.y);
@@ -1391,7 +1445,8 @@ function updatePlay(dt, t){
   hero.pace = P.prone || low ? real : 0; hero.move(P.prone || low || P.riding ? 0 : real); const dashing = P.dodge > 0 ? P.dashKind : null;
   hero.lean(P.prone ? 1.53 : low || P.narrow ? 0 : dashing === 'f' ? .75 : dashing === 'b' ? -.3 : dashing || P.riding ? 0 : P.y > 0 ? .08 : (P.sprint ? .09 : speed/6.2*(hero.heavy ? .2 : .14)), dashing === 's' ? P.dashSide*.95 : THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
   const hop = dashing === 'b' ? Math.sin(Math.PI*(1 - P.dodge/DASH_TIME))*.9 : 0;
-  hero.group.position.set(P.pos.x, ground(P.pos.x,P.pos.z) + P.y + hop + (P.riding ? seat() + Math.abs(Math.sin(t*(speed > 1 ? 9 : 2)))*(speed > 1 ? .12 : .03) - .55 : 0), P.pos.z); hero.group.rotation.y = dashing && dashing !== 'f' ? P.face : ang; hero.update(dt);
+  hero.group.position.set(P.pos.x, ground(P.pos.x,P.pos.z) + P.y + hop + (P.riding ? seat() + Math.abs(Math.sin(t*(speed > 1 ? 9 : 2)))*(speed > 1 ? .12 : .03) - .55 : 0), P.pos.z); hero.group.rotation.y = dashing && dashing !== 'f' ? P.face : ang;
+  rideSaddle(); hero.update(dt);
   for (const h of P.hitQueue) h.t -= dt;
   for (const h of P.hitQueue.filter(h => h.t <= 0)){
     if (hero.dead) break;
@@ -1517,8 +1572,9 @@ function updateCamera(dt){
     camera.position.set(h.x + Math.sin(0)*d, h.y + 1.45, h.z + d); camera.lookAt(h.x, h.y + 1.08, h.z);
     camera.setViewOffset(innerWidth, innerHeight, portrait ? 0 : $('editor').offsetWidth/2, portrait ? $('editor').offsetHeight/2 : 0, innerWidth, innerHeight); return; }
   camera.clearViewOffset();
+  if (mode === 'play' && cine && cineCamera(dt)) return;
   if (mode === 'egg'){ camera.position.set(0, 3.4, portrait ? 10 : 7); camera.lookAt(0,.8,0); return; }
-  const dist = 6.4*zoom*video().camDist/100*(portrait ? 1.35 : 1), k = 1 - Math.pow(.00002, dt);
+  const dist = 6.4*zoom*video().camDist/100*(portrait ? 1.35 : 1)*(P.riding && snake?.saddle ? 1.3 : 1), k = 1 - Math.pow(.00002, dt);
   if (look_at.distanceTo(P.pos) > 8) look_at.copy(P.pos);
   look_at.lerp(P.pos, k);
   const base = ground(look_at.x, look_at.z), ty = base + 1.65 + P.y*.5 - (look_at.low = (look_at.low || 0) + ((P.duck ? .7 : 0) - (look_at.low || 0))*Math.min(1, dt*5)), fx = Math.sin(yaw)*Math.cos(pitch), fz = Math.cos(yaw)*Math.cos(pitch), fy = Math.sin(pitch);
@@ -1591,6 +1647,8 @@ function frame(now){
 function preview(){ newHero(); hero.group.position.set(0,0,0); }
 let egg = null;
 function chooseEgg(){
+  // o sorteio é feito uma vez só e fica salvo: recarregar a página não troca o bicho
+  if (!data.rolled){ data.petKind = drawPet(); data.petXp = { [data.petKind]:data.xp }; data.rolled = true; save(); }
   mode = 'egg'; $('start').classList.add('hidden'); $('eggs').classList.remove('hidden'); hero.group.visible = false;
   const mk = (c, s, x) => { const e = makeEgg(c,s); e.position.set(x,0,0); showroom.add(e); return e; };
   egg = { gold:mk(0xffd23e,0xfff2b0,-1.7), blue:mk(0x6ec6ff,0xffffff,1.7), ugly:mk(0x4a4456,0x23202b,0), time:0, hatch:false };
@@ -1602,8 +1660,8 @@ function updateEgg(dt){
   if (!egg) return;
   if (!egg.hatch){ egg.ugly.rotation.z = Math.sin(clockT*7)*.06*(Math.sin(clockT*1.7) > 0 ? 1 : 0); return; }
   egg.time += dt; egg.ugly.rotation.z = Math.sin(egg.time*25)*.2*Math.min(1,egg.time);
-  if (egg.time > 1.6 && egg.ugly.visible){ egg.ugly.visible = false; egg.baby = makePet(data.petKind, 0); egg.baby.place(0,0); egg.baby.dir = 0; showroom.add(egg.baby.group); egg.baby.group.scale.setScalar(1.6);
-    $('egg-tx').textContent = data.petKind === 'cobra' ? 'Nasceu uma cobrinha preta!' : `Nasceu um filhote: ${PETS[data.petKind]}!`; play('evolve', .8); play('snake', .6, 1.4, .3); }
+  if (egg.time > 1.6 && egg.ugly.visible){ egg.ugly.visible = false; egg.baby = makePet(data.petKind, 0); egg.baby.place(0,0); egg.baby.dir = 0; showroom.add(egg.baby.group); egg.baby.group.scale.setScalar(1.6); egg.baby.show = true;
+    $('egg-tx').textContent = BORN[data.petKind]; play('evolve', .8); play('snake', .6, 1.4, .3); }
   if (egg.baby) egg.baby.update(dt, clockT, { x:.7*Math.sin(.7), z:1.8*Math.cos(.7) }, 0);
   if (egg.time > 3.8){ egg.baby.dispose(); showroom.clear(); egg = null; data.egg = true; save(); beginPlay(); }
 }

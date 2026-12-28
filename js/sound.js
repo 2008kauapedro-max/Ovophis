@@ -16,7 +16,8 @@ const buffers = {}, last = {}, loops = {};
 function start(){
   if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
   try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
-  master = ctx.createDynamicsCompressor(); master.connect(ctx.destination);   // vários golpes juntos não estouram
+  master = ctx.createDynamicsCompressor(); master.threshold.value = -9; master.ratio.value = 6; master.knee.value = 6; master.release.value = .15;   // só segura o pico: o grave e o impacto passam
+  master.connect(ctx.destination);
   for (const n of NAMES) fetch(`assets/s/${n}.mp3`).then(r => r.arrayBuffer()).then(a => ctx.decodeAudioData(a)).then(b => buffers[n] = b).catch(() => {});
 }
 for (const t of ['pointerdown','keydown','touchend']) addEventListener(t, start, { capture:true, passive:true });
@@ -44,4 +45,15 @@ export function ambient(name, vol){
   let l = loops[name];
   if (!l){ if (!want) return; l = loops[name] = source(name, 0); l.s.loop = true; l.s.loopStart = .06; l.s.loopEnd = buffers[name].duration - .08; l.s.start(); }
   l.g.gain.setTargetAtTime(want, ctx.currentTime, .8);
+}
+
+// fanfarra de subir de nível: um arpejo de sininhos; a grande (evolução) tem mais notas e um acorde no fim
+export function fanfare(big){
+  if (!data.sound || !ctx) return;
+  const now = ctx.currentTime, vol = .16*(data.vol ?? 1)*(data.vols?.menus ?? 1); if (vol < .004) return;
+  const note = (freq, at, len, v = 1, type = 'triangle') => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(0, now + at); g.gain.linearRampToValueAtTime(vol*v, now + at + .015); g.gain.exponentialRampToValueAtTime(.0005, now + at + len); o.connect(g).connect(master); o.start(now + at); o.stop(now + at + len + .05); };
+  const run = big ? [523, 659, 784, 1047, 1319, 1568] : [659, 784, 1047, 1319];
+  run.forEach((f, i) => { note(f, i*.085, .5); note(f*2, i*.085 + .02, .35, .25, 'sine'); });
+  const end = run.length*.085; for (const f of big ? [523, 659, 784, 1047] : [1047, 1319]) note(f, end, big ? 1.6 : .8, .6);
 }
