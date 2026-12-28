@@ -44,7 +44,7 @@ export function fromOld(skin, color){
   return copy(Object.assign(set, { colors:color ? { torso:color, arms:color, legs:color, head:color, hat:color, cape:color } : {} }));
 }
 export function random(){
-  const l = copy({ skin:Math.random()*4|0, hair:Math.random()*4|0, body:Math.random() < .5 ? 'm' : 'f' });
+  const l = copy({ skin:Math.random()*4|0, hair:Math.random()*4|0, body:'m' });
   for (const s of ['hood','mask','glasses','beard']) l[s] = Math.random() < .3 ? 'on' : 'none';
   l.weapon = PARTS.weapon[Math.random()*PARTS.weapon.length|0].id;
   for (const s of ['torso','legs','boots']) l.colors[s] = Math.random()*12|0;

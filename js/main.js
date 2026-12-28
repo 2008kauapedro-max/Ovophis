@@ -143,6 +143,7 @@ const gear = k => Object.keys(Items.SLOTS).reduce((n, s) => n + (equipped(s)?.[k
 const weaponStyle = () => equipped('weapon')?.style || part('weapon', data.look.weapon).style;
 function newHero(){
   data.look = data.look ? copy(data.look) : fromOld(data.skin, data.color);
+  data.look.body = 'm';   // por enquanto só o personagem masculino
   const old = hero; hero = makeHero(data.look, data.equip);
   if (old){ hero.group.position.copy(old.group.position); hero.group.rotation.y = old.group.rotation.y; old.dispose(); }
   scene.add(hero.group);
@@ -899,11 +900,11 @@ function chips(box, list, current, onPick){
     b.append(label); b.classList.toggle('on', key === current); return b; }));
 }
 /* ---------- criador de boneco ---------- */
-const TABS = [['body','Masculino ou feminino'],['torso','Cor da blusa'],['legs','Cor da calça'],['boots','Cor do sapato'],['hood','Capuz'],['mask','Máscara'],['glasses','Óculos'],['beard','Barba'],['weapon','Arma'],['shield','Escudo'],['pet','Pet']];
+const TABS = [['torso','Cor da blusa'],['legs','Cor da calça'],['boots','Cor do sapato'],['hood','Capuz'],['mask','Máscara'],['glasses','Óculos'],['beard','Barba'],['weapon','Arma'],['shield','Escudo'],['pet','Pet']];
 const COLORABLE = ['torso','legs','boots'];
 let edit = null;   // { tab, done, spin }
 function openEditor(done){
-  edit = { tab:'body', done, spin:.35, back:mode };
+  edit = { tab:'torso', done, spin:.35, back:mode };
   keys.clear(); resetJoy(); blockHold = false; if (document.pointerLockElement) document.exitPointerLock();
   if (mode === 'play'){ closeModal(); mode = 'edit'; hero.lean(0,0,1); $('hud').classList.add('hidden'); } else mode = 'edit';
   $('start').classList.add('hidden'); $('editor').classList.remove('hidden'); $('labels').style.display = 'none';
