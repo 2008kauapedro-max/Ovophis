@@ -686,7 +686,8 @@ function aimed(range){
 function cast({ face, dmg, big, cat }){
   const color = big ? 0xff7ae0 : 0x7ad8ff, obj = new THREE.Group();
   obj.add(new THREE.Mesh(shared(big ? 'orbBig' : 'orb', () => new THREE.IcosahedronGeometry(big ? .34 : .2, 1)), paint(color)), glow(color, big ? 2.6 : 1.6));
-  obj.position.set(P.pos.x + Math.sin(face)*.8 - Math.cos(face)*.22, ground(P.pos.x,P.pos.z)+1.3, P.pos.z + Math.cos(face)*.8 + Math.sin(face)*.22);   // sai do lado da mão direita scene.add(obj);
+  obj.position.set(P.pos.x + Math.sin(face)*.8 - Math.cos(face)*.22, ground(P.pos.x,P.pos.z)+1.3, P.pos.z + Math.cos(face)*.8 + Math.sin(face)*.22);   // sai do lado da mão direita
+  scene.add(obj);
   shots.push({ obj, vx:Math.sin(face)*19, vz:Math.cos(face)*19, life:.85, dmg, big, cat }); play('cast', big ? .8 : .5, big ? .9 : 1.35);
 }
 function updateShots(dt){
@@ -1775,7 +1776,7 @@ function updateHud(dt){
   const m = Quests.pinned(), track = $('b-track'); track.classList.toggle('hidden', !m && !isEditing());
   track.firstElementChild.textContent = m ? m.title : 'Missão'; track.lastElementChild.textContent = m ? (Quests.isReady(m) ? '✅ Toque para receber' : `${Math.min(m.have, m.need)}/${m.need}${questSpot(m) ? ' · ' + heading(P.pos.x, P.pos.z, questSpot(m).x, questSpot(m).z).split(',')[0] : ''}`) : 'aparece aqui';
   $('s-quest').classList.toggle('hidden', !(Quests.active().some(Quests.isReady) || !Quests.active().length));
-  $('s-name').textContent = data.name; $('s-lv').textContent = L.lv < 100 ? `Nv ${L.lv}` : `Nv ${L.lv} ★${L.lv >= 125 ? Math.floor((L.lv - 100)/25) + 1 : ''}`; $('s-coins').textContent = data.coins; $('s-points').textContent = data.points;
+  $('s-name').textContent = data.name; $('s-lv').textContent = L.lv < 100 ? `Nv ${L.lv}` : `Nv ${L.lv} · Lenda${L.lv >= 125 ? ' ' + (Math.floor((L.lv - 100)/25) + 1) : ''}`; $('s-coins').textContent = data.coins; $('s-points').textContent = data.points;
   $('s-hp').style.width = P.hp/P.maxHp*100 + '%'; $('s-hptx').textContent = `${B.short(Math.ceil(P.hp))} / ${B.short(P.maxHp)}`;
   $('s-pet').textContent = data.petKind === 'cobra' ? `${STAGES[st].nome} (fase ${st+1}/${STAGES.length})` : PETS[data.petKind]; $('s-php').style.width = pet.hp/pet.max*100 + '%';
   $('b-run').classList.toggle('on', !!P.runOn); $('b-mount').classList.toggle('hidden', !P.riding && !canRide()); $('b-mount').querySelector('small').textContent = P.riding ? 'Sair' : 'Montar'; $('b-mount').querySelector('b').textContent = keyName(KEYS.mount);

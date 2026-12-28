@@ -102,7 +102,7 @@ export const stats = it => [it.atk && `⚔️ +${it.atk}`, it.atkPct && `⚔️ 
 export const fromOld = v => typeof v === 'number' ? ['gosma.0.0','osso.0.0','espada.4.2','anel.5.3','peitoral.5.4'][v] || 'osso.0.0' : v;
 
 // o que o monstro solta: quanto mais forte o monstro, melhor o material e a raridade
-const ODDS = [ [8,[88,11,1,0,0]], [14,[68,25,6.5,.5,0]], [24,[46,34,16,3.5,.5]], [999,[30,35,25,8.5,1.5]] ];
+const ODDS = [ [8,[88,11,1,0,0]], [14,[68,25,6.5,.5,0]], [24,[46,34,16,3.5,.5]], [Infinity,[30,35,25,8.5,1.5]] ];
 export function loot(lv, boss){
   const top = Math.max(0, MATS.reduce((a, m, i) => m.lv <= lv + 1 ? i : a, 0));
   const odds = boss ? (lv < 15 ? [0,35,50,14,1] : lv < 30 ? [0,0,55,40,5] : [0,0,30,50,20]) : ODDS.find(o => lv < o[0])[1];
