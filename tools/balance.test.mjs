@@ -24,6 +24,10 @@ t('forja nunca destrói e tem custo', () => { for (let u = 0; u < B.UP_MAX; u++)
 t('penalidade de nível nunca zera XP', () => assert.ok(B.killXp(1000, 1, 'comum') >= 1));
 t('número grande abreviado', () => { assert.equal(B.short(999), '999'); assert.match(B.short(2.5e6), /mi/); });
 
+t('PvP: níveis iguais empatam; diferença de nível e de equipamento fica limitada', () => { const a = B.pvpStats(50), b = B.pvpStats(50); assert.equal(a.atk, b.atk);
+  const lo = B.pvpStats(100), hi = B.pvpStats(5000); assert.ok(hi.hp/lo.hp < 1.15 && hi.atk/lo.atk < 1.15, (hi.hp/lo.hp) + ' ' + (hi.atk/lo.atk));
+  const god = { atk:1e9, hp:1e9, df:1e9, crit:.5, cm:2.5, speed:1 }, g = B.pvpStats(50, god); assert.ok(g.atk/a.atk <= 1.21 && g.hp/a.hp <= 1.21); });
+
 // migração
 const old = { name:'Davi', xp:0, coins:777, bag:['espada.ferro.1.0','osso'], bank:['anel.ouro.2.1'], equip:{ weapon:'arco.aco.3.2' }, pets:['lobo'], petBag:['x'], petEquip:{ lobo:{} }, attr:{ for:60, des:20, vit:40, sor:30 }, petAttr:{ lobo:{ for:30, vit:10 } }, petXp:{ lobo:0 }, quests:{ a:1 }, kills:9 };
 const xpOld = (lv, frac = 0) => { let x = 0; for (let l = 1; l < lv; l++) x += B.oldCost(l); return x + Math.floor(B.oldCost(Math.min(lv, 99))*frac); };

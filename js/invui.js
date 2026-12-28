@@ -3,7 +3,8 @@ import * as Items from './items.js';
 import { data, save } from './save.js';
 import { svg } from './icons.js';
 import { PET_SLOTS, PET_STATS, petItem, petLevel, petFree, points, worn as petWorn, pointCap } from './petgear.js';
-import { ATTR_CAP, attrPoints, respecCost, combine, reduction, dps, perHit, forgeCost, short, UP_MAX } from './balance.js';
+import { ATTR_CAP, attrPoints, respecCost, combine, reduction, dps, perHit, forgeCost, short, UP_MAX, levelOf } from './balance.js';
+const xpText = L => `Experiência: ${short(L.cur)} de ${short(L.need)} para o nível ${L.lv + 1}`;
 
 let G = null;   // o que o jogo empresta
 export const initInv = x => G = x;
@@ -141,7 +142,7 @@ function petScreen(b){
     bar(lv.need ? `Experiência ${lv.cur} / ${lv.need}` : 'Nível máximo', lv.need ? lv.cur : 1, lv.need || 1, 'xp'),
     H('div', 'nums', num('GOLPE', short(p.autoHit), 'a'), num('DPS', short(p.dps), 'c'), num('DEF', short(p.df), 'd'), num('VIDA', short(p.hp), 'v')),
     H('p', 'note', `${p.papel} · ${Math.round(p.p*100)}% do seu DPS com preparo completo · preparo: ${Math.round(p.prep.qd*100)}% dano, ${Math.round(p.prep.qh*100)}% vida`),
-    H('p', 'note', petPower(p)),
+    H('p', 'note', petPower(p)), H('p', 'note', xpText(petLevel())),
     H('p', 'pts', `${free} ponto(s) do pet · 1 por nível até o 100`), ...attrs);
   const sel = [...bag, ...Object.values(eq)].find(t => t.key === view.sel);
   b.append(whoTabs(), H('div', 'rpg-cols',
@@ -193,6 +194,7 @@ export function openBag(){
       const me = G.stats(), cat = G.category(), pct = x => Math.round(x*100) + '%';
       left = H('div', 'col', doll, H('div', 'nums', num('ATAQUE', short(me.atk), 'a'), num('DEF', short(me.df), 'd'), num('VIDA', short(me.hp), 'v'), num('CRÍT', pct(me.crit), 'c')),
         H('p', 'note', `Golpe médio ${short(perHit(me, cat))} · DPS ${short(dps(me, cat))} · Dano crítico ${pct(me.cm)}`),
+        H('p', 'note', xpText(levelOf(data.xp))),
         H('p', 'note', `A defesa tira ${pct(reduction(me.df, lv))} do golpe de um monstro do seu nível (máximo total: 70%).`));
     } else {
       const free = freePoints(lv), now = combine(lv, { attr:data.attr });
