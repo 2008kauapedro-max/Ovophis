@@ -935,7 +935,13 @@ function drawEditor(){
       if (id === 'none' && /weapon|shield/.test(edit.tab)) b.textContent = '∅'; else { const img = el('img'); img.alt = ''; img.src = image(id); b.append(img); } setTimeout(next, 0); };
     next();
   };
-  if (COLORABLE.includes(t)) swatches(opts, COLORS.map(c => c.chip), L.colors[t] || 0, i => change(l => l.colors[t] = i));
+  if (t === 'pet'){   // o pet é sorteado no ovo; trocar, só no modo de teste
+    opts.classList.remove('pics');
+    if (TEST) for (const [k, nome] of Object.entries(PETS).sort((a, b) => (b[0] === 'dragao') - (a[0] === 'dragao')))
+      opts.append(btn(nome, () => { data.petKind = k; newSnake(); snake.group.visible = false; petReset(); save(); drawEditor(); }, k === data.petKind ? 'primary' : ''));
+    else opts.append(el('p', `Seu pet é: ${PETS[data.petKind]}. Ele foi sorteado no ovo. Para ver o dragão e os outros, abra o modo de teste.`),
+      btn('Abrir modo de teste', () => { save(); location.search = '?teste'; }, 'primary'));
+  } else if (COLORABLE.includes(t)) swatches(opts, COLORS.map(c => c.chip), L.colors[t] || 0, i => change(l => l.colors[t] = i));
   else pictures(PARTS[t].map(p => p.id).filter(() => t !== 'beard' || L.body !== 'f'), L[t] || 'none', id => partImage(Object.assign(copy(L), { [t]:id }, t === 'weapon' ? {} : { shield:'none' }), t),
     k => change(l => { l[t] = k; }), id => part(t, id).nome);
   if (t === 'beard' && L.body === 'f') opts.append(el('p', 'Só no masculino.'));
