@@ -11,6 +11,25 @@ const PIECES = { peasant:CUT, ranger:[...CUT, 'belts','bracer','pauldron','hood'
 const HAIR = ['long','simpleparted','beard','buzzed','buzzedfemale'];
 const EXTRA = { sword:'Sword', punch:'Punch' };
 const parts = {}, maps = {}; let anim = null, restHips = 1;
+// cabeça própria do homem (nas medidas do corpo do jogo), com o corte pintado
+const HEAD = 1.45;
+let faceGeo = null, faceImg = null, faceMask = null; const faceMaps = new Map();
+// pele e cabelo escolhidos no criador: recolore só o que a máscara marca (R = cabelo, G = pele)
+function faceMap(skin, hair){
+  const key = skin + ':' + hair; if (faceMaps.has(key)) return faceMaps.get(key);
+  const c = document.createElement('canvas'); c.width = c.height = 1024; const x = c.getContext('2d', { willReadFrequently:true });
+  x.drawImage(faceMask, 0, 0, 1024, 1024); const m = x.getImageData(0, 0, 1024, 1024).data;
+  x.drawImage(faceImg, 0, 0, 1024, 1024); const im = x.getImageData(0, 0, 1024, 1024), d = im.data;
+  const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const s = rgb(SKINS[skin] || SKINS[0]), s0 = rgb(SKINS[0]), k = s.map((v, i) => v/s0[i]);
+  const h = hair === 1 ? null : rgb(HAIRS[hair] || HAIRS[1]);   // 1 = o castanho original da pintura
+  for (let i = 0; i < d.length; i += 4){
+    const pele = m[i+1]/255, fio = h ? m[i]/255 : 0, lum = (d[i]*.3 + d[i+1]*.59 + d[i+2]*.11)/52;
+    for (let j = 0; j < 3; j++){ let v = d[i+j]*(1 + (k[j] - 1)*pele); if (fio) v += (Math.min(255, h[j]*lum*.85) - v)*fio; d[i+j] = v; }
+  }
+  x.putImageData(im, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; faceMaps.set(key, t); return t;
+}
 
 export async function loadHuman(gl, tl, tick = () => {}){
   const files = [...HAIR.map(h => 'hair_' + h), 'eyebrows_regular', 'eyebrows_female'];
@@ -19,12 +38,15 @@ export async function loadHuman(gl, tl, tick = () => {}){
   await Promise.all([
     ...files.map(async n => { parts[n] = (await gl.loadAsync(DIR + n + '.glb')).scene; tick(); }),
     ...tex.map(async n => { const t = await tl.loadAsync(DIR + n + '.jpg'); t.flipY = false; if (!n.endsWith('_n')) t.colorSpace = THREE.SRGBColorSpace; maps[n] = t; tick(); }),
+    gl.loadAsync(DIR + 'rosto.glb').then(a => { a.scene.updateMatrixWorld(true); a.scene.traverse(o => { if (o.isMesh) faceGeo = o.geometry.clone().applyMatrix4(o.matrixWorld); }); tick(); }),
+    tl.loadAsync(DIR + 'rosto.jpg').then(t => { faceImg = t.image; tick(); }),
+    tl.loadAsync(DIR + 'rosto_m.png').then(t => { faceMask = t.image; tick(); }),
     gl.loadAsync(DIR + 'anim.glb').then(a => { anim = a; tick(); }),
   ]);
   for (const g of ['m','f']) slim(g, parts[g + '_body']);
   restHips = anim.scene.getObjectByName('hips').position.length();
 }
-export const HUMAN_FILES = 2*(1 + PIECES.peasant.length + PIECES.ranger.length) + HAIR.length + 2 + 13 + 1;
+export const HUMAN_FILES = 2*(1 + PIECES.peasant.length + PIECES.ranger.length) + HAIR.length + 2 + 13 + 1 + 3;
 
 // roupa medieval fixa de cada um; a pessoa só troca as cores
 const OUTFIT = { m:'ranger', f:'peasant' };
@@ -35,7 +57,8 @@ const clips = new Map();
 function clipsFor(g, hips){
   if (clips.has(g)) return clips.get(g);
   const k = hips.position.length() / restHips;
-  const out = anim.animations.map(a => { const c = a.clone(); for (const t of c.tracks) if (t.name === 'hips.position'){ t.values = t.values.slice(); for (let i = 0; i < t.values.length; i++) t.values[i] *= k; } return c; });
+  const out = anim.animations.map(a => { const c = a.clone(); if (g === 'm') c.tracks = c.tracks.filter(t => t.name !== 'head.scale');   // senão a animação desfaz o tamanho
+    for (const t of c.tracks) if (t.name === 'hips.position'){ t.values = t.values.slice(); for (let i = 0; i < t.values.length; i++) t.values[i] *= k; } return c; });
   clips.set(g, out); return out;
 }
 
@@ -127,7 +150,10 @@ export function makeHuman(look, height, outfitMap, chips){
   const full = SETS[armor.chest];
   const material = (name, slot) => {
     if (/Eyes/.test(name)) return mat('eye', () => new THREE.MeshLambertMaterial({ map:maps.eye }));
-    if (/Superhero/.test(name)) return mat('skin', () => new THREE.MeshLambertMaterial({ map:maps[g + '_skin'], color:tint, vertexColors:true }));
+    if (/Superhero/.test(name)) return mat('skin', () => g === 'm' && faceGeo
+      // mesma cor do rosto pintado
+      ? new THREE.MeshLambertMaterial({ color:new THREE.Color().setRGB(214/255*skin.r/ref.r, 158/255*skin.g/ref.g, 124/255*skin.b/ref.b, THREE.SRGBColorSpace), vertexColors:true })
+      : new THREE.MeshLambertMaterial({ map:maps[g + '_skin'], color:tint, vertexColors:true }));
     if (/Hair/.test(name)) return mat('hair' + name, () => new THREE.MeshLambertMaterial({ map:maps[/2/.test(name) ? 'hair2' : 'hair1'], color:hairColor, side:THREE.DoubleSide }));
     const set = /Peasant/.test(name) ? 'peasant' : 'ranger', map = outfitMap(set, full ? 0 : look.colors?.[slot] || 0, maps);
     return mat(set + map.uuid, () => new THREE.MeshLambertMaterial({ map, side:THREE.DoubleSide, color:full ? new THREE.Color(...full) : 0xffffff }));
@@ -148,15 +174,22 @@ export function makeHuman(look, height, outfitMap, chips){
   const short = set === 'peasant' && g === 'm';
   covered.push(FIT.top(L, short ? .28 : 1, 0, .02), FIT.legs(L, L.ankle + .02), FIT.feet(L, L.ankle + .1));
   if (!short) covered.push(FIT.hands(L, L.wx - .1));
+  const own = g === 'm' && faceGeo;
+  if (own) covered.push(p => p.y - (L.head - .045));   // a cabeça e o pescoço de cima são os nossos
   // a barra da calça é curta: completa por baixo para não ficar vão antes do calçado
   const shin = FIT.legs(L, L.ankle + .01);
   sew('meia', p => Math.min(shin(p), L.knee - .08 - p.y), .004, mat('meia', () => new THREE.MeshLambertMaterial({ color:0x1d2119, map:fabric(), vertexColors:true })));
 
   // pele: tira o que está coberto, com folga para não aparecer buraco na barra
-  const bare = cut(g, body, 'pele:' + set, p => -Math.max(...covered.map(f => f(p))) + .022, 0, { hem:0 });
+  const bare = cut(g, body, 'pele:' + set + (own ? ':rosto' : ''), p => -Math.max(...covered.map(f => f(p))) + .022, 0, { hem:0 });
   body.visible = false;
   meshes.push(skinned(rig, bones, body, bare, material(body.userData.mats[0])));
-  for (const m of base) if (m !== body){ m.material = material(m.userData.mats?.[0] || ''); m.frustumCulled = false; }
+  for (const m of base) if (m !== body){ m.material = material(m.userData.mats?.[0] || ''); m.frustumCulled = false; if (own) m.visible = false; }
+  if (own){
+    const map = faceMap(SKINS[look.skin] ? look.skin : 0, HAIRS[look.hair] ? look.hair : 1);
+    const face = new THREE.Mesh(faceGeo, mat('rosto' + map.uuid, () => new THREE.MeshLambertMaterial({ map, color:new THREE.Color(1, 1, 1) })));
+    pin(bones, body, 'head', face); meshes.push(face);
+  }
 
   // capuz ou cabelo
   const hood = armor.head === 'capuz' || (!armor.head && (look.hood === 'on' || !!full));
@@ -165,17 +198,18 @@ export function makeHuman(look, height, outfitMap, chips){
   // o cabelo nunca some: debaixo do capuz ou do elmo fica o contorno na testa e, nela, o comprido caindo
   const covering = hood || !!armor.head;
   const from = meshes.length;
-  if (covering && !(g === 'f')) add('hair_buzzed', 'head');
+  if (covering && !(g === 'f') && !own) add('hair_buzzed', 'head');
   if (hood && g === 'f') add('hair_buzzedfemale', 'head');   // no capuz: curtinho e ralo, rente à cabeça
   if (g === 'f'){ if (!hood) add('hair_long', 'head');
-  } else if (!covering) add('hair_simpleparted', 'head');
+  } else if (!covering && !own) add('hair_simpleparted', 'head');
   if (g === 'f'){
     const front = faceLocks(body, L, mat('locks', () => new THREE.MeshLambertMaterial({ color:new THREE.Color(HAIRS[look.hair] ?? HAIRS[1]).multiplyScalar(.8), side:THREE.DoubleSide })), hood ? 'capuz' : armor.head ? 'elmo' : '');
     pin(bones, body, 'head', front); front.traverse(o => o.isMesh && meshes.push(o));
   }
   // no elmo: o topo fica por dentro e as pontas aparecem por baixo da aba
   if (!hood && armor.head) for (const m of meshes.slice(from)) if (m.isSkinnedMesh) m.geometry = underHood(m, L, .2, .012, .93);
-  if (g === 'm' && look.beard === 'on') add('hair_beard', 'head');
+  if (g === 'm' && look.beard === 'on'){ const n0 = meshes.length; add('hair_beard', 'head');
+    if (own) for (const m of meshes.slice(n0)) m.geometry = underHood(m, L, .2, .0, .91); }   // o rosto novo é mais estreito
 
   // máscara de pano no rosto
   if (look.mask === 'on') sew('mascara', p => Math.min(L.eye - .03 - p.y, p.y - (L.head - .012), p.z - (L.hz + .005), .1 - Math.abs(p.x)), .009,
@@ -194,6 +228,8 @@ export function makeHuman(look, height, outfitMap, chips){
   // armaduras avulsas (elmo, manoplas, colar); peito e botas já vêm no conjunto
   wearArmor({ g, rig, bones, body, L }, { ...armor, chest:undefined, boots:undefined });
 
+  // cabeça maior, na proporção do corpo; capuz, elmo, máscara e óculos crescem junto porque vão no mesmo osso
+  if (own) bones.head.scale.setScalar(HEAD);
   const scale = height / L.top;
   const group = new THREE.Group(); root.scale.setScalar(scale); group.add(root); root.userData.human = g;
   const mixer = new THREE.AnimationMixer(root), actions = {};
