@@ -26,6 +26,7 @@ import { initInv, openBag, openBank, visitMarket } from './invui.js';
 import { data, save, wipe, TEST } from './save.js';
 import { petItem, petLoot, petLevel, petPrep } from './petgear.js';
 import * as B from './balance.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RIDE_DRAGON, DRAGON_NEWS } from './dragon.js';
 import { setupTest } from './teste.js';
 import { celebrate } from './celebrate.js';
@@ -156,12 +157,14 @@ function toss(obj){ obj.traverse(o => { if (o.isSprite) o.material.dispose(); })
 
 const equipped = slot => data.equip[slot] ? Items.info(data.equip[slot]) : null;
 // força atual do personagem: soma o que está vestido e entrega para balance.js
+let statsMemo = null;
 function stats(){
+  if (statsMemo) return statsMemo;
   const w = equipped('weapon'), sum = { df:0, hp:0, atkPct:0, crit:0, cdmg:0, mov:0 };
   for (const slot of Object.keys(Items.SLOTS)){ const it = equipped(slot); if (!it) continue;
     sum.df += it.def || 0; sum.hp += it.hp || 0; sum.atkPct += it.atkPct || 0; sum.crit += it.crit || 0; sum.cdmg += it.cdmg || 0; sum.mov += it.spd || 0; }
   // sem arma na mochila vale a arma do visual, igual a uma comum de madeira
-  return B.combine(lvl(), { ...sum, weapon:w ? w.atk : B.weaponAtk(1, 0), affix:w ? B.AFFIX[w.rar] : 0, attr:data.attr || {} });
+  return statsMemo = B.combine(lvl(), { ...sum, weapon:w ? w.atk : B.weaponAtk(1, 0), affix:w ? B.AFFIX[w.rar] : 0, attr:data.attr || {} });
 }
 const gear = k => { const s = stats(); return k === 'spd' ? s.mov : k === 'luck' ? Math.round(s.luck*100) : k === 'def' ? Math.round(s.df) : 0; };
 const category = () => { const w = equipped('weapon'); return w ? B.catOf(w.base, w.style) : staff() ? 'cajado' : B.catOf(null, weaponStyle()); };
@@ -594,13 +597,18 @@ function heavyAttack(e, dmg, fast, reach){
   if (!e || Math.hypot(e.x-P.pos.x, e.z-P.pos.z) > 1.4){ const v = last ? 8 : 4.5; setTimeout(() => { if (!hero.dead){ P.vx = Math.sin(P.face)*v; P.vz = Math.cos(P.face)*v; } }, Math.max(0, at*1000 - 90)); }
   P.hitQueue.push({ t:at, dmg:dmg*[1.05, 1.1, 1.2, 1.3, 2][i], range:(last ? 3.6 : 3.1) + reach, big:last, heavy:true, launch:last, around:i === 3 });
 }
+const arrowMat = new THREE.MeshLambertMaterial({ vertexColors:true });
+function arrowGeometry(){
+  const part = (g, hex, z) => { g.rotateX(Math.PI/2); g.translate(0, 0, z); const c = new THREE.Color(hex), n = g.attributes.position.count, col = new Float32Array(n*3);
+    for (let i = 0; i < n; i++) c.toArray(col, i*3); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g; };
+  return mergeGeometries([part(new THREE.CylinderGeometry(.02, .02, 1, 6), 0x8a5c34, 0), part(new THREE.ConeGeometry(.07, .22, 8), 0xe4ecf5, .6), part(new THREE.ConeGeometry(.08, .18, 4), 0xc0392b, -.45)]);
+}
 function shoot(e, dmg, fast){
   if (e) P.face = Math.atan2(e.x-P.pos.x, e.z-P.pos.z); else if (!touch) P.face = yaw;
   const wait = .8/fast; P.atkCd = P.atkMax = wait; hero.act('Idle', .5, 1); hero.drawT = .42;
   setTimeout(() => { if (hero.dead || mode !== 'play') return; const y = ground(P.pos.x,P.pos.z) + P.y + 1.3;
-    const obj = new THREE.Group();
-    const shaft = new THREE.Mesh(shared('arrow', () => new THREE.CylinderGeometry(.02, .02, 1, 6)), paint(0x8a5c34)), head = new THREE.Mesh(shared('tip', () => new THREE.ConeGeometry(.07, .22, 8)), paint(0xe4ecf5)), tail = new THREE.Mesh(shared('tail', () => new THREE.ConeGeometry(.08, .18, 4)), paint(0xc0392b));
-    shaft.rotation.x = head.rotation.x = tail.rotation.x = Math.PI/2; head.position.z = .6; tail.position.z = -.45; obj.add(shaft, head, tail);
+    // flecha numa malha só (um desenho por flecha, mesmo com o leque)
+    const obj = new THREE.Mesh(shared('arrowAll', arrowGeometry), arrowMat);
     obj.position.set(P.pos.x + Math.sin(P.face)*.7, y, P.pos.z + Math.cos(P.face)*.7); obj.rotation.y = P.face; scene.add(obj);
     shots.push({ obj, vx:Math.sin(P.face)*34, vz:Math.cos(P.face)*34, life:1, dmg:dmg*1.35, arrow:true, done:new Set() }); burst(obj.position.x, y, obj.position.z, P.face, .5); play('swing1', .7, 1.5);
     // o tiro abre em leque; cada monstro só leva uma flecha do mesmo leque (não multiplica o dano num alvo só)
@@ -883,7 +891,7 @@ function dropAt(x, z, what){
 }
 function feed(n){
   gained(`+${B.short(n)} de essência`, '#d8a8ff');
-  const before = stageOf(petXp()), was = lvl(); gainXp(n); float(P.pos.x, 2.6, P.pos.z, `✨ +${B.short(n)}`, '#d8a8ff'); play('essence', .5);
+  const before = stageOf(petXp()), was = lvl(); gainXp(n); statsMemo = null; float(P.pos.x, 2.6, P.pos.z, `✨ +${B.short(n)}`, '#d8a8ff'); play('essence', .5);
   if (lvl() > was){ P.maxHp = maxHp(); P.hp = P.maxHp; float(P.pos.x, 3.1, P.pos.z, `⬆️ Nível ${lvl()}`, '#ffe45a'); quest('level'); celebrateLevel(was); }
   if (stageOf(petXp()) > before) petEvolved(before);
   if (was < 100 && lvl() >= 100){ refit(); toast('Nível 100! Você virou Lenda: aura dourada, +10% de força e a habilidade Fúria Ovophis (ponha na barra).'); }
@@ -979,7 +987,7 @@ function openModal(title, fill, locked, wide){
 }
 function closeModal(){ waiting = null; social_open = false; $('modal').classList.add('hidden'); }
 $('m-close').onclick = closeModal;
-function refit(){ const hp = P.maxHp; P.maxHp = maxHp(); P.hp = Math.max(1, Math.min(P.maxHp, P.hp + Math.max(0, P.maxHp - hp))); newHero(); hero.group.position.set(P.pos.x, ground(P.pos.x,P.pos.z), P.pos.z); save(); }
+function refit(){ statsMemo = null; const hp = P.maxHp; P.maxHp = maxHp(); P.hp = Math.max(1, Math.min(P.maxHp, P.hp + Math.max(0, P.maxHp - hp))); newHero(); hero.group.position.set(P.pos.x, ground(P.pos.x,P.pos.z), P.pos.z); save(); }
 function equip(k){
   const id = data.bag[k], it = Items.info(id); if (it.lv > lvl()) return toast(`Precisa de nível ${it.lv}`);
   const old = data.equip[it.slot]; data.bag.splice(k, 1); if (old) data.bag.push(old); data.equip[it.slot] = id; refit(); play('pickup', .6); openBag();
@@ -988,7 +996,7 @@ function unequip(slot){ if (data.bag.length >= 20) return toast('Mochila cheia')
 const PET_RCOL = { comum:'#8b93a8', incomum:'#4fd66a', raro:'#3fa2ff', epico:'#b86cff', lendario:'#ffc23c' };
 const invCtx = { openModal, btn, toast, play, lvl, gear, maxHp, stats, category, refit:() => refit(), ownerDps, equip, unequip, POTS, POT_MAX, potPrice, potCount, potAdd, BANDAGE,
   dead:() => hero.dead, critChance:() => critChance(), portrait:() => heroImage(data.look, data.equip),
-  attrChanged:() => { const before = P.maxHp; P.maxHp = maxHp(); P.hp = Math.min(P.maxHp, P.hp + Math.max(0, P.maxHp - before)); hudT = 0; },
+  attrChanged:() => { statsMemo = null; const before = P.maxHp; P.maxHp = maxHp(); P.hp = Math.min(P.maxHp, P.hp + Math.max(0, P.maxHp - before)); hudT = 0; },
   bar:barSlots, barChoices, barThing, pet:() => ({ kind:data.petKind, name:PETS[data.petKind] || 'Pet', stage:stageOf(petXp()), stages:STAGES.length, cur:pet.hp, down:pet.down, ...petNow(), prep:petPrep() }),
   petChanged:() => { pet.max = petNow().hp; pet.hp = Math.min(pet.hp, pet.max); hudT = 0; },
   redraw:() => invCtx.current?.() };
@@ -1533,6 +1541,7 @@ function bossShot(e, dt, chase){
   ring(e.mark.x, e.mark.z, 0xff3030, R0.radius, R0.tele); float(e.mark.x, 2.8, e.mark.z, '⚠️', '#ff5040'); play('roar', at(e.x, e.z, .8), 1.3);
 }
 function updatePlay(dt, t){
+  statsMemo = null;
   const paused = isEditing() || !$('modal').classList.contains('hidden');
   social.update(dt, t, { x:P.pos.x, z:P.pos.z, y:P.y, face:P.face, speed:paused || hero.dead ? 0 : Math.hypot(P.vx,P.vz), guard:!!P.blocking && !paused, dead:hero.dead, lv:lvl(), stage:stageOf(petXp()), afk:paused, pose:P.prone ? 2 : P.crouch ? 1 : 0 });
   $('afk').classList.toggle('hidden', !paused || isEditing());
