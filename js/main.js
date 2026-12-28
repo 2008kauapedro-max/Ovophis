@@ -30,7 +30,7 @@ import { celebrate } from './celebrate.js';
 import * as social from './social.js';
 import { createMobs } from './mobs.js';
 import { auto, autoFrame, autoReset, panelSetup, panelFrame } from './perf.js';
-import { play, ambient, step } from './sound.js';
+import { play, ambient, step, petSound } from './sound.js';
 import { initHud, draggable, apply as applyHud, startEdit, isEditing } from './hud.js';
 
 const $ = id => document.getElementById(id);
@@ -160,8 +160,8 @@ function petCommand(){
   if (pet.fight){ pet.fight = false; pet.target = null; toast('Seu pet voltou pra perto de você'); return play('click', .5); }
   if (!petAlive()) return toast(`Pet desmaiado: volta em ${Math.ceil(pet.down)}s`);
   const e = nearest(12); if (!e) return toast('Nenhum monstro por perto');
-  pet.fight = true; pet.target = e; play('snake', .8);
-  if (P.skillCd <= 0){ P.skillCd = 5; snake.attack({ x:e.x, z:e.z }); play('skill', .4, 1.2);
+  pet.fight = true; pet.target = e; petSound('', 'assobio'); setTimeout(() => petSound(data.petKind, 'voz', .9, 2), 420);
+  if (P.skillCd <= 0){ P.skillCd = 5; snake.attack({ x:e.x, z:e.z }); petSound(data.petKind, 'atk', 1, .5);
     const ult = (P.uses = (P.uses || 0) + 1) % 3 === 0;
     if (ult){ shake(.6); play('boom', .7); greyFlash(); dust.puff(e.x, e.z, 14, 1.2, .3); float(e.x, 3.2, e.z, 'Golpe especial!', '#ffd23e'); }
     P.hitQueue.push({ t:.3, dmg:(25 + lvl()*3 + stageOf(petXp())*6)*(ult ? 2.5 : 1), target:e, pet:true }); }
@@ -172,6 +172,22 @@ function petHurt(dmg, from){
   if (pet.hp > 0) return;
   pet.hp = 0; pet.down = 20; pet.fight = false; pet.target = null; toast('Seu pet desmaiou! Volta em 20 segundos.'); play('lose', .4);
 }
+// asas batendo no voo e passos pesados no chão
+let flapN = 0, stepT = 0;
+function dragonSounds(dt){
+  const far = Math.hypot(snake.pos.x - P.pos.x, snake.pos.z - P.pos.z), vol = Math.max(0, 1 - far/22);
+  const n = Math.floor((snake.phase - 1.2)/(Math.PI*2));
+  if (n !== flapN){ flapN = n; if (snake.flyK > .6 && pet.down <= 0) petSound('dragao', 'asa', P.flying ? 1 : vol*.6, .3); }
+  if (P.riding && !P.flying && Math.hypot(P.vx, P.vz) > 1.5){ if ((stepT -= dt) <= 0){ stepT = .36; petSound('dragao', 'passo'); dust.puff(P.pos.x, P.pos.z, 2, .5); } }
+}
+// levanta voo, pousa
+function takeOff(){
+  P.flying = true; P.y = Math.max(P.y, .01); P.vy = 8; dust.puff(P.pos.x, P.pos.z, 14, 1.4, .2); petSound('dragao', 'pulo');
+}
+function touchDown(){
+  P.flying = false; P.y = 0; P.vy = 0; dust.puff(P.pos.x, P.pos.z, 18, 1.8, .2); shake(.25); petSound('dragao', 'pouso');
+}
+const lift = { up:false, down:false };
 function updatePet(dt, t){
   pet.max = petStats(lvl(), stageOf(petXp())).hp;
   if (pet.down > 0){ pet.down -= dt; if (pet.down <= 0){ pet.hp = pet.max*.6; toast('Seu pet acordou'); } }
@@ -180,15 +196,17 @@ function updatePet(dt, t){
     let e = pet.target;
     if (!e || e.gone || !enemies.includes(e) || Math.hypot(e.x-P.pos.x, e.z-P.pos.z) > 22) e = pet.target = nearest(12) || null;
     if (!e) pet.fight = false;
-    else { pet.a += dt*1.6; const r = e.r + .9 + snake.size; goal = { x:e.x + Math.sin(pet.a)*r, z:e.z + Math.cos(pet.a)*r };
-      if ((pet.cd -= dt) <= 0 && Math.hypot(e.x-snake.pos.x, e.z-snake.pos.z) < e.r + 2.4 + snake.size*3){ pet.cd = 1.4; snake.attack({ x:e.x, z:e.z }); P.hitQueue.push({ t:.2, dmg:petStats(lvl(), stageOf(petXp())).dmg, target:e, pet:true }); } }
+    else { pet.a += dt*1.6; const r = e.r + .9 + snake.size + (snake.saddle ? snake.h*.4 : 0); goal = { x:e.x + Math.sin(pet.a)*r, z:e.z + Math.cos(pet.a)*r };
+      if ((pet.cd -= dt) <= 0 && Math.hypot(e.x-snake.pos.x, e.z-snake.pos.z) < e.r + 2.4 + snake.size*3 + (snake.saddle ? snake.h*.5 : 0)){ pet.cd = 1.4; snake.attack({ x:e.x, z:e.z }); petSound(data.petKind, 'atk', .8, 1.1); P.hitQueue.push({ t:.2, dmg:petStats(lvl(), stageOf(petXp())).dmg, target:e, pet:true }); } }
   } else if (petAlive()) pet.hp = Math.min(pet.max, pet.hp + dt*pet.max*(enemies.some(e => !e.gone && e.aggro > 0) ? .02 : .12));
   if (P.riding && (!petAlive() || hero.dead)) mount(false);
   if (P.riding){ const ahead = snake.anim ? 0 : Math.min(2, snake.length*.24); snake.ridden = true; goal = { x:P.pos.x + Math.sin(P.face)*ahead, z:P.pos.z + Math.cos(P.face)*ahead };
     if (snake.anim){ snake.pos.x = goal.x; snake.pos.z = goal.z; snake.dir = hero.group.rotation.y; snake.boost = 0; } else snake.boost = 40; }
   else goal = petDashStep(dt, goal);
+  snake.air = !!P.flying; snake.alt = P.riding ? P.y : 0;
   snake.update(dt, t, P.pos, P.face, goal);
-  if (snake.anim && P.riding){ snake.group.position.y += P.y; snake.anim.update(t + .0001, Math.hypot(P.vx,P.vz) > 1, 0); }
+  if (snake.saddle) dragonSounds(dt);
+  if (snake.anim && P.riding && !snake.saddle){ snake.group.position.y += P.y; snake.anim.update(t + .0001, Math.hypot(P.vx,P.vz) > 1, 0); }
   snake.group.rotation.z = petAlive() ? 0 : .12;
 }
 
@@ -556,10 +574,13 @@ const rideStage = () => data.petKind === 'dragao' ? RIDE_DRAGON : RIDE_STAGE;
 const canRide = () => snake && petAlive() && stageOf(petXp()) >= rideStage();
 function mount(on){
   if (on && (!canAct() || P.y > 0 || !canRide())){ if (!canRide()) toast(`Dá pra montar quando o pet chegar no nível ${STAGES[rideStage()].lv}.`); return; }
-  if (on === !!P.riding) return; P.riding = on; snake.ridden = on; setCrouch(false); setProne(false); pet.fight = false;
+  if (on === !!P.riding) return; P.riding = on; P.flying = false; lift.up = lift.down = false; if (!on && P.y > 0) P.vy = 0; snake.ridden = on; setCrouch(false); setProne(false); pet.fight = false;
   const s = snake; if (s.mount) s.mount(on); else if (s.anim){ s.body.scale.setScalar(s.reach*(on ? 2 : 1)); } else { if (on){ s.base0 = s.size; s.size *= 1.7; s.head.scale.setScalar(1.6); } else { s.size = s.base0; s.head.scale.setScalar(1); } }
   hero.riding = on; burst(P.pos.x, ground(P.pos.x,P.pos.z) + .8, P.pos.z, P.face, 1.3); dust.puff(P.pos.x, P.pos.z, 8, .8); play('jump', .5);
+  if (on && s.saddle){ petSound('', 'assobio'); setTimeout(() => petSound('dragao', 'voz', 1, 2), 380); toast(touch ? 'Segure ▲ para voar e ▼ para descer' : 'Segure Espaço para voar e Shift para descer'); }
 }
+// o botão (ou a tecla) de montar: no ar precisa pousar antes
+function toggleMount(){ if (P.riding && P.flying) return toast(touch ? 'Desça com ▼ antes de desmontar' : 'Desça com Shift antes de desmontar'); mount(!P.riding); }
 // sentado na sela do dragão: o quadril fica no assento, o corpo inclina junto e as mãos vão no guidão
 const sitAt = new THREE.Vector3(), hipAt = new THREE.Vector3();
 function rideSaddle(){
@@ -626,7 +647,7 @@ function updateShots(dt){
 }
 function jump(){
   if (!canAct() || P.dodge > 0) return;
-  if (P.riding){ if (P.y > 0) return; P.vy = 9; P.y = .01; dust.puff(P.pos.x, P.pos.z, 8, .7); return play('jump', .5); }
+  if (P.riding){ if (P.flying) return; if (snake?.saddle) return takeOff(); if (P.y > 0) return; P.vy = 9; P.y = .01; dust.puff(P.pos.x, P.pos.z, 8, .7); return play('jump', .5); }
   if (P.y > 0){ if (P.dj || P.slam) return; P.dj = true; P.vy = 9; hero.jump(); hero.flip(.42);
     const y = ground(P.pos.x,P.pos.z) + P.y; dome(P.pos.x, y, P.pos.z, 1.5, 0x9fd8ff); sparks(P.pos.x, y + .2, P.pos.z, 8, 0x9fd8ff); return play('jump', .5, 1.35); }
   setCrouch(false); setProne(false); P.vy = 8.4; P.y = .01; hero.jump(); dust.puff(P.pos.x, P.pos.z, 4, .35); play('jump', .4);
@@ -805,6 +826,7 @@ function collect(d){
 function take(d){ if (!drops.includes(d)) return; if (!collect(d)) return toast('Mochila cheia'); toss(d.obj); drops.splice(drops.indexOf(d),1); }
 function hurtPlayer(dmg, from){
   if (hero.dead || P.invul > 0) return;
+  if (from && P.flying && P.y > 2.5) return;
   if (from && P.y > .7){ float(P.pos.x, 2.6, P.pos.z, 'Pulou!', '#9fe8ff'); P.invul = .2; return; }
   let kb = from?.boss ? 13 : 6;
   if (P.blocking && from && from.x !== undefined && Math.cos(Math.atan2(from.x-P.pos.x, from.z-P.pos.z) - P.face) > 0){
@@ -1094,7 +1116,7 @@ function start(a){
   if (a === 'prone') return setProne(!P.prone);
   if (a === 'dodge') keys.add('sprint');
   if (a === 'run'){ P.runOn = !P.runOn; return; }
-  ({ mount:() => mount(!P.riding), attack, jump, dodge, skill:petCommand, potion:potDown, use, bag:() => mode === 'play' && canAct() && openBag(), map:() => mode === 'play' && canAct() && openMap() })[a]?.();
+  ({ mount:toggleMount, attack, jump, dodge, skill:petCommand, potion:potDown, use, bag:() => mode === 'play' && canAct() && openBag(), map:() => mode === 'play' && canAct() && openMap() })[a]?.();
 }
 function stop(a){ if (a.startsWith('combo:')) return comboOf(a)?.acts.forEach(stop); if (a === 'potion') potUp(); keys.delete(a); if (a === 'dodge') keys.delete('sprint'); if (a === 'block') blockHold = false; if (a === 'crouch') setCrouch(false); }
 addEventListener('keydown', e => {
@@ -1109,7 +1131,9 @@ addEventListener('keydown', e => {
     if (!$('modal').classList.contains('hidden')) closeModal(); else if (!typing && mode === 'play') openSettings();
     return;
   }
-  const a = actionOf(code(e)); if (!a) return;
+  const c = code(e);
+  if (mode === 'play' && P.riding && snake?.saddle && canAct() && (c === 'Space' || c === 'ShiftLeft')){ e.preventDefault(); if (c === 'ShiftLeft') lift.down = true; else { lift.up = true; if (!P.flying) takeOff(); } return; }
+  const a = actionOf(c); if (!a) return;
   // a mesma tecla que abre a mochila ou o mapa também fecha
   if ((a === 'bag' || a === 'map') && !hero.dead && !$('modal').classList.contains('hidden')){ e.preventDefault(); if (!e.repeat) closeModal(); return; }
   e.preventDefault(); if (!e.repeat) start(a);
@@ -1148,8 +1172,12 @@ addEventListener('pointermove', e => { if (data.joyMode === 'livre' && e.pointer
 for (const t of ['pointerup','pointercancel']) addEventListener(t, e => { if (data.joyMode === 'livre' && e.pointerId === joy.id){ resetJoy(); applyHud(); } });
 addEventListener('pointermove', e => { if (!look || e.pointerId !== look.id) return; if (mode === 'edit'){ edit.spin += (e.clientX - look.x)*.012; look.x = e.clientX; return; } if (mode !== 'play' || isEditing()) return; turnCamera(e.clientX - look.x, e.clientY - look.y, .008); look.x = e.clientX; look.y = e.clientY; });
 for (const t of ['pointerup','pointercancel']) addEventListener(t, e => { if (look && e.pointerId === look.id) look = null; });
-addEventListener('keyup', e => { const a = actionOf(code(e)); if (a) stop(a); });
-addEventListener('blur', () => { keys.clear(); blockHold = false; look = null; resetJoy(); });
+addEventListener('keyup', e => { const c = code(e); if (c === 'Space') lift.up = false; if (c === 'ShiftLeft') lift.down = false; const a = actionOf(c); if (a) stop(a); });
+for (const [id, k] of [['b-up','up'], ['b-down','down']]){
+  $(id).addEventListener('pointerdown', e => { e.preventDefault(); if (isEditing() || !P.riding || !canAct()) return; try { $(id).setPointerCapture(e.pointerId); } catch (x) {} $(id).classList.add('on'); lift[k] = true; if (k === 'up' && !P.flying) takeOff(); });
+  for (const t of ['pointerup','pointercancel','lostpointercapture']) $(id).addEventListener(t, () => { $(id).classList.remove('on'); lift[k] = false; });
+}
+addEventListener('blur', () => { lift.up = lift.down = false; keys.clear(); blockHold = false; look = null; resetJoy(); });
 const jel = document.querySelector('.joy');
 function joyMove(e){
   const r = jel.getBoundingClientRect(), max = r.width*.36;
@@ -1426,13 +1454,14 @@ function updatePlay(dt, t){
   if (sprint){ P.sta = Math.max(0, P.sta - 17*dt); P.staWait = .9; if (!P.sta){ P.tired = true; play('click', .8, .5); } }
   else if ((P.staWait = (P.staWait || 0) - dt) <= 0){ P.sta = Math.min(100, P.sta + (P.tired ? 20 : 30)*dt); if (P.sta >= 35) P.tired = false; }
   hero.sprint = sprint; staminaBar(sprint);
-  const busy = hero.busy > 0 && P.y === 0, max = P.riding ? 11.5 : sprint ? 9.6 : wantRun && P.tired ? 3.3 : P.narrow ? 2.4 : P.duck ? 3 : (P.prone ? 1.5 : busy || P.blocking || P.crouch ? 2.4 : 6.2)*(1 + (Math.min(45, gear('spd')) + (buff('speed') ? 30 : 0))/100);
+  const busy = hero.busy > 0 && P.y === 0, max = P.riding ? (P.flying ? 14 : snake?.saddle ? 8.5 : 11.5) : sprint ? 9.6 : wantRun && P.tired ? 3.3 : P.narrow ? 2.4 : P.duck ? 3 : (P.prone ? 1.5 : busy || P.blocking || P.crouch ? 2.4 : 6.2)*(1 + (Math.min(45, gear('spd')) + (buff('speed') ? 30 : 0))/100);
   const k = 1 - Math.exp(-dt*(moving ? 11 : 14));
   P.vx += ((moving ? mx*max : 0) - P.vx)*k; P.vz += ((moving ? mz*max : 0) - P.vz)*k;
   if (hero.dead) P.vx = P.vz = 0;
   const speed = Math.hypot(P.vx, P.vz), bx = P.pos.x, bz = P.pos.z;
   const feet = () => ground(P.pos.x,P.pos.z) + P.y;
-  walk(P.pos, (P.vx + P.kx)*dt, (P.vz + P.kz)*dt, P.narrow ? .27 : .45, feet());
+  if (P.flying && P.y > 3.5){ P.pos.x += (P.vx + P.kx)*dt; P.pos.z += (P.vz + P.kz)*dt; const far = Math.hypot(P.pos.x, P.pos.z); if (far > area.radius){ P.pos.x *= area.radius/far; P.pos.z *= area.radius/far; } }
+  else walk(P.pos, (P.vx + P.kx)*dt, (P.vz + P.kz)*dt, P.narrow ? .27 : .45, feet());
   const fade = Math.exp(-dt*9); P.kx *= fade; P.kz *= fade;
   const real = dt ? Math.hypot(P.pos.x-bx, P.pos.z-bz)/dt : 0;
   soundscape(dt, hero.dead ? 0 : real);
@@ -1441,7 +1470,12 @@ function updatePlay(dt, t){
     // riscos saindo dos pés e dos ombros
     for (const [side, y] of [[-.28,.15],[.28,.15],[-.4,1.35],[.4,1.35]]) streak(P.pos.x + Math.cos(d)*side, feet() + y, P.pos.z - Math.sin(d)*side, d); }
   P.comboT -= dt;
-  if (P.y > 0){
+  if (P.flying){
+    // o pulo inicial vai perdendo força; depois só sobe ou desce com o botão apertado
+    const want = hero.dead || cine ? -8 : (lift.up ? 7.5 : 0) - (lift.down ? 9 : 0);
+    P.vy += (want - P.vy)*Math.min(1, dt*(want ? 4 : 2.6)); P.y = Math.min(24, P.y + P.vy*dt);
+    if (P.y <= 0) touchDown();
+  } else if (P.y > 0){
     P.vy -= 25*dt; P.y += P.vy*dt;
     if (P.y <= 0){ P.y = 0; P.vy = 0; P.dj = false; hero.land(); play('land', .45); dust.puff(P.pos.x, P.pos.z, 6, .45);
       if (P.land){ const fn = P.land; P.land = null; if (!hero.dead) fn(); }
@@ -1572,6 +1606,20 @@ function updateSky(dt){
   sun.position.set(c.x + Math.sin(ang)*22, c.y + 28, c.z + 12); sun.target.position.copy(c); stars.position.set(c.x, c.y, c.z);
 }
 
+// o dragão fica transparente quando passa perto da câmera ou na frente do boneco
+const fadeC = new THREE.Vector3(), fadeB = new THREE.Vector3(), fadeAB = new THREE.Vector3();
+function seeThrough(dt){
+  if (!snake?.fade) return;
+  const h = snake.h; fadeC.copy(snake.group.position); fadeC.y += h*.45;
+  let want = 1;
+  if (camera.position.distanceTo(fadeC) < h*.95) want = P.riding ? .45 : .25;
+  else if (!P.riding){
+    fadeB.set(P.pos.x, ground(P.pos.x,P.pos.z) + P.y + 1.1, P.pos.z); fadeAB.subVectors(fadeB, camera.position);
+    const k = THREE.MathUtils.clamp(fadeC.clone().sub(camera.position).dot(fadeAB)/fadeAB.lengthSq(), 0, 1);
+    if (k < .97 && fadeAB.multiplyScalar(k).add(camera.position).distanceTo(fadeC) < h*.6) want = .28;
+  }
+  snake.fade(want, dt);
+}
 function updateCamera(dt){
   const portrait = camera.aspect < 1;
   if (mode === 'start'){ const side = !portrait && (innerHeight < 520 || innerWidth >= 900);
@@ -1583,17 +1631,18 @@ function updateCamera(dt){
   camera.clearViewOffset();
   if (mode === 'play' && cine && cineCamera(dt)) return;
   if (mode === 'egg'){ camera.position.set(0, 3.4, portrait ? 10 : 7); camera.lookAt(0,.8,0); return; }
-  const dist = 6.4*zoom*video().camDist/100*(portrait ? 1.35 : 1)*(P.riding && snake?.saddle ? 1.3 : 1), k = 1 - Math.pow(.00002, dt);
+  const dist = 6.4*zoom*video().camDist/100*(portrait ? 1.35 : 1)*(P.riding && snake?.saddle ? Math.max(1.3, snake.h*.4) : 1), k = 1 - Math.pow(.00002, dt);
   if (look_at.distanceTo(P.pos) > 8) look_at.copy(P.pos);
   look_at.lerp(P.pos, k);
-  const base = ground(look_at.x, look_at.z), ty = base + 1.65 + P.y*.5 - (look_at.low = (look_at.low || 0) + ((P.duck ? .7 : 0) - (look_at.low || 0))*Math.min(1, dt*5)), fx = Math.sin(yaw)*Math.cos(pitch), fz = Math.cos(yaw)*Math.cos(pitch), fy = Math.sin(pitch);
+  const base = ground(look_at.x, look_at.z), ty = base + 1.65 + P.y*(P.flying ? .95 : .5) + (P.riding && snake?.saddle ? snake.h*(P.flying ? .55 : .22) : 0) - (look_at.low = (look_at.low || 0) + ((P.duck ? .7 : 0) - (look_at.low || 0))*Math.min(1, dt*5)), fx = Math.sin(yaw)*Math.cos(pitch), fz = Math.cos(yaw)*Math.cos(pitch), fy = Math.sin(pitch);
   // não deixa a câmera entrar nas casas
   let d = P.duck || P.narrow ? Math.min(dist, 4) : dist;
   for (let r = 1.5; r <= dist; r += .4){ const x = look_at.x - fx*r, z = look_at.z - fz*r;
     if (ty - base + fy*r < 9 && area.obstacles.some(o => !o.ghost && o.r > .55 && Math.hypot(o.x-x, o.z-z) < o.r + .25)){ d = Math.max(2.2, r - .4); break; } }
   const cx = look_at.x - fx*d, cz = look_at.z - fz*d;
-  camera.position.set(cx, Math.max(ty + fy*d, ground(cx,cz) + .8), cz);
+  camera.position.set(cx, Math.max(ty + fy*d + (P.flying ? d*.22 : 0), ground(cx,cz) + .8), cz);
   camera.lookAt(look_at.x + fx*2, ty - fy*2 + .2, look_at.z + fz*2);
+  seeThrough(dt);
   trauma = Math.max(0, trauma - dt*1.7); const q = trauma*trauma, t = clockT*38;
   if (q){ camera.position.x += Math.sin(t*1.7)*q*.45; camera.position.y += Math.sin(t*2.3)*q*.4; camera.rotateZ(Math.sin(t*1.1)*q*.04); }
 }
@@ -1624,7 +1673,8 @@ function updateHud(dt){
   $('s-name').textContent = data.name; $('s-lv').textContent = `Nv ${L.lv}`; $('s-coins').textContent = data.coins; $('s-points').textContent = data.points;
   $('s-hp').style.width = P.hp/P.maxHp*100 + '%'; $('s-hptx').textContent = `${Math.ceil(P.hp)} / ${P.maxHp}`;
   $('s-pet').textContent = data.petKind === 'cobra' ? `${STAGES[st].nome} (fase ${st+1}/${STAGES.length})` : PETS[data.petKind]; $('s-php').style.width = pet.hp/pet.max*100 + '%';
-  $('b-run').classList.toggle('on', !!P.runOn); $('b-mount').classList.toggle('hidden', !P.riding && !canRide()); $('b-mount').querySelector('small').textContent = P.riding ? 'Descer' : 'Montar';
+  $('b-run').classList.toggle('on', !!P.runOn); $('b-mount').classList.toggle('hidden', !P.riding && !canRide()); $('b-mount').querySelector('small').textContent = P.riding ? 'Sair' : 'Montar'; $('b-mount').querySelector('b').textContent = keyName(KEYS.mount);
+  const rider = !!(P.riding && snake?.saddle); $('b-up').classList.toggle('hidden', !rider); $('b-down').classList.toggle('hidden', !rider); document.body.classList.toggle('riding', rider);
   $('b-skill').classList.toggle('on', pet.fight); $('b-skill').querySelector('small').textContent = pet.fight ? 'Voltar' : 'Pet'; $('s-xp').style.width = L.need ? L.cur/L.need*100 + '%' : '100%';
   $('s-bag').textContent = data.bag.length; $('s-pot').textContent = potCount(POTS[data.potSel] ? data.potSel : 'heal'); $('b-pot').querySelector('img').style.filter = $('b-pot').querySelector('.ico') ? 'none' : (POTS[data.potSel] || POTS.heal).filter;
   const timers = Object.entries(P.buff || {}).filter(x => x[1] > 0).map(([k, t]) => `${POTS[k].nome.replace('Poção de ', '')} ${Math.ceil(t)}s`).join(' · '); $('buffs').textContent = timers;

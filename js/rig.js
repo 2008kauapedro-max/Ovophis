@@ -83,7 +83,7 @@ export function pose(map, form, s){
   set('head', f[2][0] - fly*.12 + bite*.34 + up + sin(t*1.3)*.05*idle, f[2][1] + look*.5, sin(t*.9)*.05*idle);
   // cauda em onda
   for (let i = 1; i <= 4; i++){ const k = i/4;
-    set('tail' + i, fly*(.14 - ride*.3) + sin(t*3 - i)*.05*fly, sin((walk > .2 ? step : t*1.8) - i*.9)*(.12 + .22*k)*(1 - fly*.6)); }
+    set('tail' + i, fly*(.14 - ride*.17) + sin(t*3 - i)*.05*fly, sin((walk > .2 ? step : t*1.8) - i*.9)*(.12 + .22*k)*(1 - fly*.6)); }
   // pernas: andando uma de cada vez, voando ficam recolhidas
   for (const [n, ph, k] of [['L', 0, 1], ['R', Math.PI, -1]]){
     const swing = sin(step + ph), lift = Math.max(0, Math.cos(step + ph));
@@ -92,7 +92,9 @@ export function pose(map, form, s){
     set('arm' + n, swing*.45*walk - fly*.5 - bite*.5 + sin(t*2.4 + ph)*.05*idle);
     // asas: batem em duas partes; no chão ficam meio fechadas
     const power = fly ? .75 : .1, beat = sin(flap), late = sin(flap - .9), fold = idle*.35 + walk*.45;
-    set('wing' + n + '1', 0, k*(fold*.5 - (fly ? beat*.12 : 0)), k*(beat*power*fly + sin(t*1.6)*.07*idle + walk*sin(step*2)*.06 - fold*.25));
-    set('wing' + n + '2', 0, k*fold*.45, k*(late*.65*fly - fold*.2));
+    // com alguém nas costas a asa sobe só um pouco e bate para baixo, para não engolir o boneco
+    const up = beat*power*(1 - ride) + (beat*.42 - .34)*ride;
+    set('wing' + n + '1', 0, k*(fold*.5 - (fly ? beat*.12*(1 - ride) : 0)), k*(up*fly + sin(t*1.6)*.07*idle + walk*sin(step*2)*.06 - fold*.25));
+    set('wing' + n + '2', 0, k*fold*.45, k*((late*.65*(1 - ride) + (late*.35 - .22)*ride)*fly - fold*.2));
   }
 }

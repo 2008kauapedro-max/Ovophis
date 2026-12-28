@@ -468,3 +468,8 @@ details summary{cursor:pointer;font-weight:800;padding:8px 0}
 @keyframes celeSpin{to{transform:rotate(360deg)}}
 @keyframes celeFade{from{opacity:0}}
 @keyframes celeSpark{0%{transform:translate(0,0) scale(1.4);opacity:1}100%{transform:translate(var(--x),var(--y)) scale(.2);opacity:0}}
+
+/* montado no dragão: a tecla aparece no botão de montar, e os botões que não valem no voo saem da frente */
+.act b.key{position:absolute;top:-4px;right:-4px;min-width:19px;padding:0 4px;border-radius:6px;background:#fff;color:#1d1838;font:900 12px/18px Nunito,system-ui;pointer-events:none}
+body.riding:not(.editing) #b-dodge,body.riding:not(.editing) #b-run,body.riding:not(.editing) #b-crouch,body.riding:not(.editing) #b-prone,body.riding:not(.editing) #b-block,body.riding:not(.editing) #b-jump{visibility:hidden}
+#b-up,#b-down{touch-action:none;user-select:none;display:flex;align-items:center;justify-content:center}#b-up.hidden,#b-down.hidden{display:none}#b-up svg,#b-down svg{flex:none;pointer-events:none}

@@ -11,7 +11,7 @@ import { skin, bones, pose } from './rig.js';
 const FORMS = [ { turn:0 }, { turn:0 }, { turn:0 }, { turn:0, back:-.45 } ];
 // cada fase do jogo: forma, cor e altura. Quando muda de tamanho ele leva a cor que já tinha.
 const LARANJA = 22, AZUL = 212, ROXO = 278, VERDE = 128, DOURADO = 47;
-const STEPS = [ [0,LARANJA,.36], [0,AZUL,.4], [1,AZUL,1.05], [1,ROXO,1.18], [2,ROXO,1.6], [2,VERDE,1.75], [3,VERDE,3.4], [3,DOURADO,3.7], [3,DOURADO,3.95], [3,DOURADO,4.2] ];
+const STEPS = [ [0,LARANJA,.36], [0,AZUL,.4], [1,AZUL,1.05], [1,ROXO,1.18], [2,ROXO,1.6], [2,VERDE,1.75], [3,VERDE,3.4], [3,DOURADO,4.2], [3,DOURADO,4.9], [3,DOURADO,5.6] ];
 export const RIDE_DRAGON = 6;   // dá para montar quando vira adulto
 // o que o dragão ganha em cada fase (título e o que muda de verdade)
 export const DRAGON_NEWS = [ null,
@@ -102,6 +102,8 @@ function makeSaddle(){
 }
 // deitado pra frente quando montado, girando em volta do quadril
 const TILT = 1, PIVOT = new THREE.Vector3(0, .32, .03);
+// onde a sela fica: em pé no chão e deitado no voo
+const SEAT_UP = new THREE.Vector3(0, .6, -.075), SEAT_FLY = new THREE.Vector3(0, .575, .055);
 
 export class Dragon {
   constructor(stage){
@@ -112,10 +114,10 @@ export class Dragon {
     const mesh = new THREE.SkinnedMesh(f.geo, this.mat); mesh.castShadow = true; mesh.frustumCulled = false;
     const rig = bones(form); this.rig = rig.map; mesh.add(rig.map.hips); mesh.updateMatrixWorld(true); mesh.bind(new THREE.Skeleton(rig.list)); this.stepPhase = 0; this.walkK = 0; this.flyK = 0;
     this.group = new THREE.Group(); this.body = new THREE.Group(); this.tilt = new THREE.Group(); this.tilt.rotation.order = 'ZXY'; this.tilt.position.copy(PIVOT); mesh.position.copy(PIVOT).negate(); this.tilt.add(mesh); this.body.add(this.tilt); this.body.scale.setScalar(h); this.group.add(this.body);
-    if (stage >= RIDE_DRAGON){ this.saddle = makeSaddle(); this.saddle.position.set(0, .575, .055).sub(PIVOT); this.saddle.rotation.x = -TILT; this.tilt.add(this.saddle); }
+    if (stage >= RIDE_DRAGON){ this.saddle = makeSaddle(); this.saddle.position.copy(SEAT_UP).sub(PIVOT); this.tilt.add(this.saddle); }
     this.bank = 0; this.tiltK = 0; this.moved = 0;
     this.size = .15 + h*.12; this.reach = Math.min(1.6, h*.6); this.flyer = form === 0;
-    this.seatY = h*1.1*.42;
+    this.seatY = h*1.1*.42; this.air = false; this.alt = 0;
     // chamas do sopro e faíscas da evolução
     this.fire = Array.from({ length:14 }, () => { const s = glow(colorOf(hue), 1); s.visible = false; this.group.add(s); return s; });
     this.aura = glow(colorOf(hue), h*3); this.aura.position.y = h*.5; this.aura.material.opacity = stage >= 7 ? .22 : 0; this.group.add(this.aura);
@@ -124,7 +126,14 @@ export class Dragon {
   place(x, z){ this.pos.set(x,0,z); this.group.position.set(x, ground(x,z), z); }
   push(v, r){ Snake.prototype.push.call(this, v, r); }
   attack(target){ this.lunge = this.wind = .7; this.breath = .65; this.target = target; }
-  mount(on){ this.ridden = on; this.body.scale.setScalar(this.h*(on ? 1.1 : 1)); if (!on) this.lastDir = undefined; }
+  mount(on){ this.ridden = on; this.air = false; this.alt = 0; this.body.scale.setScalar(this.h*(on ? 1.1 : 1)); if (!on) this.lastDir = undefined; }
+  // fica transparente quando atrapalha a visão
+  fade(want, dt){
+    this.see = (this.see ?? 1) + (want - (this.see ?? 1))*Math.min(1, dt*8);
+    const clear = this.see < .97; if (clear !== this.mat.transparent){ this.mat.transparent = clear; this.mat.needsUpdate = true; }
+    this.mat.opacity = clear ? this.see : 1;
+    if (this.saddle) this.saddle.visible = this.ridden || this.see > .6;
+  }
   seatPoint(out){ this.saddle.seat.updateWorldMatrix(true, false); return this.saddle.seat.getWorldPosition(out); }
   gripPoint(i, out){ return this.saddle.grips[i].getWorldPosition(out); }
   // evolução: sobe girando, com a cor antiga virando a nova
@@ -133,7 +142,7 @@ export class Dragon {
     this.u.hueTurn.value = turnOf(this.hue0); this.body.scale.setScalar(this.h0);
   }
   update(dt, t, owner, facing, goal){
-    const side = this.flyer ? (this.show ? .75 : .46) : 1.2 + this.reach, ang = facing + (this.flyer ? 1.5 : 1.15);
+    const side = this.flyer ? (this.show ? .75 : .46) : 1.2 + Math.max(this.reach, this.h*.6), ang = facing + (this.flyer ? 1.5 : 1.15);
     let tx = goal ? goal.x : owner.x - Math.sin(ang)*side, tz = goal ? goal.z : owner.z - Math.cos(ang)*side;
     // o recém-nascido acompanha junto, sem ficar para trás (senão ele para na frente da câmera)
     const ox = this.last ? owner.x - this.last.x : 0, oz = this.last ? owner.z - this.last.z : 0, step = Math.hypot(ox, oz);
@@ -149,13 +158,15 @@ export class Dragon {
       if (speed > .6 && this.lunge <= 0) this.turnTo(Math.atan2(dx,dz), dt); }
     else if (this.lunge <= 0 && this.flyer) this.turnTo(facing, dt*.5);
     // voa quando dá dash, quando corre muito e quando briga
-    const flying = this.flyer || this.ridden || this.boost > 0 || speed > 8 || !!goal || this.lunge > 0;
+    // montado ele só voa quando o dono levanta voo; no chão anda normal
+    const flying = this.ridden ? this.air : this.flyer || this.boost > 0 || speed > 8 || !!goal || this.lunge > 0;
     if (this.ridden) speed = this.moved;
-    const high = this.ridden ? (this.moved > 1 ? 1 : .55) : this.flyer ? (this.show ? .5 : 1.32 + (this.ownerY || 0)) : flying ? .55 + this.h*.2 : 0;
+    const high = this.ridden ? (this.air ? .25 : 0) : this.flyer ? (this.show ? .5 : 1.32 + (this.ownerY || 0)) : flying ? .55 + this.h*.2 : 0;
     // montado: inclina pra frente e tomba pro lado nas curvas
     const turn = this.ridden && this.lastDir !== undefined && dt ? Math.atan2(Math.sin(this.dir - this.lastDir), Math.cos(this.dir - this.lastDir))/dt : 0; this.lastDir = this.dir;
     this.bank += (THREE.MathUtils.clamp(-turn*.14, -.42, .42) - this.bank)*Math.min(1, dt*5);
-    this.tiltK += ((this.ridden ? 1 : 0) - this.tiltK)*Math.min(1, dt*6);
+    this.tiltK += ((this.ridden && this.air ? 1 : 0) - this.tiltK)*Math.min(1, dt*6);
+    if (this.saddle){ const k = this.tiltK; this.saddle.position.lerpVectors(SEAT_UP, SEAT_FLY, k).sub(PIVOT); this.saddle.rotation.x = THREE.MathUtils.lerp(0, -TILT, k); }
     this.tilt.rotation.set(TILT*this.tiltK, 0, this.bank);
     this.lift += (high - this.lift)*Math.min(1, dt*6);
     this.phase += dt*(this.flyer ? 14 - this.h*4 : flying ? 10 : speed > .6 ? 7 : 2.2);
@@ -166,7 +177,7 @@ export class Dragon {
     const hop = walking ? Math.abs(Math.cos(this.stepPhase))*.035*this.h : 0, bob = this.flyer || flying ? Math.sin(this.phase*.45)*.08 : 0;
     this.body.position.y = hop; this.body.rotation.x += ((this.ridden ? 0 : flying ? .16 : speed > .6 ? .08 : 0) - this.body.rotation.x)*Math.min(1, dt*6);
     this.body.scale.y = this.body.scale.x*(1 + (flying ? 0 : Math.sin(t*2.6)*.012));
-    let y = this.lift + bob, spin = 0;
+    let y = this.lift + bob + (this.ridden ? this.alt || 0 : 0), spin = 0;
     if (this.evo > 0){
       this.evo -= dt; const k = 1 - Math.max(0, this.evo)/this.evoTime, ease = k*k*(3 - 2*k);
       spin = ease*Math.PI*10; y += Math.sin(Math.PI*k)*1.1;

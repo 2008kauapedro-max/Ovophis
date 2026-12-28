@@ -1,5 +1,6 @@
 // Efeitos sonoros (gravações CC0: pacotes da Kenney e do OpenGameArt). Carregam no primeiro toque, para não pesar a abertura.
 import { data } from './save.js';
+import { SONS, VOL, AJUSTE } from './petsom.js';
 
 // vários arquivos por som: toca um diferente a cada vez, para não enjoar
 const SETS = { hit:5, crit:5, cast:3, boom:3, block:3, hurt:3, dsquish:4, dbeast:2, dundead:3, drock:3, dboss:3 };
@@ -45,6 +46,18 @@ export function ambient(name, vol){
   let l = loops[name];
   if (!l){ if (!want) return; l = loops[name] = source(name, 0); l.s.loop = true; l.s.loopStart = .06; l.s.loopEnd = buffers[name].duration - .08; l.s.start(); }
   l.g.gain.setTargetAtTime(want, ctx.currentTime, .8);
+}
+
+// sons dos pets (sintetizados em petsom.js): não repete a mesma variação em seguida
+const lastVar = {};
+export function petSound(kind, what, vol = 1, gap = 0){
+  if (!data.sound || !ctx) return;
+  const list = what === 'assobio' ? SONS.assobio : SONS[kind]?.[what]; if (!list) return;
+  const now = ctx.currentTime, id = kind + what; if (now - (last[id] ?? -9) < gap) return; last[id] = now;
+  let i = Math.random()*list.length|0; if (i === lastVar[id]) i = (i+1) % list.length; lastVar[id] = i;
+  const g = ctx.createGain(); g.gain.value = VOL[what]*(AJUSTE[kind + what + i] || 1)*vol*level('snake'); if (g.gain.value < .004) return; g.connect(master);
+  list[i](ctx, g, now + .01, .92 + Math.random()*.16);
+  setTimeout(() => g.disconnect(), 2000);
 }
 
 // fanfarra de subir de nível: um arpejo de sininhos; a grande (evolução) tem mais notas e um acorde no fim
