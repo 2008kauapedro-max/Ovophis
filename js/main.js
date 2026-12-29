@@ -51,11 +51,23 @@ const LEVELS = {
   fraco:{ pr:1,    shadow:0,    grass:.12, vegShadow:false, view:70,  lod:4,  grassDist:18, fx:.35 },
 };
 const level = () => data.video?.weak ? 'fraco' : LEVELS[data.quality] ? data.quality : auto.level;
-const VIDEO = { scale:100, shadows:-1, view:100, viewSet:false, fov:45, camDist:100, bright:100, contrast:100, sat:100, fps:0, showFps:false, dust:true, aa:true, autoRes:true };
+const VIDEO = { scale:100, shadows:-1, view:100, viewSet:false, fov:45, camDist:100, bright:100, contrast:100, sat:100, fps:0, showFps:false, dust:true, aa:true, autoRes:true,
+  relief:true, grass:1, fx:1, clouds:true, deco:true, farAnim:true };
 // userVideo = o que a pessoa escolheu (é o que se grava); video = o que vale agora
 const userVideo = () => { const v = Object.assign({}, VIDEO, matchMedia('(pointer:coarse)').matches ? { aa:false } : null, data.video); if (!v.viewSet) v.view = LEVELS[level()].view; return v; };
-const WEAK = () => ({ scale:matchMedia('(pointer:coarse)').matches ? 90 : 75, shadows:0, view:70, fps:30, aa:false, dust:false });
-const video = () => { const v = userVideo(); return v.weak ? Object.assign(v, WEAK()) : v; };
+const WEAK = () => ({ scale:matchMedia('(pointer:coarse)').matches ? 90 : 75, shadows:0, view:70, fps:30, aa:false, dust:false, relief:false, grass:1, fx:1, clouds:false, deco:true, farAnim:false });
+// no PC fraco as mudanças da pessoa ficam em weakSet: desligando, volta tudo como era
+const video = () => { const v = userVideo(); return v.weak ? Object.assign(v, WEAK(), v.weakSet) : v; };
+// texturas com relevo: guarda o mapa de cada material para poder devolver
+const reliefOf = new WeakMap(); let reliefOn = true, farAnim = 32, reliefT = 0;
+function applyRelief(){
+  scene.traverse(o => { for (const m of [].concat(o.material || [])){
+    if (!reliefOn && m.normalMap){ reliefOf.set(m, m.normalMap); m.normalMap = null; m.needsUpdate = true; }
+    else if (reliefOn && !m.normalMap && reliefOf.has(m)){ m.normalMap = reliefOf.get(m); reliefOf.delete(m); m.needsUpdate = true; }
+  } });
+}
+const detailNow = () => { const L = LEVELS[level()], v = video(); return Object.assign({}, L, { grass:L.grass*v.grass }); };
+function applyExtras(){ const v = video(); area?.setDetail?.(detailNow()); area?.setExtras?.(v); setFxAmount(LEVELS[level()].fx*v.fx); reliefOn = v.relief; farAnim = v.farAnim ? 32 : 16; applyRelief(); }
 const renderer = new THREE.WebGLRenderer({ canvas:$('game'), antialias:video().aa, powerPreference:'high-performance' });
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 const scene = new THREE.Scene(); scene.environment = Items.studio(renderer); scene.background = new THREE.Color(0x87ceeb); scene.fog = new THREE.Fog(0x87ceeb, 38, 95);
@@ -111,7 +123,7 @@ function setQuality(){
   renderer.shadowMap.autoUpdate = level() === 'ultra'; renderer.shadowMap.needsUpdate = true;
   if (!size || sun.shadow.mapSize.x !== size){ sun.shadow.map?.dispose(); sun.shadow.map = null; }
   if (size) sun.shadow.mapSize.set(size,size);
-  area?.setDetail?.(L); setFxAmount(L.fx);
+  applyExtras();
   renderer.toneMappingExposure = v.bright/100;
   $('game').style.filter = v.contrast === 100 && v.sat === 100 ? '' : `contrast(${v.contrast}%) saturate(${v.sat}%)`;
   scene.fog.near = 38*v.view/100; scene.fog.far = 95*v.view/100; camera.far = Math.max(200, 200*v.view/100); camera.fov = v.fov;
@@ -120,7 +132,12 @@ function setQuality(){
   scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
   resize();
 }
-function setVideo(key, value){ data.video = Object.assign(userVideo(), { [key]:value }, key === 'view' && { viewSet:true }); save(); setQuality(); }
+function setVideo(key, value){
+  const u = userVideo();
+  if (u.weak && key !== 'weak' && key in WEAK()) u.weakSet = Object.assign({}, u.weakSet, { [key]:value });
+  else { u[key] = value; if (key === 'view') u.viewSet = true; if (key === 'weak') delete u.weakSet; }
+  data.video = u; save(); setQuality();
+}
 addEventListener('resize', resize);
 addEventListener('orientationchange', () => setTimeout(resize, 300));
 window.visualViewport?.addEventListener('resize', resize);
@@ -396,7 +413,7 @@ function enterBiome(id){
 }
 function loadWorld(){
   initFx(scene);
-  bakeNature(renderer); area = buildWorld(); area.setDetail(LEVELS[level()]); scene.add(area.group);
+  bakeNature(renderer); area = buildWorld(); scene.add(area.group); applyExtras();
   for (const n of area.npcs){ const h = new Hero(n.kind, n.color, 1.75); h.group.position.set(n.x,0,n.z); h.group.rotation.y = Math.atan2(-n.x,-n.z); scene.add(h.group);
     npcActors.push({ ...n, use:n.label, hero:h, group:h.group, label:makeLabel(n.nome, false, '#ffd666') }); }
   const h = new Hero('barbarian', 5, 1.75); h.group.position.set(-4.5, ground(-4.5,70), 70); h.group.rotation.y = 1.2; scene.add(h.group);
@@ -1093,13 +1110,22 @@ function openSettings(){
     const set = (k, x) => { data[k] = x; save(); setQuality(); };
     if (cfgTab === 'video'){
       const weak = !!v.weak;
+      // cada opção já reabre a tela com o valor novo
+      const opt = (label, key, list) => choice(label, list, v[key], k => { setVideo(key, k); openSettings(); });
+      const sw = (label, key) => opt(label, key, [[true,'Ligado'],[false,'Desligado']]);
       b.append(toggle('PC fraco (roda mais leve)', weak, k => { setVideo('weak', k); dyn = 1; setQuality(); openSettings(); }));
-      if (weak) b.append(el('p', 'Menos grama, sem sombra, visão mais curta, imagem um pouco menor e 30 FPS. As texturas continuam as mesmas.'));
-      else b.append(choice('Qualidade', [['auto','Auto'],['baixa','Baixa'],['media','Média'],['alta','Alta'],['ultra','Ultra']], data.quality, k => { data.quality = k; if (k === 'auto') autoReset(); data.video = Object.assign(userVideo(), { scale:100, shadows:-1, viewSet:false }); save(); setQuality(); openSettings(); }),
-        slide('Resolução (nitidez)', 'scale', 50, 200, 10), slide('Distância de visão', 'view', 60, 160, 10),
-        choice('Sombras', [[-1,'Auto'],[0,'Sem'],[1024,'Média'],[2048,'Alta'],[4096,'Ultra']], v.shadows, k => setVideo('shadows', k)),
-        choice('Limite de quadros', [[30,'30'],[60,'60'],[0,'Sem limite']], v.fps, k => setVideo('fps', k)),
-        toggle('Poeira dos passos', v.dust, k => setVideo('dust', k)), toggle('Suavizar serrilhado (vale ao reabrir o jogo)', v.aa, k => setVideo('aa', k)));
+      if (weak) b.append(el('p', 'Já vem tudo no leve. Você pode ajustar cada item abaixo; desligando o PC fraco, volta como era.'));
+      else b.append(choice('Qualidade', [['auto','Auto'],['baixa','Baixa'],['media','Média'],['alta','Alta'],['ultra','Ultra']], data.quality, k => { data.quality = k; if (k === 'auto') autoReset(); data.video = Object.assign(userVideo(), { scale:100, shadows:-1, viewSet:false }); save(); setQuality(); openSettings(); }));
+      b.append(slide('Resolução (nitidez)', 'scale', 40, 200, 5), slide('Distância de visão', 'view', 50, 160, 10),
+        opt('Sombras', 'shadows', [[-1,'Auto'],[0,'Sem'],[1024,'Média'],[2048,'Alta'],[4096,'Ultra']]),
+        opt('Limite de quadros', 'fps', [[30,'30'],[60,'60'],[0,'Sem limite']]),
+        sw('Texturas com relevo', 'relief'),
+        opt('Grama e flores', 'grass', [[1,'Padrão'],[.4,'Pouca'],[0,'Nenhuma']]),
+        opt('Efeitos de golpes', 'fx', [[1,'Padrão'],[.5,'Menos'],[.25,'Mínimo']]),
+        sw('Nuvens', 'clouds'), sw('Enfeites da praça', 'deco'),
+        opt('Animação de monstros distantes', 'farAnim', [[true,'Completa'],[false,'Econômica']]),
+        sw('Poeira dos passos', 'dust'),
+        opt('Suavizar serrilhado (vale ao reabrir o jogo)', 'aa', [[true,'Ligado'],[false,'Desligado']]));
       b.append(slide('Campo de visão (FOV)', 'fov', 40, 90, 1, n => n + '°'),
         slide('Distância da câmera', 'camDist', 70, 160, 5), slide('Brilho', 'bright', 60, 160, 5), slide('Contraste', 'contrast', 80, 130, 5), slide('Saturação', 'sat', 50, 160, 5),
         toggle('Mostrar FPS', v.showFps, k => setVideo('showFps', k)), toggle('Resolução automática', v.autoRes, k => setVideo('autoRes', k)), toggle('Painel de desenvolvedor', !!data.dev, k => set('dev', k)),
@@ -1677,9 +1703,8 @@ function updatePlay(dt, t){
     if (d > 10 && !inView(e.x, e.z, e.h)){ e.group.visible = false; continue; }
     shade(e, d < 26 + e.h);
     // longe: anima um quadro sim, um não
-    const slowAt = data.video?.weak ? 16 : 32;
-    if (d > slowAt && (e.odd = !e.odd)) continue;
-    if (e.hero){ e.hero.move(moving); e.hero.update(d > slowAt ? dt*2 : dt); } else e.anim.update(t, moving, e.wind);
+    if (d > farAnim && (e.odd = !e.odd)) continue;
+    if (e.hero){ e.hero.move(moving); e.hero.update(d > farAnim ? dt*2 : dt); } else e.anim.update(t, moving, e.wind);
   }
 
   for (const d of drops.slice()){
@@ -1820,6 +1845,7 @@ function frame(now){
   if (!renderer.shadowMap.autoUpdate && (odd = !odd)) renderer.shadowMap.needsUpdate = true;
   const dt = Math.min(.05, Math.max(0, (now-last)/1000)); last = now; clockT += dt;
   area?.update(clockT, dt); updateSky(dt); dust.update(dt);
+  if (!reliefOn && (reliefT += dt) > 1){ reliefT = 0; applyRelief(); }
   if (mode === 'play'){ const sdt = freeze > 0 ? dt*.08 : dt; freeze -= dt; updatePlay(sdt, clockT); updateCamera(dt); updateHud(dt); if ((saveT += dt) > 5){ saveT = 0; save(); } }
   else { updateCamera(dt);
     if (mode === 'edit'){ hero.group.rotation.y = edit.spin; hero.move(0); hero.update(dt); }

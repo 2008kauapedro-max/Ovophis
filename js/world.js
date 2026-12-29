@@ -5,6 +5,7 @@ import { propParts } from './assets.js';
 import { natureFar, stoneArch } from './nature.js';
 
 import { tuft } from './flora.js';
+import { buildPlaza, reliefFrom } from './praca.js';
 export const AREAS = {
   cidade:  { nome:'Cidade de Aurora', sub:'Zona segura', x:0,    z:0,    ground:0x86cc46, tree:'#3f8f3a', safe:true },
   floresta:{ nome:'Floresta Verde',   sub:'Perigo: se morrer, perde a mochila', x:0, z:105, ground:0x67ad3c, tree:'#1f5c2c' },
@@ -128,11 +129,11 @@ function cobbleTexture(){
     const tone = 190 + k*34, g = x.createRadialGradient(px+ox-r*.3, py+oy-r*.3, 2, px+ox, py+oy, r*1.15);
     g.addColorStop(0, `rgb(${tone+18},${tone+6},${tone-24})`); g.addColorStop(1, `rgb(${tone-26},${tone-40},${tone-66})`); path(0); x.fillStyle = g; x.fill();
   }
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; return t;
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; t.userData.relief = reliefFrom(c, 2.2); return t;
 }
 // disco calçado no centro e as duas ruas principais, um pouco acima do chão
 function paving(){
-  const map = cobbleTexture(), mat = lam(0xffffff, { map, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2 }), g = new THREE.Group();
+  const map = cobbleTexture(), mat = lam(0xffffff, { map, normalMap:map.userData.relief, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2 }), g = new THREE.Group();
   const flat = (geo, y) => { geo.rotateX(-Math.PI/2); const p = geo.attributes.position, uv = geo.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i)/4, p.getZ(i)/4);
     const m = new THREE.Mesh(geo, mat); m.position.y = y; m.receiveShadow = true; g.add(m); };
   flat(new THREE.CircleGeometry(17, 64), .025);
@@ -309,8 +310,11 @@ export function buildWorld(){
   const sky = new THREE.Group(); group.add(sky);
   for (let i = 0; i < 14; i++){ const c = one('cloud_big', (rand()-.5)*260, (rand()-.5)*260, 9, 0, false); c.position.y = 46 + rand()*10; c.traverse(o => o.castShadow = false); sky.add(c); clouds.push(c); }
   staticGroup.add(paving());
+  // a praça fica no grupo parado; o que é sólido entra na lista da cidade
+  const plaza = buildPlaza(staticGroup, city);
+  const setExtras = ({ clouds:sk = true, deco = true }) => { sky.visible = sk; plaza.setDeco(deco); refresh(); };
   refresh();
 
-  return { setDetail, group, obstacles, lavas, npcs, glows, chunks, occlude, walls, stream, radius:WORLD-6, id:'cidade',
-    update(t, dt){ lavaMat.color.setHSL(.055 + Math.sin(t*2)*.015, 1, .55); clouds.forEach(c => { c.position.x += dt*.6; if (c.position.x > 150) c.position.x = -150; }); } };
+  return { setDetail, setExtras, group, obstacles, lavas, npcs, glows, chunks, occlude, walls, stream, radius:WORLD-6, id:'cidade',
+    update(t, dt){ plaza.update(t); lavaMat.color.setHSL(.055 + Math.sin(t*2)*.015, 1, .55); clouds.forEach(c => { c.position.x += dt*.6; if (c.position.x > 150) c.position.x = -150; }); } };
 }

@@ -156,7 +156,7 @@ export function makeHuman(look, height, outfitMap, chips){
       : new THREE.MeshLambertMaterial({ map:maps[g + '_skin'], color:tint, vertexColors:true }));
     if (/Hair/.test(name)) return mat('hair' + name, () => new THREE.MeshLambertMaterial({ map:maps[/2/.test(name) ? 'hair2' : 'hair1'], color:hairColor, side:THREE.DoubleSide }));
     const set = /Peasant/.test(name) ? 'peasant' : 'ranger', map = outfitMap(set, full ? 0 : look.colors?.[slot] || 0, maps);
-    return mat(set + map.uuid, () => new THREE.MeshLambertMaterial({ map, side:THREE.DoubleSide, color:full ? new THREE.Color(...full) : 0xffffff }));
+    return mat(set + map.uuid, () => new THREE.MeshLambertMaterial({ map, normalMap:maps[set + '_n'], normalScale:new THREE.Vector2(1, -1), side:THREE.DoubleSide, color:full ? new THREE.Color(...full) : 0xffffff }));
   };
   const body = base.find(m => /Superhero/.test(m.userData.mats?.[0] || ''));
   const { L } = measure(g, body);
