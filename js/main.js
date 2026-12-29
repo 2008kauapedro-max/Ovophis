@@ -1179,6 +1179,7 @@ function confirmWipe(){
 function use(){
   if (!canAct() || !nearUse) return;
   const n = nearUse;
+  if (n.loja) guia().abriu(n.id);
   if (n.id === 'drop') take(n.d);
   else if (n.id === 'mercado') visitMarket();
   else if (n.id === 'bau') openBank();
@@ -1900,18 +1901,16 @@ function updateEgg(dt){
   if (egg.baby) egg.baby.update(dt, clockT, { x:.7*Math.sin(.7), z:1.8*Math.cos(.7) }, 0);
   if (egg.time > 3.8){ egg.baby.dispose(); showroom.clear(); egg = null; data.egg = true; save(); beginPlay(); }
 }
-// tutorial: setas no chão e aviso no canto (ver passeio.js)
+// guia e tutorial (ver passeio.js)
 let passeio = null;
-function tutorial(){
-  closeModal();
-  passeio ||= criarPasseio({ scene, ground, touch, fim:() => { data.tutorial = true; data.tour = true; save(); } });
-  passeio.comecar(data.name);
-}
+const guia = () => passeio ||= criarPasseio({ scene, ground, touch, dados:() => data, salvar:save, noJogo:() => mode === 'play',
+  parar:() => { keys.clear(); resetJoy(); blockHold = false; P.vx = P.vz = 0; }, tecla:() => KEYS.use });
+function tutorial(){ closeModal(); data.tut2 = false; guia().comecar(data.name); }
 function beginPlay(){
   mode = 'play'; $('start').classList.add('hidden'); $('eggs').classList.add('hidden'); $('hud').classList.remove('hidden');
   hero.group.visible = true; newHero(); P.maxHp = maxHp(); P.hp = P.maxHp;
   area.group.position.set(0,0,0); npcActors.forEach(n => n.group.visible = true); newSnake(); petReset(); place(0, 0); applyHud(); requestAnimationFrame(applyHud); goOnline();
-  if (!data.tour && !window.__noTutorial) setTimeout(() => mode === 'play' && tutorial(), 900);
+  guia(); if (!data.tut2 && !window.__noTutorial) setTimeout(() => mode === 'play' && tutorial(), 900);
 }
 $('b-egg').onclick = () => { $('b-egg').classList.add('hidden'); egg.hatch = true; play('egg', .9); };
 // Android: tela cheia e trava deitado. iPhone não permite, então ensina o atalho.

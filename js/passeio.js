@@ -1,4 +1,6 @@
-// Tutorial guiado: setas no chão levando a cada lugar e um aviso no canto, sem tampar a tela.
+// Guia e tutorial.
+// Guia: setas no chão até cada loja que o jogador ainda não abriu (vale mesmo para quem pula o tutorial).
+// Tutorial: escurece a tela, deixa tocar só no que está piscando e explica em balões pequenos.
 import * as THREE from 'three';
 import { floorH, noSalao, LOJAS, OVO } from './cidadela.js';
 
@@ -46,52 +48,124 @@ function desenhar(scene, ground, pos, t, dest){
   }
 }
 
-const passos = (nome, touch) => [
-  { titulo:'Bem-vindo, ' + nome + '!', texto:(touch ? 'Ande com o analógico da esquerda e arraste o dedo para girar a câmera. ' : 'Ande com W A S D e gire com o mouse. ') + 'Siga as setas até o castelo: as lojas ficam lá dentro.', vai:[0, -24.5] },
-  ...LOJAS.map(l => ({ titulo:l.nome, texto:'Siga as setas.', chegou:l.texto, vai:[l.x, l.z], botao:'b-use' })),
-  { titulo:'Seu pet luta', texto:'Perto de um monstro, toque no botão do pet: ele vai, rodeia e tira a atenção de você. Toque de novo para ele voltar. Se apanhar demais, desmaia por 20 segundos.', botao:'b-skill' },
-  { titulo:'Agache para sumir', texto:'Agachado atrás de uma pedra ou árvore o monstro te perde de vista.', botao:'b-crouch' },
-  { titulo:'Missões e masmorras', texto:'O caderno guarda suas missões. Os portais coloridos no mapa são masmorras, e há baús escondidos.', botao:'b-quest' },
-  { titulo:'Cuidado fora da cidade', texto:'Se morrer lá fora, perde a mochila. Guarde no baú. Monstro com nome laranja ou vermelho é forte demais para você.', botao:'status' },
-];
+// o que mostrar dentro de cada loja: o que acender (se existir) e com que botão sair
+const DENTRO = {
+  mercado:{ alvo:'#m-body .slot', fala:'Toque num item para ver o que ele faz.', sair:'#m-close' },
+  forja:{ alvo:'#m-body .slot', fala:'Toque num item. O botão Forjar deixa ele mais forte.', sair:'#m-close' },
+  roupa:{ alvo:'#e-tabs button:nth-child(2)', fala:'Cada botão aqui troca uma parte do visual.', sair:'#editor .e-foot .primary' },
+  bau:{ alvo:'#m-body .slot', fala:'Toque duas vezes num item para guardar. No baú nada se perde.', sair:'#m-close' },
+  missoes:{ alvo:null, fala:'Aqui ficam as missões. Aceite só as que quiser.', sair:'#m-close' },
+  criadouro:{ alvo:'#m-body .slot', fala:'Aqui ficam o nível e os itens do seu pet.', sair:'#m-close' },
+};
 
-export function criarPasseio({ scene, ground, touch, fim }){
-  let lista = null, i = 0, chegou = false, card, titulo, texto, conta, prox;
-  const solta = () => document.querySelectorAll('.spot').forEach(n => n.classList.remove('spot'));
+export function criarPasseio({ scene, ground, touch, dados, salvar, parar, noJogo, tecla }){
+  let fila = [], i = 0, raiz = null, pill, veus, foco, dedo, fala, pular, ativo = false, loja = null, fim = false, espera = 0;
+  const vistas = () => (dados().guia ||= []);
+  const proxima = () => LOJAS.find(l => !vistas().includes(l.id));
+  const acha = sel => { if (!sel) return null; const e = document.querySelector(sel); return e && e.getBoundingClientRect().width && getComputedStyle(e).visibility !== 'hidden' ? e : null; };
+  const mk = (tag, cls, pai) => { const e = document.createElement(tag); if (cls) e.className = cls; pai?.append(e); return e; };
   function dom(){
-    card = document.createElement('div'); card.id = 'passeio'; card.className = 'hidden';
-    const mk = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e; };
-    titulo = mk('b'); texto = mk('p'); conta = mk('small'); prox = mk('button', 'primary'); const pular = mk('button'); pular.textContent = 'Pular';
-    const linha = mk('div'); linha.append(conta, pular, prox); card.append(titulo, texto, linha); document.body.append(card);
-    prox.onclick = () => avancar(); pular.onclick = () => parar(true);
-    addEventListener('keydown', e => { if (lista && e.code === 'Enter' && !/INPUT|TEXTAREA/.test(e.target.tagName)) avancar(); });
+    raiz = mk('div', 'hidden', document.body); raiz.id = 'tut';
+    veus = [0,1,2,3].map(() => mk('div', 'veu', raiz)); foco = mk('div', 'foco', raiz); dedo = mk('div', 'dedo', raiz); fala = mk('div', 'fala', raiz);
+    pular = mk('button', 'pular', raiz); pular.textContent = 'Pular tutorial'; pular.onclick = () => encerrar();
+    pill = mk('div', 'hidden', document.body); pill.id = 'guia';
+    // tocou no que estava piscando: o toque passa para o botão de verdade e o tutorial avança
+    addEventListener('pointerup', e => { const s = fila[i]; if (!ativo || !s?.alvo) return; const a = acha(s.alvo); if (a && a.contains(e.target) && !espera) espera = setTimeout(() => { espera = 0; avancar(); }, 220); }, true);
+    addEventListener('keydown', e => {
+      if (!ativo) return;
+      const s = fila[i];
+      if (s.alvo === '#b-use' && e.code === tecla()) return;             // no PC, a tecla de usar também vale
+      e.stopImmediatePropagation(); e.preventDefault();
+      if (e.code === 'Enter' || e.code === 'ArrowRight' || e.code === 'Space'){ if (!s.alvo) avancar(); else acha(s.alvo)?.dispatchEvent(new PointerEvent('pointerup', { bubbles:true })), acha(s.alvo)?.click(); }
+      else if (e.code === 'ArrowLeft') voltar();
+    }, true);
+    requestAnimationFrame(quadro);
   }
+  const balao = (titulo, texto, extra) => ({ titulo, texto, ...extra });
   function mostrar(){
-    const s = lista[i]; solta();
-    titulo.textContent = s.titulo; texto.textContent = chegou && s.chegou ? s.chegou : s.texto;
-    conta.textContent = `${i + 1}/${lista.length}`;
-    prox.textContent = i === lista.length - 1 ? 'Jogar!' : 'Próximo'; prox.style.display = s.vai && !chegou ? 'none' : '';
-    if (s.botao && (!s.vai || chegou)) (document.getElementById(s.botao) || document.querySelector(`[data-hud="${s.botao}"]`))?.classList.add('spot');
+    const s = fila[i]; parar(); document.exitPointerLock?.();
+    fala.replaceChildren(); mk('b', '', fala).textContent = s.titulo; mk('p', '', fala).textContent = s.texto;
+    if (!s.alvo){
+      const nav = mk('nav', '', fala), antes = mk('button', '', nav), pontos = mk('div', 'pontos', nav), prox = mk('button', 'vai', nav);
+      antes.textContent = '‹'; antes.setAttribute('aria-label', 'Voltar'); antes.style.visibility = i && !fila[i-1].alvo ? '' : 'hidden'; antes.onclick = voltar;
+      prox.textContent = '›'; prox.setAttribute('aria-label', 'Próximo'); prox.onclick = avancar;
+      const textos = fila.filter(x => !x.alvo); if (textos.length > 1) textos.forEach(x => mk('i', x === s ? 'on' : '', pontos));
+    }
+    raiz.classList.remove('hidden'); ativo = true; posicionar();
   }
-  function avancar(){ if (!lista) return; const s = lista[i]; if (s.vai && !chegou) return; if (++i >= lista.length) return parar(true); chegou = false; mostrar(); }
-  function parar(concluiu){
-    lista = null; solta(); card?.classList.add('hidden'); document.body.classList.remove('passeando');
-    desenhar(scene, ground, null, 0, null); if (concluiu) fim();
+  function rodar(passos, depois){ if (!raiz) dom(); fila = passos; i = 0; fim = depois || null; pular.style.display = ''; mostrar(); }
+  function fechar(){ ativo = false; fila = []; raiz?.classList.add('hidden'); clearTimeout(espera); espera = 0; }
+  function encerrar(){ const d = fim; fechar(); loja = null; dados().tut2 = true; salvar(); d?.(); }
+  function voltar(){ if (ativo && i && !fila[i-1].alvo){ i--; mostrar(); } }
+  function avancar(){
+    if (!ativo) return;
+    do i++; while (i < fila.length && fila[i].alvo && fila[i].seHouver && !acha(fila[i].alvo));
+    if (i < fila.length) return mostrar();
+    const d = fim; fechar(); d?.();
+  }
+  // escurece em volta do alvo (quatro panos) e põe o balão longe dele
+  function posicionar(){
+    const s = fila[i]; if (!ativo || !s) return;
+    const W = innerWidth, H = innerHeight, a = acha(s.alvo), r = a?.getBoundingClientRect(), m = 5;
+    const x0 = r ? Math.max(0, r.left - m) : 0, y0 = r ? Math.max(0, r.top - m) : 0, x1 = r ? Math.min(W, r.right + m) : 0, y1 = r ? Math.min(H, r.bottom + m) : 0;
+    const caixa = (e, x, y, w, h) => Object.assign(e.style, { left:x + 'px', top:y + 'px', width:Math.max(0, w) + 'px', height:Math.max(0, h) + 'px' });
+    if (r){ caixa(veus[0], 0, 0, W, y0); caixa(veus[1], 0, y1, W, H - y1); caixa(veus[2], 0, y0, x0, y1 - y0); caixa(veus[3], x1, y0, W - x1, y1 - y0); caixa(foco, x0, y0, x1 - x0, y1 - y0); }
+    else { caixa(veus[0], 0, 0, W, H); for (let k = 1; k < 4; k++) caixa(veus[k], 0, 0, 0, 0); }
+    foco.style.display = dedo.style.display = r ? '' : 'none';
+    foco.style.borderRadius = r && Math.abs(r.width - r.height) < 6 && r.width < 90 ? '50%' : '12px';
+    const h = fala.offsetHeight, emBaixo = r && (y0 + y1)/2 < H/2;       // alvo em cima: balão embaixo
+    fala.style.top = (r ? (emBaixo ? Math.min(H - h - 8, Math.max(y1 + 26, H*.55)) : Math.max(8, Math.min(y0 - h - 26, H*.3 - h/2))) : (H - h)/2) + 'px';
+    if (r){ const sobe = y0 < 40; dedo.className = 'dedo' + (sobe ? ' sobe' : ''); dedo.style.left = (x0 + x1)/2 - 9 + 'px'; dedo.style.top = (sobe ? y1 + 6 : y0 - 22) + 'px'; }
+  }
+  function quadro(){
+    requestAnimationFrame(quadro);
+    if (ativo){ const s = fila[i]; if (s?.alvo && !acha(s.alvo)){ s.falta = (s.falta || 0) + 1; if (s.falta > 90) avancar(); } else if (s) s.falta = 0; posicionar(); }
+  }
+  // depois de todas as lojas: botões de combate, piscando um por um
+  function final(){
+    const t = 'Para terminar';
+    const passos = [
+      balao('Seu pet', 'Toque no botão que está piscando: seu pet ataca junto com você.', { alvo:'#b-skill', seHouver:true }),
+      balao('Se esconder', 'Toque para agachar. Atrás de pedra ou árvore o monstro te perde.', { alvo:'#b-crouch', seHouver:true }),
+      balao('Se esconder', 'Toque de novo para levantar.', { alvo:'#b-crouch', seHouver:true }),
+      balao('Cuidado', 'Morrer fora da cidade faz perder a mochila. Guarde no cofre antes.'),
+      balao('Pronto!', 'Portais no mapa são masmorras. Boa aventura!'),
+    ];
+    rodar(passos, () => { dados().tut2 = true; salvar(); });
   }
   return {
-    comecar(nome){ if (!card) dom(); lista = passos(nome, touch); i = 0; chegou = false; card.classList.remove('hidden'); document.body.classList.add('passeando'); mostrar(); },
-    parar(){ if (lista) parar(false); },
-    update(t, pos){
-      if (!lista) return desenhar(scene, ground, pos, t, null);
-      const s = lista[i];
-      if (s.vai){
-        const d = Math.hypot(pos.x - s.vai[0], pos.z - s.vai[1]);
-        if (!chegou && d < 1.9){ chegou = true; if (!s.chegou) return avancar(); mostrar(); }
-        else if (chegou && d > 4) return avancar();       // já saiu andando: segue para o próximo
-      }
-      desenhar(scene, ground, pos, t, s.vai && !chegou ? s.vai : null);
+    // começa o tutorial do zero (entrada no jogo ou botão nas configurações)
+    comecar(nome){
+      dados().guia = [];
+      rodar([
+        balao('Bem-vindo, ' + nome, touch ? 'Arraste o lado esquerdo para andar e o resto da tela para olhar.' : 'Ande com W A S D e olhe com o mouse.'),
+        balao('O castelo', 'As lojas ficam lá dentro. Siga as setas amarelas no chão.'),
+      ], () => { loja = null; });
     },
-    get passo(){ return lista ? { i, chegou, ...lista[i] } : null; },
-    avancar,
+    // o jogador abriu uma loja: marca como vista e, no tutorial, guia dentro dela
+    abriu(id){
+      const primeira = !vistas().includes(id); if (primeira){ vistas().push(id); salvar(); }
+      if (dados().tut2 || !primeira) return;
+      const l = LOJAS.find(x => x.id === id), d = DENTRO[id];
+      fechar(); loja = id;
+      setTimeout(() => rodar([
+        balao(l.nome, l.texto),
+        balao(l.nome, d.fala, d.alvo ? { alvo:d.alvo, seHouver:true } : {}),
+        balao(l.nome, 'Agora toque para fechar e siga as setas.', { alvo:d.sair, seHouver:true }),
+      ], () => { loja = null; if (!proxima()) setTimeout(() => noJogo() && final(), 500); }), 260);
+    },
+    update(t, pos){
+      const l = proxima();
+      if (!l){ if (pill) pill.classList.add('hidden'); return desenhar(scene, ground, pos, t, null); }
+      if (!raiz) dom();
+      const perto = Math.hypot(pos.x - l.x, pos.z - l.z) < 2.2;
+      // chegou na loja durante o tutorial: só o botão de abrir fica aceso
+      if (!dados().tut2 && !ativo && !loja && perto && acha('#b-use')) rodar([balao(l.nome, 'Toque no botão que está piscando.', { alvo:'#b-use' })]);
+      else if (ativo && fila[i]?.alvo === '#b-use' && !perto) fechar();
+      pill.classList.toggle('hidden', ativo); const tx = `➜ ${l.nome} · ${vistas().length + 1}/${LOJAS.length}`; if (pill.textContent !== tx) pill.textContent = tx;
+      desenhar(scene, ground, pos, t, perto ? null : [l.x, l.z]);
+    },
+    get passo(){ return ativo ? { i, total:fila.length, ...fila[i] } : null; },
+    avancar, encerrar,
   };
 }
