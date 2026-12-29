@@ -67,13 +67,14 @@ export function criarPasseio({ scene, ground, touch, dados, salvar, parar, noJog
   function dom(){
     raiz = mk('div', 'hidden', document.body); raiz.id = 'tut';
     veus = [0,1,2,3].map(() => mk('div', 'veu', raiz)); foco = mk('div', 'foco', raiz); dedo = mk('div', 'dedo', raiz); fala = mk('div', 'fala', raiz);
-    pular = mk('button', 'pular', raiz); pular.textContent = 'Pular tutorial'; pular.onclick = () => encerrar();
+    pular = mk('button', 'pular', raiz); pular.textContent = touch ? 'Pular tutorial ✕' : 'Pular tutorial (P)'; pular.onclick = () => encerrar();
     pill = mk('div', 'hidden', document.body); pill.id = 'guia';
     // tocou no que estava piscando: o toque passa para o botão de verdade e o tutorial avança
     addEventListener('pointerup', e => { const s = fila[i]; if (!ativo || !s?.alvo) return; const a = acha(s.alvo); if (a && a.contains(e.target) && !espera) espera = setTimeout(() => { espera = 0; avancar(); }, 220); }, true);
     addEventListener('keydown', e => {
       if (!ativo || menu()) return;
       const s = fila[i];
+      if (e.code === 'KeyP'){ e.stopImmediatePropagation(); e.preventDefault(); return encerrar(); }
       if (s.alvo === '#b-use' && e.code === tecla()) return;             // no PC, a tecla de usar também vale
       e.stopImmediatePropagation(); e.preventDefault();
       if (e.code === 'Enter' || e.code === 'ArrowRight' || e.code === 'Space'){ if (!s.alvo) avancar(); else acha(s.alvo)?.dispatchEvent(new PointerEvent('pointerup', { bubbles:true })), acha(s.alvo)?.click(); }

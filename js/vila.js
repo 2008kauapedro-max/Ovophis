@@ -102,8 +102,8 @@ export function buildVila(parent, obstacles, glows, glow){
       for (const y of [1.9, a - 1.3]) por('janela', vidro(.6, .95), x, y, z + 1.57, c);
     }
     const lado = [Math.cos(c.rot), -Math.sin(c.rot)], k = Math.max(0, w - d)/2 + .25;
-    // a casa inteira é sólida e dá para escalar até o telhado
-    obstacles.push({ x:c.x, z:c.z, rot:c.rot, r:Math.min(W, D)/2, box:[W/2 + .05, D/2 + .05], h:(u, v) => H + .2 + alt*Math.max(0, 1 - Math.abs(v)/meio) });
+    // a casa inteira é sólida: alta demais para escalar
+    obstacles.push({ x:c.x, z:c.z, rot:c.rot, r:Math.min(W, D)/2, box:[W/2 + .05, D/2 + .05] });
     if (torre) obstacles.push({ x:c.x + lado[0]*torre*(w/2) + Math.sin(c.rot)*(d/2 - .5), z:c.z + lado[1]*torre*(w/2) + Math.cos(c.rot)*(d/2 - .5), r:1.65 });
   }
   // duas torres altas ao fundo

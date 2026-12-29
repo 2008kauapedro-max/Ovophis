@@ -12,7 +12,7 @@ const HAIR = ['long','simpleparted','beard','buzzed','buzzedfemale'];
 const EXTRA = { sword:'Sword', punch:'Punch' };
 const parts = {}, maps = {}; let anim = null, restHips = 1;
 // cabeça própria do homem (nas medidas do corpo do jogo), com o corte pintado
-const HEAD = 1.22;
+const HEAD = 1.14;
 let faceGeo = null, faceImg = null, faceMask = null; const faceMaps = new Map();
 // pele e cabelo escolhidos no criador: recolore só o que a máscara marca (R = cabelo, G = pele)
 function faceMap(skin, hair){
@@ -212,23 +212,27 @@ export function makeHuman(look, height, outfitMap, chips){
     if (own) for (const m of meshes.slice(n0)) m.geometry = underHood(m, L, .2, .0, .91); }   // o rosto novo é mais estreito
 
   // máscara de pano no rosto
-  if (look.mask === 'on') sew('mascara', p => Math.min(L.eye - .03 - p.y, p.y - (L.head - .012), p.z - (L.hz + .005), .1 - Math.abs(p.x)), .009,
+  if (look.mask === 'on') sew('mascara', p => Math.min(L.eye - .03 - p.y, p.y - (L.head - .012), p.z - (L.hz + .012), .082 - Math.abs(p.x)), .004,
     mat('mask', () => new THREE.MeshLambertMaterial({ color:0x2b2d33, map:fabric(), vertexColors:true, side:THREE.DoubleSide })));
   // óculos redondos
   if (look.glasses === 'on'){
     const metal = mat('glasses', () => new THREE.MeshPhongMaterial({ color:0x8a6a35, specular:0x999999, shininess:60 })), P = body.geometry.attributes.position;
     let z = -9; for (let i = 0; i < P.count; i++) if (Math.abs(P.getY(i) - L.eye) < .02 && Math.abs(P.getX(i)) < .05) z = Math.max(z, P.getZ(i));
     const frame = new THREE.Group();
-    for (const s of [-1,1]){ const ring = new THREE.Mesh(new THREE.TorusGeometry(.022, .0032, 8, 24), metal); ring.position.x = s*.031; frame.add(ring);
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(.003, .003, .1), metal); arm.position.set(s*.055, 0, -.05); frame.add(arm); }
-    frame.add(new THREE.Mesh(new THREE.BoxGeometry(.018, .003, .003), metal)); frame.traverse(o => o.geometry && (o.geometry.userData.own = true));
-    frame.position.set(0, L.eye, z + .012); pin(bones, body, 'head', frame); frame.traverse(o => o.isMesh && meshes.push(o));
+    for (const s of [-1,1]){ const ring = new THREE.Mesh(new THREE.TorusGeometry(.0165, .0022, 8, 24), metal); ring.position.x = s*.028; frame.add(ring);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(.002, .002, .09), metal); arm.position.set(s*.046, 0, -.045); frame.add(arm); }
+    frame.add(new THREE.Mesh(new THREE.BoxGeometry(.022, .0022, .0022), metal)); frame.traverse(o => o.geometry && (o.geometry.userData.own = true));
+    frame.position.set(0, L.eye + .014, z + .006); pin(bones, body, 'head', frame); frame.traverse(o => o.isMesh && meshes.push(o));
   }
 
   // armaduras avulsas (elmo, manoplas, colar); peito e botas já vêm no conjunto
   wearArmor({ g, rig, bones, body, L }, { ...armor, chest:undefined, boots:undefined });
 
   // cabeça maior, na proporção do corpo; capuz, elmo, máscara e óculos crescem junto porque vão no mesmo osso
+  // para onde a ponta e o peito de cada pé apontam, na pose original (usado para virar o pé na deslizada)
+  rig.updateMatrixWorld(true);
+  for (const n of ['footl','footr']){ const b = bones[n]; if (!b) continue; const inv = b.getWorldQuaternion(new THREE.Quaternion()).invert();
+    b.userData.toe = new THREE.Vector3(0,0,1).applyQuaternion(inv); b.userData.up = new THREE.Vector3(0,1,0).applyQuaternion(inv); }
   if (own) bones.head.scale.setScalar(HEAD);
   const scale = height / L.top;
   const group = new THREE.Group(); root.scale.setScalar(scale); group.add(root); root.userData.human = g;

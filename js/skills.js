@@ -105,11 +105,19 @@ export function barThing(id){
   if (skill) return { id, nome:skill.nome, cor:skill.cor, svg:skill.ico, skill };
   if (id.startsWith('pot:')){ const k = id.slice(4), p = G.POTS[k]; return p ? { id, nome:p.nome, cor:'#ff6b7d', img:G.potImg(k), count:G.potCount(k) } : null; }
   if (id === 'pet') return { id, nome:'Pet: atacar / voltar', cor:'#ffd666', svg:'pet' };
+  const p = PET_POWERS.find(k => k[0] === id); if (p) return { id, nome:p[1], svg:p[2], cor:p[3], pet:true };
   if (id === 'mount') return { id, nome:'Montar / descer', cor:'#c07bff', svg:'boots' };
   return null;
 }
+// montado, os espaços de poder viram os do pet; poções, pet e montar continuam
+const PET_POWERS = [['pet:golpe','Golpe do pet','strike','#ffd666'], ['pet:especial','Especial do pet','fire','#ff8a4c'], ['pet:rugido','Rugido (atordoa)','bolt','#c07bff']];
+function view(){
+  const bar = barSlots(); if (!G.riding()) return bar; let n = 0;
+  return bar.map(id => !id || SKILLS.some(k => k.id === id) ? PET_POWERS[n++]?.[0] || null : id);
+}
 export function useSkill(i){
-  const id = barSlots()[i], t = barThing(id); if (!t || !G.canAct()) return;
+  const id = view()[i], t = barThing(id); if (!t || !G.canAct()) return;
+  if (t.pet){ if (cool[id] > 0) return G.toast(`${t.nome}: ${Math.ceil(cool[id])}s`); cool[id] = G.petPower(id); return; }
   const s = t.skill; if (!s) return G.useItem(id);
   if (G.lvl() < s.lv) return G.toast(`${s.nome} libera no nível ${s.lv}`);
   if (cool[s.id] > 0) return G.toast(`${s.nome}: ${Math.ceil(cool[s.id])}s`);
@@ -124,15 +132,15 @@ export function updateSkills(dt){
 }
 let drawn = '';
 export function skillHud(){
-  if (!box) return; const lv = G.lvl(), bar = barSlots(), sign = bar.join(',');
+  if (!box) return; const lv = G.lvl(), bar = view(), sign = bar.join(',');
   if (sign !== drawn){
     drawn = sign;
     box.innerHTML = bar.map((id, i) => { const t = barThing(id); return `<button class="skill${t ? '' : ' vazia'}" data-i="${i}" aria-label="${t ? t.nome : 'Espaço vazio'}" title="${t ? t.nome : ''}" style="--c:${t ? t.cor : '#555'}">${t ? (t.img ? `<img alt="" src="${t.img}">` : svg(t.svg)) : ''}<kbd></kbd><em></em><u></u></button>`; }).join('');
   }
   bar.forEach((id, i) => {
-    const b = box.children[i], t = barThing(id), s = t?.skill, locked = !!s && lv < s.lv, c = s ? Math.max(0, cool[s.id] || 0) : t?.img ? Math.max(0, G.P.potCd || 0) : 0;
+    const b = box.children[i], t = barThing(id), s = t?.skill, locked = !!s && lv < s.lv, c = s ? Math.max(0, cool[s.id] || 0) : t?.pet ? Math.max(0, cool[id] || 0) : t?.img ? Math.max(0, G.P.potCd || 0) : 0;
     const u = b.querySelector('u'), tx = locked ? 'Nv ' + s.lv : c > .05 ? String(Math.ceil(c)) : '', n = t?.img ? String(t.count) : '';
-    b.classList.toggle('locked', locked); b.classList.toggle('sem', t?.img && !t.count || false); u.style.setProperty('--cd', locked ? '100%' : c ? c/(s ? s.cd : G.potCdMax)*100 + '%' : '0%'); if (u.textContent !== tx) u.textContent = tx;
+    b.classList.toggle('locked', locked); b.classList.toggle('sem', t?.img && !t.count || false); u.style.setProperty('--cd', locked ? '100%' : c ? Math.min(100, c/(s ? s.cd : t?.pet ? 14 : G.potCdMax)*100) + '%' : '0%'); if (u.textContent !== tx) u.textContent = tx;
     const em = b.querySelector('em'); if (em.textContent !== n) em.textContent = n;
     const key = G.keyLabel('sk' + (i+1)); if (b.querySelector('kbd').textContent !== key) b.querySelector('kbd').textContent = key;
   });

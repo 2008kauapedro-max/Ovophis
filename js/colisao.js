@@ -48,6 +48,7 @@ export function beirada(obstacles, x, z, dir, pes, chao, alcance = 9){
     const px = x + fx*d, pz = z + fz*d;
     let top = chao(px, pz), dono = null;
     for (const o of obstacles){ if (Math.abs(o.x - px) > 12 || Math.abs(o.z - pz) > 12) continue; const h = topoEm(o, px, pz, 0); if (h !== null && h > top){ top = h; dono = o; } }
+    if (!dono) continue;   // degrau, escada e morro se sobem andando
     const sobe = top - pes; if (sobe < .45 || sobe > alcance) continue;
     // o lugar onde os pés vão parar: um passo para dentro
     let lx = px + fx*.45, lz = pz + fz*.45, lt = chao(lx, lz), h = dono && topoEm(dono, lx, lz, 0);

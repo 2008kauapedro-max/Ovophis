@@ -224,8 +224,37 @@ function petSkill(e, n){
   if (n.sp.stun && !e.boss) e.stun = n.sp.stun;
   for (const o of list) P.hitQueue.push({ t:.3, dmg:each, target:o, pet:true, pierce:!!n.sp.pierce });
 }
+// montado, o jogador controla o pet: o alvo é o monstro mais perto dele
+function mountTarget(extra = 0){ const reach = petRange({ r:0 }) + (P.flying ? 4 : 1.5) + extra;
+  const list = enemies.filter(e => !e.gone && Math.hypot(e.x-P.pos.x, e.z-P.pos.z) < reach + e.r).sort((a, b) => Math.hypot(a.x-P.pos.x, a.z-P.pos.z) - Math.hypot(b.x-P.pos.x, b.z-P.pos.z));
+  if (list[0]) P.face = Math.atan2(list[0].x-P.pos.x, list[0].z-P.pos.z); else if (!touch) P.face = yaw;
+  return list; }
+function petMove(voz = 'atk'){ snake.attack({ x:P.pos.x + Math.sin(P.face)*4, z:P.pos.z + Math.cos(P.face)*4 }); petSound(data.petKind, voz, 1, 1); }
+function petStrike(){
+  const n = petNow(), e = mountTarget()[0]; P.atkCd = P.atkMax = Math.max(.6, n.int); petMove();
+  if (e) P.hitQueue.push({ t:.2, dmg:n.autoHit*(.9 + Math.random()*.2), target:e, pet:true });
+}
+// os poderes do pet (valem só montado)
+function petPower(id){
+  const n = petNow(), name = data.petKind, x = P.pos.x, z = P.pos.z;
+  if (id === 'pet:golpe'){ petStrike(); return n.int; }
+  if (id === 'pet:especial'){
+    const list = mountTarget(3); petMove(name === 'dragao' ? 'voz' : 'atk');
+    const area = n.sp?.aoe || 2.5, first = list[0], alvos = first ? enemies.filter(o => !o.gone && Math.hypot(o.x-first.x, o.z-first.z) < area + o.r) : [];
+    const each = B.perTarget(n.spHit || n.autoHit*2, alvos.length);
+    for (const o of alvos){ P.hitQueue.push({ t:.3, dmg:each, target:o, pet:true, pierce:!!n.sp?.pierce }); if (n.sp?.stun && !o.boss) o.stun = n.sp.stun; }
+    const fx = first || { x:x + Math.sin(P.face)*4, z:z + Math.cos(P.face)*4 };
+    if (name === 'dragao'){ for (let i = 1; i <= 5; i++){ const k = i/5; dust.puff(x + (fx.x-x)*k, z + (fx.z-z)*k, 4, .5, .2); ring(x + (fx.x-x)*k, z + (fx.z-z)*k, i % 2 ? 0xff7a2a : 0xffd23e, .8 + k*1.6); } }
+    else ring(fx.x, fx.z, 0xffd23e, area);
+    play('boom', .7); shake(.3); return n.sp?.cd || 10;
+  }
+  // rugido: atordoa quem estiver em volta, sem dano
+  petMove('voz'); for (const o of enemies) if (!o.gone && !o.boss && Math.hypot(o.x-x, o.z-z) < 6 + o.r) o.stun = Math.max(o.stun || 0, 1.5);
+  ring(x, z, 0xc07bff, 6, .6); play('roar', .7); shake(.2); return 14;
+}
 function petCommand(){
   if (!canAct()) return;
+  if (P.riding) return petStrike();
   if (pet.fight){ pet.fight = false; pet.target = null; toast('Seu pet voltou pra perto de você'); return play('click', .5); }
   if (!petAlive()) return toast(`Pet desmaiado: volta em ${Math.ceil(pet.down)}s`);
   const e = nearest(12); if (!e) return toast('Nenhum monstro por perto');
@@ -391,6 +420,9 @@ function makeLabel(text, bar, color){
 // não manda desenhar monstro e gente que está atrás de morro ou casa
 let occT = 0;
 function drawVisible(dt){
+  // a sombra é desenhada um quadro sim, um não, e o three.js achava que o esqueleto já estava atualizado no quadro seguinte:
+  // o corpo saía atrasado e a cabeça e a espada não. Um número de quadro novo obriga a atualizar.
+  renderer.info.render.frame++;
   if (!area) return renderer.render(scene, camera);   // no lobby o mundo ainda não existe
   const off = window.__noocclusion;
   if ((occT -= dt) <= 0){ occT = .15; area.occlude(camera.position, !off); }
@@ -406,7 +438,7 @@ const stream = budget => area.stream(P.pos.x, P.pos.z, yaw, budget, spawnChunk, 
 // coloca o jogador em um ponto do mundo (começo do jogo e volta para a cidade)
 function place(x, z, face = Math.PI){
   if (!x && !z) pitch = .09;   // nascendo na cidadela: olha reto para o ovo e o castelo
-  P.vx = P.vz = P.kx = P.kz = P.y = P.vy = P.sup = 0; P.climb = null; trauma = freeze = 0; P.slam = false; P.comboT = 0; P.heal = 0; P.potCd = 0; P.atkCd = 0; P.hitQueue = []; P.land = null; P.sta = 100; P.tired = false; P.runOn = false; P.riding = false; P.dj = false; resetSkills(); blockHold = false; duel = null;
+  P.vx = P.vz = P.kx = P.kz = P.y = P.vy = P.sup = 0; P.climb = null; endSlide(); trauma = freeze = 0; P.slam = false; P.comboT = 0; P.heal = 0; P.potCd = 0; P.atkCd = 0; P.hitQueue = []; P.land = null; P.sta = 100; P.tired = false; P.runOn = false; P.riding = false; P.dj = false; resetSkills(); blockHold = false; duel = null;
   shots.forEach(o => toss(o.obj)); shots = []; drops.forEach(d => toss(d.obj)); drops = [];
   enemies.filter(e => e.type === 'rival').forEach(removeEnemy); enemies = enemies.filter(e => e.type !== 'rival');
   P.pos.set(x,0,z); P.face = yaw = face; stream(99);
@@ -581,7 +613,7 @@ function setProne(on){
   if (on && (!canAct() || P.y > 0)) return; if (on && P.crouch) setCrouch(false);
   P.prone = on; if (hero) hero.prone = on; $('b-prone').classList.toggle('on', on);
 }
-function setCrouch(on){ if (on && (!canAct() || P.y > 0)) return; if (on && P.prone) setProne(false); P.crouch = on; if (hero) hero.crouching = on; $('b-crouch').classList.toggle('on', on); }
+function setCrouch(on){ if (on && (!canAct() || P.y > 0)) return; if (on && startSlide()) return; if (on && P.prone) setProne(false); P.crouch = on; if (hero) hero.crouching = on; $('b-crouch').classList.toggle('on', on); }
 const nearest = range => enemies.filter(e => !e.gone).map(e => [Math.hypot(e.x-P.pos.x, e.z-P.pos.z) - e.r, e]).filter(a => a[0] < range).sort((a,b) => a[0]-b[0])[0]?.[1];
 function canAct(){ return mode === 'play' && !hero.dead && !isEditing() && $('modal').classList.contains('hidden') && !traveling; }
 // três golpes em sequência; o terceiro é mais forte. No ar, vira um golpe de cima pra baixo.
@@ -593,6 +625,7 @@ const COMBOS = {
 const staff = () => equipped('weapon') ? ['cajado','a_cajadocristal'].includes(equipped('weapon').base) : data.look.weapon === 'staff';
 function attack(){
   if (!canAct() || P.atkCd > 0 || P.slam) return;
+  if (P.riding) return petStrike();
   if (P.crouch) setCrouch(false); if (P.prone) setProne(false);
   const style = weaponStyle(), mage = style === 'magic';
   const w = equipped('weapon'), fast = Math.min(1.25, w?.speed || 1), reach = w?.range || 0, me = stats(), cat = category();
@@ -601,7 +634,6 @@ function attack(){
   const e = mage ? aimed(15) : nearest(3.6 + reach);
   if (e) P.face = Math.atan2(e.x-P.pos.x, e.z-P.pos.z); else if (!touch) P.face = yaw;
   if (P.y > .25){ P.slam = true; P.atkCd = .9; P.atkMax = .9; P.vy = Math.min(P.vy, -6); hero.act('1H_Melee_Attack_Chop', .55, 1.7); hero.swing(.5, 1, 1.3); play('swing3', .7); return; }
-  if (P.riding) mount(false);
   if (style === 'bow') return shoot(aimed(30), dmg, fast*me.speed);
   if (cat === 'martelo') return hammerAttack(e, dmg, fast*me.speed, reach);
   if (style === 'heavy') return heavyAttack(e, dmg, fast*me.speed, reach);
@@ -751,6 +783,7 @@ function updateShots(dt){
   }
 }
 function jump(){
+  if (P.slide) endSlide();
   if (P.climb) return dropClimb();   // pular de novo solta a parede
   if (mode === 'play' && canAct() && !P.riding && !P.prone && tryClimb()) return;
   if (!canAct() || P.dodge > 0) return;
@@ -1049,7 +1082,7 @@ if (TEST) setupTest({ data, el, btn, toast, openModal:(...a) => { testSeen = { l
   petReset(); hudT = 0; save(); return up || !!was && testSeen.lv > was.lv; } });
 initInv(invCtx);
 initSkills({ POTS, potCount, potCdMax:POT_CD, potImg:k => Items.icon(potIcon(k)),
-  useItem:id => { if (id.startsWith('pot:')) return potion(id.slice(4)); if (id === 'pet') return petCommand(); if (id === 'mount') return toggleMount(); }, P, scene, canAct, lvl, toast, play, shake, dust, damage:(e, d) => damageEnemy(e, d), shoot:cast, enemies:() => enemies, hero:() => hero, editing:isEditing,
+  useItem:id => { if (id.startsWith('pot:')) return potion(id.slice(4)); if (id === 'pet') return petCommand(); if (id === 'mount') return toggleMount(); }, P, scene, canAct, lvl, toast, play, shake, dust, damage:(e, d) => damageEnemy(e, d), shoot:cast, riding:() => !!P.riding, petPower, enemies:() => enemies, hero:() => hero, editing:isEditing,
   keyLabel:id => touch ? '' : keyName(KEYS[id]), stand:() => { if (P.crouch) setCrouch(false); if (P.prone) setProne(false); },
   aim:() => { const e = nearest(9); if (e) P.face = Math.atan2(e.x-P.pos.x, e.z-P.pos.z); else if (!touch) P.face = yaw; },
   damageBase:() => stats().atk*(buff('power') ? 1.3 : 1) });
@@ -1161,9 +1194,8 @@ function openSettings(){
       if (touch) b.append(choice('Analógico', [['fixo','Fixo no lugar'],['livre','Onde tocar']], data.joyMode, k => { data.joyMode = k; save(); applyHud(); }));
       b.append(btn('Mover e redimensionar os botões (HUD)', () => { closeModal(); keys.clear(); resetJoy(); startEdit(); }, 'primary'), btn('Mesclar botões', () => openMerge()));
       if (!touch){
-        b.append(choice('Tecla do menu', [['Escape','Esc'],['CapsLock','Caps Lock']], data.menuKey || 'Escape', k => { data.menuKey = k; save(); openSettings(); }),
-          toggle('Mouse sempre solto (segure e arraste para olhar)', !!data.mouseSolto, k => { set('mouseSolto', k); if (k) soltarMouse(); }));
-        b.append(el('p', `Clique na tecla e aperte a nova (pode ser o Tab). ${keyName(KEYS.mouse)} solta o mouse sem pausar o jogo. ${data.menuKey === 'CapsLock' ? 'Caps Lock abre o menu; o Esc só solta o mouse.' : 'Esc solta o mouse e abre o menu.'}`, 'note'));
+        b.append(toggle('Mouse sempre solto (segure e arraste para olhar)', !!data.mouseSolto, k => { set('mouseSolto', k); if (k) soltarMouse(); }));
+        b.append(el('p', `Clique na tecla e aperte a nova (pode ser o Tab). ${keyName(KEYS.mouse)} solta o mouse sem pausar o jogo. Esc pausa e abre as configurações. Em tela cheia o Ctrl+W não fecha a aba.`, 'note'));
         for (const [id, nome] of ACTIONS){ const r = el('div', undefined, 'item'), k = btn(waiting === id ? 'Aperte…' : keyName(KEYS[id]), () => { setTimeout(() => { waiting = id; k.textContent = 'Aperte…'; }, 0); }); r.append(el('span', nome), k); b.append(r); }
         b.append(btn('Voltar controles ao padrão', () => { for (const x of ACTIONS) KEYS[x[0]] = x[2]; data.keys = KEYS; save(); openSettings(); }));
       }
@@ -1211,14 +1243,14 @@ const keys = new Set(), joy = { x:0, y:0, id:null };
 function resetJoy(){ joy.x = joy.y = 0; joy.id = null; $('knob').style.transform = ''; }
 // cada ação tem uma tecla (ou botão do mouse) que dá para trocar nas opções
 const ACTIONS = [['up','Andar para frente','KeyW'], ['down','Andar para trás','KeyS'], ['left','Andar para a esquerda','KeyA'], ['right','Andar para a direita','KeyD'],
-  ['attack','Atacar (ou clique esquerdo)','KeyF'], ['crouch','Agachar','Space'], ['prone','Deitar e rastejar','KeyZ'], ['block','Defender','Mouse2'], ['jump','Pular','KeyC'], ['dodge','Esquivar (segure para correr)','ShiftLeft'], ['mount','Montar / descer do pet','KeyG'],
-  ['skill','Pet: atacar / voltar','KeyR'], ['potion','Usar poção','KeyQ'], ['use','Interagir / coletar','KeyE'], ['mouse','Soltar / prender o mouse','AltLeft'], ['bag','Mochila','Tab'], ['map','Mapa','KeyM'],
+  ['attack','Atacar (ou clique esquerdo)','KeyF'], ['crouch','Agachar (correndo: deslizar)','ControlLeft'], ['prone','Deitar e rastejar','KeyZ'], ['block','Defender','Mouse2'], ['jump','Pular','Space'], ['dodge','Esquivar (segure para correr)','ShiftLeft'], ['mount','Montar / descer do pet','KeyG'],
+  ['skill','Pet: atacar / voltar','KeyR'], ['potion','Bandagem / curar','KeyQ'], ['use','Interagir / coletar','KeyE'], ['mouse','Soltar / prender o mouse','CapsLock'], ['bag','Mochila','Tab'], ['map','Mapa','KeyM'],
   ...Array.from({ length:BAR_SIZE }, (_, i) => ['sk' + (i+1), 'Barra: espaço ' + (i+1), 'Digit' + (i+1)])];
-if (data.keysV !== 4){ data.keys = null; data.keysV = 4; }   // controles novos
+if (data.keysV !== 5){ data.keys = null; data.keysV = 5; }   // controles novos
 const KEYS = Object.assign(Object.fromEntries(ACTIONS.map(a => [a[0], a[2]])), data.keys);
-const ALT = { Mouse0:'attack', ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right', KeyJ:'attack', KeyI:'bag', KeyK:'skill', ControlLeft:'crouch' };
+const ALT = { Mouse0:'attack', ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right', KeyJ:'attack', KeyI:'bag', KeyK:'skill' };
 const actionOf = code => ACTIONS.find(a => KEYS[a[0]] === code)?.[0] || ALT[code];
-const NAMES = { Mouse0:'Botão esquerdo', Mouse1:'Botão do meio', Mouse2:'Botão direito', Space:'Espaço', ShiftLeft:'Shift', ControlLeft:'Ctrl', AltLeft:'Alt' };
+const NAMES = { Mouse0:'Botão esquerdo', Mouse1:'Botão do meio', Mouse2:'Botão direito', Space:'Espaço', ShiftLeft:'Shift', ControlLeft:'Ctrl', AltLeft:'Alt', CapsLock:'Caps Lock' };
 function keyName(c){ if (!c) return 'Sem tecla'; return NAMES[c] || c.replace(/^(Key|Digit)/, '').replace('Arrow', 'Seta '); }
 const code = e => e.code.replace(/^(Shift|Control|Alt)Right$/, '$1Left');
 let waiting = null;   // ação esperando uma tecla nova
@@ -1273,7 +1305,7 @@ function start(a){
   if (a === 'dodge') keys.add('sprint');
   if (a === 'run'){ P.runOn = !P.runOn; return; }
   if (a === 'mouse') return toggleMouse();
-  ({ mount:toggleMount, attack, jump, dodge, skill:petCommand, potion:potDown, use, bag:() => mode === 'play' && canAct() && openBag(), map:() => mode === 'play' && canAct() && openMap() })[a]?.();
+  ({ mount:toggleMount, attack, jump, dodge, skill:petCommand, potion:() => nearUse?.id === 'reviver' ? use() : potDown(), use, bag:() => mode === 'play' && canAct() && openBag(), map:() => mode === 'play' && canAct() && openMap() })[a]?.();
 }
 function stop(a){ if (a.startsWith('combo:')) return comboOf(a)?.acts.forEach(stop); if (a === 'potion') potUp(); keys.delete(a); if (a === 'dodge') keys.delete('sprint'); if (a === 'block') blockHold = false; if (a === 'crouch') setCrouch(false); }
 addEventListener('keydown', e => {
@@ -1281,11 +1313,8 @@ addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' && e.target.type !== 'range' || isEditing()) return;
   if (e.code === 'Tab') e.preventDefault();
   if (e.code === 'Enter' && mode === 'play' && (canAct() || hero?.dead && $('modal').classList.contains('hidden')) && !e.repeat && e.target.tagName !== 'BUTTON'){ e.preventDefault(); keys.clear(); soltarMouse(); openChat(); $('c-in').focus(); return; }
-  if (e.code === 'CapsLock' && data.menuKey === 'CapsLock'){ e.preventDefault(); if (!e.repeat) menuKey(); return; }
   if (e.code === 'Escape'){
     if (performance.now() - escAt < 400 || e.repeat) return;
-    // com o Caps Lock no menu, o Esc só fecha a janela aberta
-    if (data.menuKey === 'CapsLock'){ closeChat(); if (!hero?.dead && !$('modal').classList.contains('hidden')) closeModal(); return; }
     menuKey(); return;
   }
   const c = code(e);
@@ -1303,7 +1332,10 @@ addEventListener('mousedown', e => {
   const a = actionOf('Mouse' + e.button); if (a) start(a);
 }, true);
 // no Mac o Caps Lock avisa "apertou" ao ligar e "soltou" ao desligar
-if (/Mac/.test(navigator.platform)) addEventListener('keyup', e => { if (e.code === 'CapsLock' && data.menuKey === 'CapsLock') menuKey(); });
+if (/Mac/.test(navigator.platform)) addEventListener('keyup', e => { if (e.code === 'CapsLock' && !waiting && mode === 'play' && KEYS.mouse === 'CapsLock') toggleMouse(); });
+// Ctrl+W fecha a aba no navegador: avisa antes de sair e, em tela cheia, segura as teclas do jogo
+addEventListener('beforeunload', e => { if (mode === 'play' && !touch){ e.preventDefault(); e.returnValue = ''; } });
+document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) navigator.keyboard?.lock?.(['ControlLeft','ControlRight','KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','KeyR','KeyZ','KeyG','Tab']).catch(() => {}); else navigator.keyboard?.unlock?.(); });
 addEventListener('keyup', e => { if (actionOf(code(e)) === 'mouse') e.preventDefault(); });
 addEventListener('mouseup', e => { const a = actionOf('Mouse' + e.button); if (a) stop(a); });
 const free = () => mode === 'play' && $('modal').classList.contains('hidden') && !isEditing();
@@ -1313,7 +1345,7 @@ document.addEventListener('pointerlockchange', () => {
   const foiOJogo = soltando; soltando = false;
   if (locked && !free()){ document.exitPointerLock(); keys.clear(); blockHold = false; }
   // o navegador usa o Esc para soltar o mouse: aproveita e abre as configurações
-  else if (had && !locked && !foiOJogo && data.menuKey !== 'CapsLock' && free() && !hero.dead && document.activeElement?.id !== 'c-in'){ escAt = performance.now(); keys.clear(); blockHold = false; openSettings(); }
+  else if (had && !locked && !foiOJogo && free() && !hero.dead && document.activeElement?.id !== 'c-in'){ escAt = performance.now(); keys.clear(); blockHold = false; openSettings(); }
 });
 const sensOf = axis => data['sens' + axis] ?? data.sens ?? 1;
 function turnCamera(dx, dy, k){ yaw -= dx*k*sensOf('X'); pitch = THREE.MathUtils.clamp(pitch + (data.invertY ? -dy : dy)*k*sensOf('Y')*.8, .06, 1.15); }
@@ -1594,38 +1626,37 @@ function standOn(){
   P.sup = sup;
   if (P.y > 0 || d < -.3){ if (d < 0 && P.y === 0){ P.vy = 0; hero.jump(); } P.y = Math.max(0, P.y - d); if (P.y === 0 && d > 0){ P.vy = 0; P.dj = false; hero.land(); } }
 }
+// só dá para subir em coisa até a altura do boneco (um pouco mais, esticando o braço)
+const ALTURA_ESCALADA = 2.2;
 function tryClimb(){
-  if (P.tired) return false;
   const face = P.mx || P.mz ? Math.atan2(P.mx, P.mz) : P.face;
-  const b = beirada(area.obstacles, P.pos.x, P.pos.z, face, feetY(), ground);
-  if (!b) return false;
-  setCrouch(false); P.face = face; P.vx = P.vz = P.kx = P.kz = P.vy = 0; P.y = feetY() - ground(P.pos.x, P.pos.z); P.sup = 0;
-  P.climb = { ...b, fase:b.sobe > 2.3 ? 'parede' : 'borda', t:0, from:null, dist:0 };
+  const b = beirada(area.obstacles, P.pos.x, P.pos.z, face, feetY(), ground, ALTURA_ESCALADA);
+  if (!b || b.top - ground(P.pos.x, P.pos.z) - (P.sup || 0) > ALTURA_ESCALADA) return false;
+  setCrouch(false); endSlide(); P.face = face; P.vx = P.vz = P.kx = P.kz = P.vy = 0; P.y = feetY() - ground(P.pos.x, P.pos.z); P.sup = 0;
+  P.climb = { ...b, t:0, from:{ x:P.pos.x, z:P.pos.z, y:feetY() } };
   hero.land(); hero.air = false; play('jump', .4);
   return true;
 }
-function dropClimb(){ const c = P.climb; if (!c) return; P.climb = null; hero.climb = null; P.vy = 0; P.y = Math.max(.01, P.y); walk(P.pos, -Math.sin(P.face)*.35, -Math.cos(P.face)*.35, .45, feetY()); hero.jump(); }
-function climbing(dt, moving, mx, mz){
+function dropClimb(){ const c = P.climb; if (!c) return; P.climb = null; hero.climb = null; P.vy = 0; P.y = Math.max(.01, P.y); hero.jump(); }
+function climbing(dt){
   const c = P.climb;
   if (hero.dead) return dropClimb();
-  if (c.fase === 'parede'){
-    // sobe sozinho; puxar para trás ou acabar o fôlego solta
-    if (moving && mx*Math.sin(P.face) + mz*Math.cos(P.face) < -.5) return dropClimb();
-    P.sta = Math.max(0, P.sta - 13*dt); P.staWait = .9; staminaBar(true);
-    if (!P.sta){ P.tired = true; float(P.pos.x, 2.4, P.pos.z, 'Sem fôlego!', '#ff9a6e'); return dropClimb(); }
-    const v = 2.3*dt; P.y += v; c.dist += v; hero.climb = { fase:'parede', t:c.dist };
-    if (feetY() >= c.top - 1.55){ c.fase = 'borda'; c.t = 0; c.from = null; }
-  } else {
-    c.from ||= { x:P.pos.x, z:P.pos.z, y:feetY() };
-    const dur = Math.max(.42, Math.min(.85, (c.top - c.from.y)*.36)); c.t += dt; const k = Math.min(1, c.t/dur);
-    // primeiro sobe rente à parede, depois passa o corpo para cima
-    const up = Math.min(1, k/.7), fw = Math.max(0, (k - .45)/.55), e = up*up*(3 - 2*up);
-    P.pos.x = c.from.x + (c.x - c.from.x)*fw; P.pos.z = c.from.z + (c.z - c.from.z)*fw;
-    P.y = c.from.y + (c.top + .05 - c.from.y)*e - ground(P.pos.x, P.pos.z);
-    hero.climb = { fase:'borda', t:k };
-    if (k >= 1){ P.pos.x = c.x; P.pos.z = c.z; P.sup = Math.max(0, c.top - ground(c.x, c.z)); P.y = 0; P.climb = null; hero.climb = null; P.dj = false; play('land', .3); dust.puff(c.x, c.z, 4, .3); }
-  }
+  // puxa com as mãos, põe o pé e passa por cima
+  const dur = Math.max(.6, Math.min(.85, (c.top - c.from.y)*.42)); c.t += dt; const k = Math.min(1, c.t/dur);
+  const up = Math.min(1, k/.7), fw = Math.max(0, (k - .45)/.55), e = up*up*(3 - 2*up);
+  P.pos.x = c.from.x + (c.x - c.from.x)*fw; P.pos.z = c.from.z + (c.z - c.from.z)*fw;
+  P.y = c.from.y + (c.top + .05 - c.from.y)*e - ground(P.pos.x, P.pos.z);
+  hero.climb = { t:k };
+  if (k >= 1){ P.pos.x = c.x; P.pos.z = c.z; P.sup = Math.max(0, c.top - ground(c.x, c.z)); P.y = 0; P.climb = null; hero.climb = null; P.dj = false; play('land', .3); dust.puff(c.x, c.z, 4, .3); }
 }
+// ---------- deslizada: agachar enquanto corre ----------
+const SLIDE_TIME = .75;
+function startSlide(){
+  if (P.slide || !canAct() || P.y > 0 || P.riding || P.prone || P.climb || P.dodge > 0 || (P.speed || 0) < 4.6) return false;
+  P.slide = { t:0, d:P.face, v:Math.max(11, P.speed*1.35) }; hero.sliding = true; play('dodge', .6); dust.puff(P.pos.x, P.pos.z, 8, .6);
+  return true;
+}
+function endSlide(){ P.slide = null; if (hero) hero.sliding = false; }
 function walk(p, dx, dz, r, pes){
   const n = Math.max(1, Math.ceil(Math.hypot(dx,dz)/.25));
   for (let i = 0; i < n; i++){
@@ -1706,14 +1737,18 @@ function updatePlay(dt, t){
   if (hero.dead) P.vx = P.vz = 0;
   const speed = Math.hypot(P.vx, P.vz), bx = P.pos.x, bz = P.pos.z;
   const feet = () => ground(P.pos.x,P.pos.z) + (P.sup || 0) + P.y;
-  if (P.climb) climbing(dt, moving, mx, mz);
+  if (P.slide && (hero.dead || P.y > 0)) endSlide();
+  if (P.climb) climbing(dt);
+  else if (P.slide){ const q = P.slide; q.t += dt; const v = q.v*(1 - .7*Math.min(1, q.t/SLIDE_TIME)); P.face = q.d; P.vx = P.vz = 0;
+    walk(P.pos, Math.sin(q.d)*v*dt, Math.cos(q.d)*v*dt, .45, feet()); if ((q.p = (q.p || 0) - dt) <= 0){ q.p = .06; dust.puff(P.pos.x, P.pos.z, 2, .3); } if (q.t >= SLIDE_TIME) endSlide(); }
   else if (P.flying && P.y > 3.5){ const f0 = floorH(P.pos.x, P.pos.z); P.pos.x += (P.vx + P.kx)*dt; P.pos.z += (P.vz + P.kz)*dt; const far = Math.hypot(P.pos.x, P.pos.z); if (far > area.radius){ P.pos.x *= area.radius/far; P.pos.z *= area.radius/far; } P.y = Math.max(.01, P.y + f0 - floorH(P.pos.x, P.pos.z)); }
   else walk(P.pos, (P.vx + P.kx)*dt, (P.vz + P.kz)*dt, P.narrow ? .27 : .45, feet());
   standOn();
   const fade = Math.exp(-dt*9); P.kx *= fade; P.kz *= fade;
   const real = dt ? Math.hypot(P.pos.x-bx, P.pos.z-bz)/dt : 0;
   soundscape(dt, hero.dead ? 0 : real);
-  if (P.blocking) P.face = yaw; else if (moving && !busy && P.dodge <= 0) P.face = Math.atan2(mx,mz);
+  P.speed = P.slide ? 0 : real;
+  if (P.blocking) P.face = yaw; else if (moving && !busy && !P.slide && P.dodge <= 0) P.face = Math.atan2(mx,mz);
   if (P.dodge > 0 && !hero.dead && !P.climb){ P.dodge -= dt; const d = P.dashDir ?? P.face, v = 9 + 16*Math.max(0, P.dodge/DASH_TIME); walk(P.pos, Math.sin(d)*v*dt, Math.cos(d)*v*dt, P.narrow ? .27 : .45, feet());
     // riscos saindo dos pés e dos ombros
     for (const [side, y] of [[-.28,.15],[.28,.15],[-.4,1.35],[.4,1.35]]) streak(P.pos.x + Math.cos(d)*side, feet() + y, P.pos.z - Math.sin(d)*side, d); }
@@ -1735,8 +1770,8 @@ function updatePlay(dt, t){
   const before = hero.group.rotation.y, ang = turn(before, P.face, dt*12);
   const curve = dt ? Math.atan2(Math.sin(ang-before), Math.cos(ang-before))/dt : 0;
   P.sprint = hero.sprint; const low = P.crouch || P.duck && !P.prone && P.dodge <= 0; hero.crouching = low;
-  hero.pace = P.prone || low ? real : 0; hero.move(P.prone || low || P.riding ? 0 : real); const dashing = P.dodge > 0 ? P.dashKind : null;
-  hero.lean(P.prone ? 1.53 : low || P.narrow ? 0 : dashing === 'f' ? .75 : dashing === 'b' ? -.3 : dashing || P.riding ? 0 : P.y > 0 ? .08 : (P.sprint ? .09 : speed/6.2*(hero.heavy ? .2 : .14)), dashing === 's' ? P.dashSide*.95 : THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
+  hero.pace = P.prone || low ? real : 0; hero.move(P.prone || low || P.riding || P.slide ? 0 : real); const dashing = P.dodge > 0 ? P.dashKind : null;
+  hero.lean(P.slide ? -.3 : P.prone ? 1.53 : low || P.narrow ? 0 : dashing === 'f' ? .75 : dashing === 'b' ? -.3 : dashing || P.riding ? 0 : P.y > 0 ? .08 : (P.sprint ? .09 : speed/6.2*(hero.heavy ? .2 : .14)), dashing === 's' ? P.dashSide*.95 : THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
   const hop = dashing === 'b' ? Math.sin(Math.PI*(1 - P.dodge/DASH_TIME))*.9 : 0;
   hero.group.position.set(P.pos.x, ground(P.pos.x,P.pos.z) + (P.sup || 0) + P.y + hop + (P.riding ? seat() + Math.abs(Math.sin(t*(speed > 1 ? 9 : 2)))*(speed > 1 ? .12 : .03) - .55 : 0), P.pos.z); hero.group.rotation.y = dashing && dashing !== 'f' ? P.face : ang;
   rideSaddle(); hero.update(dt);

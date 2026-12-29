@@ -21,7 +21,7 @@ const HITS = [
 export const COMBO_TIME = [.5, .48, .52, .6, .78];
 export const HIT_AT = [.4, .4, .42, .5, .52];
 // pegada (referência que o Pedro mandou): mão na altura da cintura, do lado direito, lâmina para a frente e para fora, subindo na diagonal
-const HOLD = { a:[48,-64], f:[36,-14], b:[50,22] };
+const HOLD = { a:[42,-78], f:[34,-36], b:[50,22] };
 const DASH = {
   f:{ a:[105,0], f:[75,35], b:[150,38], l:[-140,-25], lf:[-130,-10], legs:[.75,.25], knee:[.35,.9] },
   s:{ a:[60,15], f:[40,35], b:[55,55], l:[-95,-35], lf:[-60,-20], legs:[.25,-.2], knee:[.5,1.1] },
@@ -47,7 +47,8 @@ export function applyPose(h, dt){
   ease('wSprint', h.sprint && !h.dead && !h.air && !h.atk && !h.dash && !h.duck && !h.narrow, 9);
   ease('wRide', h.riding && !h.dead, 12); ease('wBow', h.drawT > 0 && !h.dead, 20); if (h.drawT > 0) h.drawT -= dt;
   if (!h.sp && (h.wSq > .001 || h.turned)){ h.turned = h.wSq > .001; h.body.rotation.y = h.turned ? -1.2*h.wSq : 0; }
-  ease('wRun', running && !h.crouching && !h.prone && !h.narrow, 10); ease('wGuard', h.sword && !h.dead && !h.atk && !h.dash && !h.prone && !h.narrow && !h.duck && !h.riding && !h.climb && !h.guarding && h.busy <= 0 && !(h.castT > 0) && !(h.drawT > 0), 10); ease('wAtk', !!h.atk, 22); ease('wDash', !!h.dash, 24);
+  ease('wRun', running && !h.crouching && !h.prone && !h.narrow, 10); ease('wGuard', h.sword && !h.dead && !h.atk && !h.dash && !h.prone && !h.narrow && !h.duck && !h.riding && !h.climb && !h.sliding && !h.guarding && h.busy <= 0 && !(h.castT > 0) && !(h.drawT > 0), 10); ease('wAtk', !!h.atk, 22); ease('wDash', !!h.dash, 24);
+  ease('wSlide', h.sliding && !h.dead, 16);
   ease('wClimb', !!h.climb && !h.dead, 20); if (h.climb) h.lastClimb = h.climb;
   ease('wCast', h.castT > 0 && !h.dead, 18); if (h.castT > 0) h.castT -= dt;
   if (h.atk) h.lastPose = sample(HITS[h.atk.i], h.atk.t/h.atk.time);
@@ -55,7 +56,7 @@ export function applyPose(h, dt){
   // montado com guidão: sem arma nem escudo na mão
   const busyHands = !!h.grips && h.wRide > .5 || !!h.climb;
   if (busyHands !== !!h.hidSlots){ h.hidSlots = busyHands; for (const n of ['handslotr','handslotl']){ const s = h.body.getObjectByName(n); if (s) s.visible = !busyHands; } }
-  if (Math.max(h.wRun, h.wGuard, h.wAtk, h.wDash, h.wSq, h.wTouch, h.wDuck, h.wSprint, h.wRide, h.wBow, h.wCast, h.wClimb) < .02) return;
+  if (Math.max(h.wRun, h.wGuard, h.wAtk, h.wDash, h.wSq, h.wTouch, h.wDuck, h.wSprint, h.wRide, h.wBow, h.wCast, h.wClimb, h.wSlide) < .02) return;
 
   const find = n => h.body.getObjectByName(n);
   h.rig ||= { up:find('upperarmr'), low:find('lowerarmr'), wrist:find('wristr'), slot:find('handslotr'), upL:find('upperarml'), lowL:find('lowerarml'), wristL:find('wristl') };
@@ -95,21 +96,34 @@ export function applyPose(h, dt){
     twist(h.neck, side, -.2*h.wDuck);
   }
   if (squeezed && h.wSq > .3) return;
-  // escalada: mão sobre mão na parede; na beirada, apoia os braços e passa o joelho
+  // deslizada (referência do Pedro): sentado meio de lado, perna esquerda esticada, direita meio dobrada com o pé virado,
+  // mão esquerda no chão de apoio e a outra para a frente
+  if (h.wSlide > .02){
+    const w = h.wSlide;
+    aim(h.spine, h.neck, [-142, 50], w); twist(h.neck, side, .45*w);
+    keep(h.hips.position); h.group.updateMatrixWorld(true);
+    const at = h.hips.getWorldPosition(V()); at.y += (h.group.position.y + .32 - at.y)*w;
+    h.hips.position.copy(h.hips.parent.worldToLocal(at)); h.hips.updateMatrixWorld(true);
+    // vira o pé: ponta do pé e peito do pé apontando para onde a pose pede
+    const foot = (bone, toe, up) => { if (!bone?.userData.toe) return;
+      rotate(bone, bone.userData.toe.clone().applyQuaternion(bone.getWorldQuaternion(Q())).normalize(), toward(want, toe, frame).clone(), w);
+      const axis = bone.userData.toe.clone().applyQuaternion(bone.getWorldQuaternion(Q())).normalize(), flat = v => v.addScaledVector(axis, -v.dot(axis)).normalize();
+      rotate(bone, flat(bone.userData.up.clone().applyQuaternion(bone.getWorldQuaternion(Q()))), flat(toward(V(), up, frame)), w); };
+    const [l, r2] = h.legs;
+    aim(l[0], l[1], [-8, -9], w); aim(l[1], l[2], [-6, -13], w); foot(l[2], [-10, 40], [180, 45]);
+    aim(r2[0], r2[1], [46, -4], w); aim(r2[1], r2[2], [-58, -20], w); foot(r2[2], [-8, -4], [90, 20]);
+    free([-112, -44], [-135, -72], w);
+    if (h.sword) arm([28, -34], [12, -8], [20, 20], w); else { aim(r.up, r.low, [28, -34], w); aim(r.low, r.wrist, [8, -6], w); }
+    return;
+  }
+  // escalada: apoia as mãos na beirada, puxa, passa o joelho por cima
   if (h.wClimb > .02){
     const w = h.wClimb, c = h.lastClimb;
-    if (c.fase === 'parede'){
-      const s = Math.sin(c.t*4.2), L = Math.max(0, s), R = Math.max(0, -s);
-      free([-12, 40 + L*42], [-4, 72 + L*16], w); aim(r.up, r.low, [12, 40 + R*42], w); aim(r.low, r.wrist, [4, 72 + R*16], w);
-      h.legs.forEach(([thigh, shin], i) => { const k = i ? L : R; keep(thigh.quaternion); keep(shin.quaternion); h.turnBone(thigh, side, (-.25 - k*1.05)*w); h.turnBone(shin, side, (.5 + k*1.1)*w); });
-      twist(h.spine, UP, s*.12*w); twist(h.neck, side, -.35*w);
-    } else {
-      const k = c.t, el = 75 - k*145;
-      free([-14, el], [-6, el + 22], w); aim(r.up, r.low, [14, el], w); aim(r.low, r.wrist, [6, el + 22], w);
-      const j = Math.sin(Math.PI*Math.min(1, Math.max(0, (k - .2)/.8)));
-      h.legs.forEach(([thigh, shin], i) => { keep(thigh.quaternion); keep(shin.quaternion); h.turnBone(thigh, side, (i ? -1.5*j : -.35*j)*w); h.turnBone(shin, side, (i ? 1.8*j : .8*j)*w); });
-      twist(h.spine, side, .45*j*w);
-    }
+    const k = c.t, el = 75 - k*145;
+    free([-14, el], [-6, el + 22], w); aim(r.up, r.low, [14, el], w); aim(r.low, r.wrist, [6, el + 22], w);
+    const j = Math.sin(Math.PI*Math.min(1, Math.max(0, (k - .2)/.8)));
+    h.legs.forEach(([thigh, shin], i) => { keep(thigh.quaternion); keep(shin.quaternion); h.turnBone(thigh, side, (i ? -1.7*j : -.35*j)*w); h.turnBone(shin, side, (i ? 1.9*j : .8*j)*w); });
+    twist(h.spine, side, .28*j*w); twist(h.neck, side, -.3*j*w);
     return;
   }
   // braços da corrida: balançam para a frente e para trás, cotovelo sempre dobrado, no tempo das pernas
