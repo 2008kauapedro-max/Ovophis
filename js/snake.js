@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { glow, ground } from './world.js';
 import { levelOf } from './balance.js';
+import { makeBaby } from './filhote.js';
 
 export const STAGES = [
   { nome:'Filhote', lv:1 }, { nome:'Serpente', lv:4 }, { nome:'Serpente Sombria', lv:9 }, { nome:'Víbora de Chifres', lv:15 },
@@ -87,6 +88,10 @@ export class Snake {
       const wg = new THREE.ShapeGeometry(shape), wm = std(new THREE.Color(trim).multiplyScalar(.35), { side:THREE.DoubleSide, emissive:new THREE.Color(trim).multiplyScalar(.18) });
       for (const x of [-1,1]){ const w = new THREE.Group(), m = new THREE.Mesh(wg, wm); const ws = s*(stage >= 9 ? 1.75 : stage >= 8 ? 1.45 : 1.05); m.scale.set(x*ws, ws, 1); m.castShadow = true; w.add(m); this.group.add(w); this.wings.push({ w, x }); }
     }
+    // recém-nascida: usa o modelo pronto no lugar do corpo feito em código
+    this.baby = stage === 0 ? makeBaby() : null;
+    if (this.baby){ this.body.visible = this.head.visible = false; this.group.add(this.baby.group); }
+    this.crawl = 0; this.hop = 0; this.was = new THREE.Vector3();
     this.lunge = 0; this.pos = new THREE.Vector3(); this.trail = []; this.dir = 0;
     this.pts = Array.from({ length:RINGS }, () => new THREE.Vector3());
   }
@@ -126,6 +131,13 @@ export class Snake {
         pos.setXYZ(i*SIDES + j, p.x + side.x*cx + up.x*cy, p.y + side.y*cx + up.y*cy, p.z + side.z*cx + up.z*cy); }
     }
     pos.needsUpdate = true; this.body.geometry.computeVertexNormals();
+    if (this.baby){
+      const moved = Math.min(1, Math.hypot(this.pos.x - this.was.x, this.pos.z - this.was.z)/Math.max(dt, .001)/2.5); this.was.copy(this.pos);
+      this.crawl += (moved - this.crawl)*Math.min(1, dt*8); this.hop += dt*(5 + this.crawl*9);
+      this.baby.wave.uTime.value = this.hop; this.baby.wave.uAmp.value = .012 + this.crawl*.07;
+      const g = this.baby.group; g.position.set(this.pos.x, ground(this.pos.x, this.pos.z) + (this.lunge > 0 ? Math.sin(this.lunge/.45*Math.PI)*.45 : 0), this.pos.z);
+      g.rotation.set(this.lunge > 0 ? -.2 : 0, this.dir, 0);
+    }
 
     const hp = pts[0];
     this.head.position.set(hp.x, hp.y + s*.25 + Math.sin(t*3)*.04, hp.z); this.head.rotation.set(this.lunge > 0 ? .35 : Math.sin(t*2)*.05, this.dir, 0);

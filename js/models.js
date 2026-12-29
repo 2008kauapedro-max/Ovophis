@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { loadDragon } from './dragon.js';
+import { loadBaby } from './filhote.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 const NAMES = ['greenblob','pinkblob','yeti','demon_s','mushroomking','orc','orc_skull','frog','dino','dragon','dragon_evolved','demon','goleling','goleling_evolved','squidle','ghost','lobo','leao','aguia','raposa','cervo','touro','cavalo','husky'];
@@ -12,7 +13,7 @@ const lib = {};
 // a águia vem sem cor (cinza metálico): cada parte ganha a sua
 const PAINT = { aguia:{ Wings:0x6b4423, Head:0xf4efe4, Beak:0xf2b01e, Claws:0xd99a1c } };
 export async function loadMonsters(){
-  await loadDragon();
+  await Promise.all([loadDragon(), loadBaby()]);
   const gl = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   await Promise.all(NAMES.map(async n => {
     const g = await gl.loadAsync(`assets/m/q/${n}.glb`);
