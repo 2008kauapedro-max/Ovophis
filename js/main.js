@@ -8,7 +8,7 @@ import { PARTS, SKINS, HAIRS, part, copy, fromOld, random } from './look.js';
 import { WORLD, planChunk, buildWorld, AREAS, glow, ground, biomeAt, ZONES, zoneAt } from './world.js';
 import { floorH, solido, camLimite, noSalao } from './cidadela.js';
 import { loadMonsters, makeModel } from './models.js';
-import { reveal, drawMini, drawFull } from './map.js';
+import { reveal, drawMini, drawFull, vistaDe, icone } from './map.js';
 import { Hero, makeDust, makeSlime, makeEgg } from './actors.js';
 import { Snake, STAGES, stageOf, levelOf } from './snake.js';
 import { makePet, PETS, BORN, drawPet } from './pet.js';
@@ -1007,7 +1007,7 @@ function endDuel(win){
 const el = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
 const btn = (text, fn, cls) => { const b = el('button', text, cls); b.onclick = () => { play('click', .4); fn(); }; return b; };
 function openModal(title, fill, locked, wide){
-  $('modal').classList.toggle('wide', !!wide); $('modal').classList.remove('rpg');
+  $('modal').classList.toggle('wide', !!wide); $('modal').classList.remove('rpg', 'mapa');
   clearTimeout(arc.timer); arc.timer = 0; if (arc.open) closeArc(); keys.clear(); resetJoy(); blockHold = false; waiting = null; social_open = false; if (document.pointerLockElement) document.exitPointerLock();
   const same = $('m-title').textContent === title && !$('modal').classList.contains('hidden'), at0 = same ? $('m-body').scrollTop : 0;
   $('m-title').textContent = title; $('m-body').replaceChildren(); fill($('m-body')); $('m-body').scrollTop = at0;
@@ -1354,7 +1354,7 @@ const mapInfo = () => ({ others:[...social.players.values()], x:P.pos.x, z:P.pos
 // Lista de lugares ao lado do mapa: marcar mostra o caminho; teleporte só para lugar seguro.
 let mapSel = 'centro';
 function places(){
-  const npc = (id, nome) => { const n = npcActors.find(o => o.id === id); return n && { id, cat:'Na vila', nome, x:n.x, z:n.z, ic:id === 'bau' ? 'bag' : id === 'roupa' ? 'torso' : 'coin' }; };
+  const npc = (id, nome) => { const n = npcActors.find(o => o.id === id); return n && { id, cat:'Lojas do castelo', nome, x:n.x, z:n.z, ic:id === 'bau' ? 'bag' : id === 'roupa' ? 'torso' : 'coin' }; };
   return [{ id:'centro', cat:'Teleporte', nome:'Centro da vila', x:0, z:5, tp:true, ic:'casa' },
     npc('mercado','Mercado'), npc('forja','Forja'), npc('roupa','Alfaiate'), npc('bau','Baú'), npc('missoes','Missões'), npc('criadouro','Criadouro'),
     ...Object.entries(AREAS).filter(([k]) => k !== 'cidade').map(([k, a]) => ({ id:k, cat:'Regiões', nome:a.nome, x:a.x*1.4, z:a.z*1.4, ic:'round' })),
@@ -1370,30 +1370,53 @@ function teleport(p){
   closeModal(); place(p.x, p.z); data.way = null; save(); play('invite', .5); toast(`Você voltou para: ${p.nome}`);
 }
 function setWay(p){ data.way = p ? { id:p.id, nome:p.nome, x:p.x, z:p.z } : null; save(); hudT = 0; }
-let mapWorld = false, mapPoint = null;
+let mapModo = 'reino', mapPoint = null;
+// o que cada símbolo do mapa quer dizer
+const LEGENDA = [['voce','Você'], ['castelo','Castelo: as lojas'], ['masmorra','Masmorra e nível'], ['chefe','Chefe (já visto)'], ['bau','Baú (já visto)'], ['marca','Sua marca'], ['gente','Outros jogadores']];
+function selo(tipo){
+  const c = document.createElement('canvas'); c.width = c.height = 40; const x = c.getContext('2d');
+  if (tipo === 'voce'){ x.translate(20,20); x.beginPath(); x.moveTo(0,-15); x.lineTo(11,12); x.lineTo(0,5); x.lineTo(-11,12); x.closePath(); x.fillStyle = '#fff'; x.fill(); }
+  else if (tipo === 'gente'){ x.beginPath(); x.arc(20,20,11,0,7); x.fillStyle = '#5ac8ff'; x.fill(); }
+  else icone(x, tipo, 20, 20, 17);
+  return c;
+}
 function openMap(){
+  const rolou = document.querySelector('.map-list')?.scrollTop || 0;
   openModal('Mapa', body => {
     const list = places(), sel = list.find(p => p.id === mapSel) || list[0];
-    const side = el('nav', undefined, 'map-list'), main = el('div', undefined, 'map-main'); let cat = '';
-    for (const p of list){
-      if (p.cat !== cat){ cat = p.cat; side.append(el('h3', cat)); }
-      const t = btn('', () => { mapSel = p.id; openMap(); }, p === sel ? 'on' : ''); t.innerHTML = svg(p.ic);
-      const d = Math.round(Math.hypot(p.x - P.pos.x, p.z - P.pos.z)); t.append(el('span', p.nome), el('small', data.way?.id === p.id ? 'marcado' : d + ' m')); side.append(t);
-    }
-    const c = document.createElement('canvas'); c.width = c.height = 600; c.className = 'bigmap';
-    drawFull(c.getContext('2d'), Object.assign(mapInfo(), { way:sel }), mapWorld);
-    // tocar no mapa marca aquele ponto
-    c.onclick = ev => { const b = c.getBoundingClientRect(), side = Math.min(b.width, b.height), u = (ev.clientX - b.left - (b.width - side)/2)/side, v = (ev.clientY - b.top - (b.height - side)/2)/side;
+    const main = el('div', undefined, 'map-main'), side = el('aside', undefined, 'map-side');
+    // o que mostrar
+    const modos = el('div', undefined, 'map-modos');
+    for (const [id, nome] of [['reino','Reino'], ['perto','Perto de mim'], ['mundo','Mundo todo']]) modos.append(btn(nome, () => { mapModo = id; openMap(); }, id === mapModo ? 'on' : ''));
+    const c = document.createElement('canvas'); c.width = c.height = 720; c.className = 'bigmap';
+    drawFull(c.getContext('2d'), Object.assign(mapInfo(), { way:data.way || (mapSel === 'centro' ? null : sel) }), mapModo);
+    // tocar num símbolo escolhe o lugar; tocar em outro canto marca o ponto
+    c.onclick = ev => { const b = c.getBoundingClientRect(), lado = Math.min(b.width, b.height), u = (ev.clientX - b.left - (b.width - lado)/2)/lado, v = (ev.clientY - b.top - (b.height - lado)/2)/lado;
       if (u < 0 || u > 1 || v < 0 || v > 1) return;
-      const span = mapWorld ? WORLD*2 : 800, x = (mapWorld ? 0 : P.pos.x) + (u - .5)*span, z = (mapWorld ? 0 : P.pos.z) + (v - .5)*span;
-      mapPoint = { id:'ponto', nome:'Ponto marcado', x:Math.round(x), z:Math.round(z) }; mapSel = 'ponto'; setWay(mapPoint); play('click', .5); openMap(); };
-    const acts = el('div', undefined, 'map-acts');
-    acts.append(btn(mapWorld ? 'Ver perto de mim' : 'Ver o mundo todo', () => { mapWorld = !mapWorld; openMap(); }));
-    if (sel.tp) acts.append(btn('Teleportar agora', () => teleport(sel), 'primary'));
-    acts.append(data.way?.id === sel.id ? btn('Tirar marcação', () => { setWay(null); openMap(); }) : btn('Marcar e ir andando', () => { setWay(sel); closeModal(); toast(`Siga o marcador na régua: ${sel.nome}`); }, sel.tp ? '' : 'primary'));
-    main.append(c, el('p', `${sel.nome} — ${whereText(sel.x, sel.z)}`), acts, el('p', 'Toque em qualquer lugar do mapa para marcar. Só aparece o que você já explorou.', 'note'));
-    body.append(side, main);
+      const vis = vistaDe(mapModo, mapInfo()), x = vis.x + (u - .5)*vis.span, z = vis.z + (v - .5)*vis.span;
+      const perto = list.filter(p => p.cat !== 'Regiões').map(p => [Math.hypot(p.x - x, p.z - z), p]).sort((a, b) => a[0] - b[0])[0];
+      if (perto && perto[0] < vis.span*.035) mapSel = perto[1].id;
+      else { mapPoint = { id:'ponto', nome:'Ponto marcado', x:Math.round(x), z:Math.round(z) }; mapSel = 'ponto'; setWay(mapPoint); }
+      play('click', .5); openMap(); };
+    main.append(modos, c);
+    // lugar escolhido, com os botões juntos
+    const card = el('div', undefined, 'map-card'), acts = el('div', undefined, 'map-acts');
+    card.append(el('b', sel.nome), el('small', `${whereText(sel.x, sel.z)} · ${Math.round(Math.hypot(sel.x - P.pos.x, sel.z - P.pos.z))} m`));
+    if (sel.tp) acts.append(btn('Teleportar', () => teleport(sel), 'primary'));
+    acts.append(data.way?.id === sel.id ? btn('Tirar marcação', () => { setWay(null); openMap(); }) : btn('Ir andando', () => { setWay(sel); closeModal(); toast(`Siga o marcador na régua: ${sel.nome}`); }, sel.tp ? '' : 'primary'));
+    card.append(acts); side.append(card);
+    const nav = el('nav', undefined, 'map-list'); let cat = '';
+    for (const p of list){
+      if (p.cat !== cat){ cat = p.cat; nav.append(el('h3', cat)); }
+      const t = btn('', () => { mapSel = p.id; openMap(); }, p === sel ? 'on' : ''); t.innerHTML = svg(p.ic);
+      t.append(el('span', p.nome)); if (data.way?.id === p.id) t.append(el('small', 'marcado')); nav.append(t);
+    }
+    nav.append(el('h3', 'Símbolos'));
+    const leg = el('div', undefined, 'map-leg'); for (const [tipo, nome] of LEGENDA){ const i = el('span'); i.append(selo(tipo), nome); leg.append(i); }
+    nav.append(leg, el('p', 'Toque num símbolo para escolher, ou em qualquer canto para marcar. A parte escura você ainda não explorou.', 'note'));
+    side.append(nav); body.append(main, side); nav.scrollTop = rolou;
   }, false, true);
+  $('modal').classList.add('mapa');
 }
 
 /* ---------- monstros compartilhados ---------- */

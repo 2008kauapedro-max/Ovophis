@@ -5,6 +5,7 @@ import { propParts } from './assets.js';
 import { natureFar, stoneArch } from './nature.js';
 
 import { tuft } from './flora.js';
+import { buildVila, CASAS } from './vila.js';
 import { buildCitadel, reliefFrom, floorH, naCidadela, LOJAS } from './cidadela.js';
 export const AREAS = {
   cidade:  { nome:'Cidade de Aurora', sub:'Zona segura', x:0,    z:0,    ground:0x86cc46, tree:'#3f8f3a', safe:true },
@@ -15,6 +16,16 @@ export const AREAS = {
   pantano: { nome:'Pântano Sombrio',  sub:'Algo se mexe na água', x:95, z:105, ground:0x55684a, tree:'#27382a' },
 };
 export const WORLD = 6300, CHUNK = 40;   // cerca de mil vezes a área do primeiro mapa
+// o centro: um círculo calçado em volta do castelo, de onde saem os caminhos
+export const PRACA = { x:0, z:-17, r:50 };
+export const naPraca = (x, z, m = 0) => Math.hypot(x - PRACA.x, z - PRACA.z) < PRACA.r + m;
+// um caminho por região, saindo do meio do mapa na direção dela
+export const CAMINHOS = Object.entries(AREAS).filter(([id]) => id !== 'cidade').map(([id, a]) => { const D = Math.hypot(a.x, a.z), ux = a.x/D, uz = a.z/D;
+  const b = PRACA.x*ux + PRACA.z*uz, saida = b + Math.sqrt(b*b - PRACA.x*PRACA.x - PRACA.z*PRACA.z + PRACA.r*PRACA.r);   // onde cruza a borda do círculo
+  return { id, nome:a.nome, ux, uz, saida }; });
+const curva = t => Math.sin(t*.09)*5*smooth(60, 92, t);
+// ponto do caminho a t metros do meio do mapa
+export const noCaminho = (c, t) => [t*c.ux - curva(t)*c.uz, t*c.uz + curva(t)*c.ux];
 // picos: [x, z, raio, altura]
 export const PEAKS = [[-62,72,42,19],[68,-70,46,23],[-30,-140,55,34],[60,-145,40,22],[-95,-85,40,20],[150,60,45,24],[-105,100,50,28],[35,150,35,14]];
 
@@ -28,7 +39,7 @@ function noise(x, z){
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x-a)/(b-a))); return t*t*(3-2*t); };
 export const ground = (x, z) => terrain(x, z) + floorH(x, z);   // o que se pisa: terreno + cidadela
 export function terrain(x, z){
-  const r = Math.hypot(x,z), out = smooth(52, 84, r);
+  const r = Math.hypot(x,z), out = smooth(52, 84, r)*smooth(PRACA.r + 2, PRACA.r + 22, Math.hypot(x - PRACA.x, z - PRACA.z));
   if (!out) return 0;
   let h = (noise(x*.045, z*.045) - .35)*5 + noise(x*.13, z*.13)*.9;
   for (const [px,pz,R,H] of PEAKS){ const d = Math.hypot(x-px, z-pz)/R; if (d < 1) h += H*(1-d*d)*(1-d*d); }
@@ -50,16 +61,15 @@ export const ZONES = [
 ];
 export const zoneAt = (x, z) => { const r = Math.hypot(x,z); let out = null; for (const q of ZONES) if (r >= q.r) out = q; return out; };
 export function biomeAt(x, z){
-  if (Math.hypot(x,z) < 58) return 'cidade';
+  if (Math.hypot(x,z) < 58 || naPraca(x, z, 4)) return 'cidade';
   let best = 'floresta', d = 1e9; for (const [id,k] of dists(x,z)) if (k < d){ d = k; best = id; } return best;
 }
 const PATH = new THREE.Color(0xd9b57c), STONE = new THREE.Color(0xc4b7a3), ROCK = new THREE.Color(0x8b8478), SNOW = new THREE.Color(0xf4f8ff);
 const SUN_GRASS = new THREE.Color(0xd6e05a);
 const BASE = Object.fromEntries(Object.entries(AREAS).map(([id,a]) => [id, new THREE.Color(a.ground)]));
 function nearRoad(x, z){
-  for (const [id,a] of Object.entries(AREAS)){ if (id === 'cidade') continue;
-    const D = Math.hypot(a.x,a.z), ux = a.x/D, uz = a.z/D, L = WORLD*.92, t = x*ux + z*uz; if (t < 0 || t > L) continue;
-    if (Math.abs(x*uz - z*ux + Math.sin(t*.09)*5*smooth(34,60,t)) < 2.3) return true; }
+  for (const c of CAMINHOS){ const t = x*c.ux + z*c.uz; if (t < 0 || t > WORLD*.92) continue;
+    if (Math.abs(x*c.uz - z*c.ux + curva(t)) < 3) return true; }
   return false;
 }
 export function colorAt(x, z, out){
@@ -70,9 +80,8 @@ export function colorAt(x, z, out){
   if (r < 74) out.lerp(BASE.cidade, smooth(74, 50, r));
   const slope = Math.abs(terrain(x+1,z)-h) + Math.abs(terrain(x,z+1)-h);
   out.lerp(ROCK, smooth(.45, 1.1, slope)); out.lerp(SNOW, smooth(17, 24, h));
-  if (r < 56 && Math.abs(z) < 2.8) out.copy(PATH);
-  else if (nearRoad(x,z)) out.lerp(PATH, .8);
-  if (r < 9) out.copy(STONE).multiplyScalar(((Math.floor(x/1.4)+Math.floor(z/1.4))&1 ? .92 : 1.04));
+  if (nearRoad(x,z)) out.lerp(PATH, .95);
+  if (naPraca(x, z)) out.copy(STONE).multiplyScalar(((Math.floor(x/1.4)+Math.floor(z/1.4))&1 ? .92 : 1.04));
   const patch = noise(x*.11 + 3, z*.11 - 7);
   if (patch > .62 && out.g > out.r) out.lerp(SUN_GRASS, smooth(.62, .9, patch)*.55);
   return out.multiplyScalar(.9 + noise(x*.6, z*.6)*.12 + noise(x*.19, z*.19)*.1);
@@ -105,7 +114,7 @@ export function planChunk(cx, cz){
   const rand = rng(((cx+500)*92821 + (cz+500)*689287 + 7) % 2147483646 + 1); rand(); rand();
   const x0 = cx*CHUNK, z0 = cz*CHUNK, props = [], lavas = [];
   const biome = biomeAt(x0+CHUNK/2, z0+CHUNK/2);
-  const free = (x,z) => Math.hypot(x,z) > 50 && Math.hypot(x,z) < WORLD+6 && !nearRoad(x,z);
+  const free = (x,z) => Math.hypot(x,z) > 50 && !naPraca(x,z,3) && Math.hypot(x,z) < WORLD+6 && !nearRoad(x,z);
   if (biome === 'vulcao') for (let i = 0; i < 2; i++){ const x = x0 + 6 + rand()*28, z = z0 + 6 + rand()*28, r = 2.5 + rand()*3; if (free(x,z) && ground(x,z) < 6 && Math.abs(ground(x+r,z)-ground(x-r,z)) < 1.6) lavas.push({ x, z, r }); }
   for (const [names, count, h, block] of DECOR[biome]) for (let i = 0; i < count; i++){
     const x = x0 + rand()*CHUNK, z = z0 + rand()*CHUNK, k = (rand()*names.length)|0, s = h*(.75 + rand()*.55), rot = rand()*6.28;
@@ -135,11 +144,39 @@ function cobbleTexture(){
 // disco calçado no centro e as duas ruas principais, um pouco acima do chão
 function paving(){
   const map = cobbleTexture(), mat = lam(0xffffff, { map, normalMap:map.userData.relief, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2 }), g = new THREE.Group();
-  const flat = (geo, y) => { geo.rotateX(-Math.PI/2); const p = geo.attributes.position, uv = geo.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i)/4, p.getZ(i)/4);
-    const m = new THREE.Mesh(geo, mat); m.position.y = y; m.receiveShadow = true; g.add(m); };
-  flat(new THREE.CircleGeometry(17, 64), .025);
-  flat(new THREE.PlaneGeometry(112, 5.6, 40, 1), .02); flat(new THREE.PlaneGeometry(5.6, 40, 1, 12).translate(0, -28, 0), .018);
-  const curb = new THREE.Mesh(new THREE.RingGeometry(17, 17.7, 64), lam(0x9a8f7c, { polygonOffset:true, polygonOffsetFactor:-3, polygonOffsetUnits:-3 })); curb.rotation.x = -Math.PI/2; curb.position.y = .03; curb.receiveShadow = true; g.add(curb);
+  const disco = new THREE.CircleGeometry(PRACA.r, 96); disco.rotateX(-Math.PI/2); disco.translate(PRACA.x, 0, PRACA.z);
+  const p = disco.attributes.position, uv = disco.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i)/4, p.getZ(i)/4);
+  const chao = new THREE.Mesh(disco, mat); chao.position.y = .025; chao.receiveShadow = true; g.add(chao);
+  const aro = (r0, r1, cor, y) => { const m = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 96), lam(cor, { polygonOffset:true, polygonOffsetFactor:-3, polygonOffsetUnits:-3 }));
+    m.rotation.x = -Math.PI/2; m.position.set(PRACA.x, y, PRACA.z); m.receiveShadow = true; g.add(m); };
+  aro(PRACA.r - 1.2, PRACA.r, 0x8a7f6d, .03); aro(PRACA.r - 3, PRACA.r - 2.6, 0xb8a98c, .031); aro(33, 34, 0x8a7f6d, .031);
+  return g;
+}
+// faixa de pedra de cada caminho, da saída do círculo até dentro da região
+function estradas(){
+  const map = cobbleTexture(), mat = lam(0xd8bf94, { map, normalMap:map.userData.relief, polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-4 }), g = new THREE.Group();
+  const COLS = 5, LARG = 5.6, PASSO = 1.2;
+  for (const c of CAMINHOS){
+    for (let t0 = c.saida - 1; t0 < 280; t0 += 40){   // em trechos, para a câmera descartar o que está longe
+      const n = Math.ceil(Math.min(40, 280 - t0)/PASSO), pos = [], uv = [], idx = [];
+      for (let i = 0; i <= n; i++){ const t = t0 + i*PASSO, [x, z] = noCaminho(c, t), [bx, bz] = noCaminho(c, t + .5);
+        const dx = bx - x, dz = bz - z, L = Math.hypot(dx, dz), nx = dz/L, nz = -dx/L;
+        for (let k = 0; k < COLS; k++){ const o = (k/(COLS - 1) - .5)*LARG, px = x + nx*o, pz = z + nz*o; pos.push(px, terrain(px, pz) + .1, pz); uv.push(px/4, pz/4); } }
+      for (let i = 0; i < n; i++) for (let k = 0; k < COLS - 1; k++){ const a = i*COLS + k, b = a + COLS; idx.push(a, b, a+1, a+1, b, b+1); }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+      const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; g.add(m);
+    }
+  }
+  return g;
+}
+// placa com o nome da região, pendurada no arco da saída
+function placa(nome){
+  const c = document.createElement('canvas'); c.width = 512; c.height = 112; const x = c.getContext('2d');
+  x.fillStyle = '#241a12'; x.fillRect(0,0,512,112); x.strokeStyle = '#d9b45c'; x.lineWidth = 8; x.strokeRect(6,6,500,100);
+  x.fillStyle = '#ffe9b0'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = '900 46px sans-serif'; x.fillText(nome.toUpperCase(), 256, 60, 470);
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+  const g = new THREE.Group(), geo = new THREE.PlaneGeometry(5.6, 1.22), mat = new THREE.MeshBasicMaterial({ map });
+  for (const s of [1, -1]){ const m = new THREE.Mesh(geo, mat); m.position.z = s*.72; m.rotation.y = s > 0 ? 0 : Math.PI; g.add(m); }
   return g;
 }
 // flor: cabinho, pétalas e miolo
@@ -211,7 +248,7 @@ export function buildWorld(){
       const fire = glow(0xff8a30, l.r*1.6); fire.position.set(l.x, y+.5, l.z); g.add(fire); }
     if (plan.biome === 'floresta' || plan.biome === 'cidade' || plan.biome === 'pantano'){
       const dummy = new THREE.Object3D(), c = new THREE.Color(), pick = list => list[(plan.rand()*list.length)|0];
-      const paved = (x,z) => Math.hypot(x,z) < 18 || Math.abs(z) < 3.6 && Math.abs(x) < 57 || Math.abs(x) < 3 && z > 0 && z < 56;
+      const paved = (x,z) => naPraca(x,z,1);
       const scatter = (geo, count, per, spread, tones, size) => { const im = new THREE.InstancedMesh(geo, bladeMat, count); const made = []; let cx0 = 0, cz0 = 0, tone = 0;
         for (let i = 0; i < count; i++){ if (i % per === 0){ cx0 = cx*CHUNK + plan.rand()*CHUNK; cz0 = cz*CHUNK + plan.rand()*CHUNK; tone = pick(tones); }
           const x = cx0 + (plan.rand()-.5)*spread, z = cz0 + (plan.rand()-.5)*spread; if (paved(x,z) || nearRoad(x,z) || naCidadela(x,z)) continue;
@@ -281,24 +318,24 @@ export function buildWorld(){
     if (block) city.push({ x, z, r:width*.42 });
     return g;
   }
-    one('building_tavern_red', -19, -13, 8, .7); one('building_church_blue', 19, -13, 8, -.7);
-    one('building_home_A_red', -19, 7, 6, 1.4); one('building_home_B_blue', -12, 17, 7, 2.4);
-    one('building_blacksmith_blue', 13, 15, 7, -2.4); one('building_home_A_red', 20, 6, 6, -1.6);
-    const mill = one('building_windmill_red', -32, -13, 7, 1);
-    one('building_tower_A_red', 23, -9, 5, -1);
-    one('building_well_blue', -13.5, 2.4, 1.6);
     // ali na praça, para experimentar o desvio e o abaixar
-    brecha(staticGroup, city, -15, 19, 0, ground, .75); barraca(staticGroup, city, 15, 19, 0, ground);
-    one('building_market_yellow', 14.5, 1, 5, -.9);
-    one('tent', -20, 9, 3.6, 2.2); one('crate_A_big', 19, 10, 1.5, .4); one('barrel', 20.6, 10.8, 1.1); one('barrel', 18, 11.6, 1.1);
+    brecha(staticGroup, city, -17, 17, 0, ground, .75); barraca(staticGroup, city, 13.5, 25, 0, ground);
+    one('crate_A_big', 19, 10, 1.5, .4); one('barrel', 20.6, 10.8, 1.1); one('barrel', 18, 11.6, 1.1);
     one('weaponrack', -20, 0, 2, 1.6); one('wheelbarrow', 20, -1, 1.8, .9);
+    buildVila(group, city, glows, glow);
     npcs.push(...LOJAS);      // as lojas ficam dentro do castelo
-    for (const [x,z] of [[-12,-1.5],[12,-1.5],[-12,-18],[12,-18],[9,16],[-9,16],[3.6,23],[-3.6,23]]){ lamps.push({x,z}); }
+    for (const [x,z] of [[-12,-1.5],[12,-1.5],[-12,-18],[12,-18],[9,16],[-9,16]]){ lamps.push({x,z}); }
 
-  for (const [x, z, turn, broken] of [[0,58,0,false],[58,0,Math.PI/2,true],[-58,0,Math.PI/2,false]]){
-    const arch = stoneArch(broken); arch.position.set(x, ground(x,z) - .1, z); arch.rotation.y = turn; staticGroup.add(arch);
+  // em cada saída do círculo, um portão de pedra com o nome do lugar para onde o caminho leva
+  for (const c of CAMINHOS){
+    const [x, z] = noCaminho(c, c.saida), turn = Math.atan2(c.ux, c.uz);
+    const arch = stoneArch(c.id === 'deserto'); arch.position.set(x, ground(x,z) - .1, z); arch.rotation.y = turn;
+    const nome = placa(c.nome); nome.position.y = 5.5; arch.add(nome); staticGroup.add(arch);
     for (const s of [-3.8, 3.8]) city.push({ x:x + Math.cos(turn)*s, z:z - Math.sin(turn)*s, r:.9 });
   }
+  // postes pela borda do círculo, sem fechar as saídas
+  for (let i = 0; i < 16; i++){ const a = i/16*6.2832 + .2, x = PRACA.x + Math.sin(a)*(PRACA.r - 4), z = PRACA.z + Math.cos(a)*(PRACA.r - 4);
+    if (!CASAS.some(q => Math.hypot(q.x - x, q.z - z) < q.w/2 + 3.5) && !CAMINHOS.some(c => { const [ex, ez] = noCaminho(c, c.saida); return Math.hypot(ex - x, ez - z) < 9; })) lamps.push({ x, z }); }
   const pole = new THREE.CylinderGeometry(.07,.11,2.5,8), box = new THREE.BoxGeometry(.38,.44,.38), cap = new THREE.ConeGeometry(.36,.26,4);
   const iron = lam(0x2f2a3a), light = new THREE.MeshBasicMaterial({ color:0xffd98a });
   for (const l of lamps){
@@ -307,7 +344,7 @@ export function buildWorld(){
   // nuvens que acompanham o jogador
   const sky = new THREE.Group(); group.add(sky);
   for (let i = 0; i < 14; i++){ const c = one('cloud_big', (rand()-.5)*260, (rand()-.5)*260, 9, 0, false); c.position.y = 46 + rand()*10; c.traverse(o => o.castShadow = false); sky.add(c); clouds.push(c); }
-  staticGroup.add(paving());
+  staticGroup.add(paving()); group.add(estradas());
   // a cidadela fica fora do grupo das casas: a caixa dela esconderia o que está em volta
   const cidadela = buildCitadel(group, city, glows);
   const setExtras = ({ clouds:sk = true, deco = true }) => { sky.visible = sk; cidadela.setDeco(deco); refresh(); };

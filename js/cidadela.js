@@ -64,13 +64,13 @@ export function reliefFrom(canvas, strength = 2){
 }
 
 let seed = 77; const rnd = () => (seed = (seed*16807) % 2147483647)/2147483647;
-function canvas(W, H = W){ const c = document.createElement('canvas'); c.width = W; c.height = H; return [c, c.getContext('2d')]; }
-function texture(c, relief){
+export function canvas(W, H = W){ const c = document.createElement('canvas'); c.width = W; c.height = H; return [c, c.getContext('2d')]; }
+export function texture(c, relief){
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   if (relief) t.userData.relief = reliefFrom(c, relief); return t;
 }
 // blocos de pedra em fiadas, cada um com seu tom, borda gasta e manchas
-function blocos(base, junta, linhas, porLinha){
+export function blocos(base, junta, linhas, porLinha){
   const S = 512, [c, x] = canvas(S), hl = S/linhas; x.fillStyle = junta; x.fillRect(0, 0, S, S);
   for (let j = 0; j < linhas; j++){
     const larg = []; let soma = 0; for (let i = 0; i < porLinha; i++){ const w = .7 + rnd()*.6; larg.push(w); soma += w; }

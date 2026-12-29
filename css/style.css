@@ -547,3 +547,18 @@ body.riding:not(.editing) #b-dodge,body.riding:not(.editing) #b-run,body.riding:
 #tut .pular{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom));pointer-events:auto;background:none;border:0;font-size:11px;opacity:.65;padding:6px}
 @media (pointer:coarse) and (orientation:landscape) and (max-width:720px){.skill{width:30px;height:30px;padding:3px}#skillbar{gap:2px}}
 @media (pointer:fine){#guia{top:104px !important}}
+/* mapa: desenho à esquerda, lugar escolhido, lista e legenda à direita */
+#modal.mapa .sheet{width:min(1040px,100%);height:min(700px,100%)}
+#modal.mapa #m-body{display:grid;grid-template-columns:minmax(0,1fr) 260px;grid-template-rows:minmax(0,1fr);gap:10px;padding:0 10px 10px;overflow:hidden;flex:1;min-height:0}
+.mapa .map-main{overflow:hidden;gap:6px}
+.mapa .map-main .bigmap{flex:1;min-height:0;width:100%;height:auto;max-width:none;max-height:none;object-fit:contain;aspect-ratio:auto;border-radius:10px}
+.map-modos{display:flex;gap:4px;justify-content:center}.map-modos button{padding:5px 12px;font-size:12px}
+.map-modos button.on{border-color:#ffd97a;background:#6a4d18}
+.map-side{display:flex;flex-direction:column;gap:8px;min-height:0}
+.map-card{background:#00000040;border:1px solid #d9b45c80;border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;gap:3px;flex:none}
+.map-card b{font-size:15px;color:#ffe29a}.map-card small{opacity:.75;font-size:11px}
+.map-card .map-acts{justify-content:flex-start;margin-top:4px}.map-card .map-acts button{flex:1;padding:8px 6px;font-size:13px}
+.mapa .map-side .map-list{flex:1;max-height:none;gap:4px}
+.map-leg{display:grid;grid-template-columns:1fr 1fr;gap:6px 8px;flex:none}.map-leg span{display:flex;align-items:center;gap:6px;font-size:11px}.map-leg canvas{width:20px;height:20px;flex:none}
+@media (orientation:portrait){ #modal.mapa #m-body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1.15fr) minmax(0,1fr)} }
+@media (max-height:480px){ #modal.mapa{padding:4px} #modal.mapa .map-side{gap:5px} #modal.mapa header{padding-top:4px;padding-bottom:2px} .map-card{padding:5px 8px} .map-card .map-acts button{padding:6px} #modal.mapa #m-body{grid-template-columns:minmax(0,1fr) 230px} }

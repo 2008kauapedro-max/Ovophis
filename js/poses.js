@@ -35,7 +35,7 @@ function sample(keys, t){
 const toward = (v, [az, el], frame) => v.set(-Math.sin(az*D)*Math.cos(el*D), Math.sin(el*D), Math.cos(az*D)*Math.cos(el*D)).applyQuaternion(frame);
 
 export function applyPose(h, dt){
-  const atk = h.atk, dash = h.dash, running = h.heavy && !h.air && h.base === 'Running_A' && h.busy <= 0 && !h.dead;
+  const atk = h.atk, dash = h.dash, running = !h.air && h.base === 'Running_A' && h.busy <= 0 && !h.dead;
   if (atk){ atk.t += dt; if (atk.t >= atk.time || h.dead) h.atk = null; }
   if (dash){ dash.t += dt; if (dash.t >= dash.time || h.dead) h.dash = null; }
   const still = h.heavy && !h.air && h.base === 'Idle' && h.busy <= 0 && !h.dead && !h.crouching && !h.prone;
@@ -82,27 +82,31 @@ export function applyPose(h, dt){
   if (h.wSq > .02){
     twist(h.neck, UP, .95*h.wSq);
     arm([25,-72], [18,35], [0,88], h.wSq);
-    reach([-12,-8], [4,22], h.wSq);
+    reach([-6,-78], [42,28], h.wSq);
   }
   if (h.wTouch > .02 && h.wSq < .3){
-    if (h.lastTouch === 'left') reach([-78,-12], [-55,20], h.wTouch);
+    if (h.lastTouch === 'left') reach([-4,-80], [55,22], h.wTouch);
     else { arm([35,-70], [25,10], [10,82], h.wTouch); twist(h.spine, UP, .35*h.wTouch); twist(h.neck, UP, -.3*h.wTouch); }
   }
   if (h.wDuck > .02 && h.wSq < .5){
     if (h.heavy) arm([40,-75], [8,-18], [4,-4], h.wDuck);
-    reach([-25,-30], [-5,5], h.wDuck);
+    reach([-8,-74], [34,18], h.wDuck);
     twist(h.neck, side, -.2*h.wDuck);
   }
   if (squeezed && h.wSq > .3) return;
-  // disparada: tronco quase em pé, passada longa e braços bem abertos
-  if (h.wSprint > .02){
-    const run = h.actions.Running_A, s = Math.sin((run.time/run.getClip().duration)*Math.PI*2), w = h.wSprint;
-    legs([-s*.55, Math.max(0, s)*.5], [s*.55, Math.max(0, -s)*.5], false, w);
-    twist(h.spine, side, .03*w); twist(h.neck, side, -.04*w); twist(h.spine, UP, s*.14*w);
-    if (h.heavy){ arm([95,-45], [110,-25], [140,-5], w); free([-35 - s*10, -35 + s*40], [-10, s*55], w); }
-    else { arm([62, -50 - s*35], [30, -20 - s*55], [120,-20], w); free([-62, -50 + s*35], [-30, -20 + s*55], w); }
-    return;
-  }
+  // braços da corrida: balançam para a frente e para trás, cotovelo sempre dobrado, no tempo das pernas
+  // (c = 1 quando a perna direita vai à frente, e aí é o braço esquerdo que avança)
+  const correr = (w, forca) => {
+    const run = h.actions.Running_A, c = Math.cos((run.time/run.getClip().duration - .44)*Math.PI*2);
+    // [para fora, ângulo a partir de "braço caído"] vira [volta, altura]
+    const g = (fora, t) => { const y = -Math.cos(t), z = Math.sin(t); return [Math.atan2(-fora, z)/D, Math.asin(y/Math.hypot(fora, y, z))/D]; };
+    const e = c*forca;
+    free(g(.2, e - .1), g(.08, e*.8 + 1.25), w);
+    if (h.heavy) arm(g(-.3, -.15 - e*.2), g(-.2, .55 - e*.15), [155, -16], w);       // a lâmina vai para trás, sem sacudir
+    else { aim(r.up, r.low, g(-.2, -e - .1), w); aim(r.low, r.wrist, g(-.08, -e*.8 + 1.25), w); }
+    twist(h.spine, UP, c*.1*w);
+  };
+  if (h.wSprint > .02){ const w = h.wSprint; twist(h.spine, side, .03*w); twist(h.neck, side, -.04*w); correr(w, .95); return; }
   if (h.wRide > .02){
     const w = h.wRide;
     h.legs.forEach(([thigh, shin], i) => { keep(thigh.quaternion); keep(shin.quaternion); h.turnBone(thigh, side, -1.35*w); h.turnBone(thigh, UP, (i ? -.62 : .62)*w); h.turnBone(shin, side, 1.3*w); });
@@ -131,12 +135,7 @@ export function applyPose(h, dt){
   // magia: o braço da arma estica para o alvo e o do escudo fica junto ao corpo
   if (h.wCast > .02){ const w = h.wCast; arm([14,-12], [2,2], [0,8], w); free([-22,-68], [-8,-38], w); return; }
   if (h.wIdle > .02 && h.heavy) arm(IDLE.a, IDLE.f, IDLE.b, h.wIdle);
-  if (h.wRun > .02 && h.heavy){
-    // a espada fica de lado, quase parada; o braço livre balança junto com a passada
-    const run = h.actions.Running_A, s = Math.sin((run.time/run.getClip().duration)*Math.PI*2);
-    arm(RUN.a, RUN.f, [RUN.b[0], RUN.b[1] + s*3], h.wRun);
-    free([-28 - s*8, -48 + s*52], [-5, -5 + s*62], h.wRun);
-  }
+  if (h.wRun > .02) correr(h.wRun, .65);
   if (h.wAtk > .02){
     const p = h.lastPose, w = h.wAtk;
     twist(h.spine, UP, p.twist*.75*w); twist(h.hips, UP, p.twist*.25*w); twist(h.spine, side, p.bend*w); twist(h.neck, UP, -p.twist*.6*w);
