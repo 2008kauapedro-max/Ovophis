@@ -70,29 +70,23 @@ body.editing #editbar{display:flex}
 
 .logo{font-family:"Lilita One",ui-rounded,system-ui,sans-serif;font-weight:400;line-height:.95;letter-spacing:2px;color:#ffd666;-webkit-text-stroke:7px #2a1348;paint-order:stroke fill;filter:drop-shadow(0 6px 0 #0007)}
 .screen h1.logo{font-size:clamp(42px,11vw,72px);font-weight:400;letter-spacing:2px}
-#splash{position:fixed;inset:0;z-index:60;overflow:hidden;background:linear-gradient(#0d0826 0%,#2b1763 45%,#7a3b8f 72%,#f08a6b 100%);transition:opacity .7s}
+#splash{position:fixed;inset:0;z-index:60;overflow:hidden;background:radial-gradient(120% 80% at 50% 45%,#1b0738 0%,#08020f 55%,#020005 100%);transition:opacity .7s}
 #splash.out{opacity:0;pointer-events:none}
-.sp-stars i{position:absolute;width:var(--s);height:var(--s);border-radius:50%;background:#fff;animation:tw 2.6s var(--d) ease-in-out infinite}
+.sp-stars i{position:absolute;width:var(--s);height:var(--s);border-radius:50%;background:#c77bff;box-shadow:0 0 8px 2px #a64dff99;animation:tw 2.6s var(--d) ease-in-out infinite}
 @keyframes tw{50%{opacity:.15}}
-.sp-moon{position:absolute;right:9%;top:8%;width:min(13vw,90px);aspect-ratio:1;border-radius:50%;background:#fff3cf;box-shadow:0 0 40px 14px #ffe9a855,inset -12px -8px 0 #f0dca5}
-.sp-land{position:absolute;left:0;bottom:0;width:100%;height:58%}
-.sp-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:16px;text-align:center}
-.sp-egg{width:min(46vw,210px);height:auto;max-height:36vh;flex:none;overflow:visible;filter:drop-shadow(0 0 26px #9b5cffaa)}
-.sp-wob{transform-origin:100px 220px;animation:wob 2.2s ease-in-out infinite}
-@keyframes wob{0%,55%,100%{transform:rotate(0)}62%{transform:rotate(-7deg)}70%{transform:rotate(6deg)}78%{transform:rotate(-4deg)}86%{transform:rotate(2deg)}}
-.sp-crack{fill:none;stroke:#e6c6ff;stroke-width:5;stroke-linejoin:round;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:calc(100 - var(--p,0)*100);filter:drop-shadow(0 0 7px #b56bff);transition:stroke-dashoffset .3s}
-.sp-eyes{fill:#ffe14d;opacity:0;transition:opacity .4s;filter:drop-shadow(0 0 6px #ffe14d)}#splash.ready .sp-eyes{opacity:1}
+.sp-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;text-align:center}
+.sp-logo{width:min(96vw,520px,66vh);aspect-ratio:6/5;flex:none;mix-blend-mode:screen;-webkit-mask-image:radial-gradient(closest-side,#000 62%,transparent 100%);mask-image:radial-gradient(closest-side,#000 62%,transparent 100%)}
+.sp-logo video{width:100%;height:100%;object-fit:cover;display:block}
 .sp-info{display:flex;flex-direction:column;align-items:center;gap:8px;width:min(360px,90vw)}
-.sp-info .logo{font-size:clamp(44px,13vw,70px)}
 .sp-sub{font:800 16px "Nunito",system-ui;color:#f4eaff;text-shadow:0 2px 6px #000}
 #splash #loading{width:100%;margin:6px 0 0}
 .sp-bar{height:20px;border-radius:20px;background:#150c33;border:3px solid #fff9;overflow:hidden;box-shadow:0 5px 16px #0008}
-.sp-bar i{display:block;height:100%;width:0;border-radius:20px;background:repeating-linear-gradient(115deg,#ffd666 0 12px,#ffb02e 12px 24px);transition:width .3s}
+.sp-bar i{display:block;height:100%;width:0;border-radius:20px;background:repeating-linear-gradient(115deg,#d59bff 0 12px,#9b4dff 12px 24px);box-shadow:0 0 14px #a855f7;transition:width .3s}
 #load-tx{display:block;margin-top:6px;font:800 13px "Nunito",system-ui;text-shadow:0 2px 5px #000}
 #tip{font:600 12px "Nunito",system-ui;background:#150c33cc;padding:6px 14px;border-radius:30px;min-height:30px}
 body{font-family:"Nunito",ui-rounded,system-ui,sans-serif}
 @media (orientation:landscape) and (max-height:520px){
-  .sp-center{flex-direction:row;gap:5vw}.sp-egg{width:auto;height:58vh;max-height:none}.sp-info{gap:6px}.sp-info .logo{font-size:min(15vh,62px)}
+  .sp-center{flex-direction:row;gap:3vw}.sp-logo{width:min(52vw,110vh)}.sp-info{gap:6px}
   .screen:not(.bottom)>h1.logo{display:block;position:fixed;left:0;width:56%;top:max(10px,env(safe-area-inset-top));margin:0;font-size:min(14vh,54px)}
 }
 @media (min-width:900px) and (min-height:521px){

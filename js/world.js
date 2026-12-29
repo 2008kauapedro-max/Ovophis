@@ -5,7 +5,7 @@ import { propParts } from './assets.js';
 import { natureFar, stoneArch } from './nature.js';
 
 import { tuft } from './flora.js';
-import { buildPlaza, reliefFrom } from './praca.js';
+import { buildCitadel, reliefFrom, floorH, naCidadela } from './cidadela.js';
 export const AREAS = {
   cidade:  { nome:'Cidade de Aurora', sub:'Zona segura', x:0,    z:0,    ground:0x86cc46, tree:'#3f8f3a', safe:true },
   floresta:{ nome:'Floresta Verde',   sub:'Perigo: se morrer, perde a mochila', x:0, z:105, ground:0x67ad3c, tree:'#1f5c2c' },
@@ -26,7 +26,8 @@ function noise(x, z){
   return a + (b-a)*u + (c-a)*v + (a-b-c+d)*u*v;
 }
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x-a)/(b-a))); return t*t*(3-2*t); };
-export function ground(x, z){
+export const ground = (x, z) => terrain(x, z) + floorH(x, z);   // o que se pisa: terreno + cidadela
+export function terrain(x, z){
   const r = Math.hypot(x,z), out = smooth(52, 84, r);
   if (!out) return 0;
   let h = (noise(x*.045, z*.045) - .35)*5 + noise(x*.13, z*.13)*.9;
@@ -65,9 +66,9 @@ export function colorAt(x, z, out){
   const list = dists(x,z), min = Math.min(...list.map(a => a[1])); let total = 0; out.setRGB(0,0,0);
   for (const [id,d] of list){ const w = Math.exp(-(d-min)/5); total += w; out.r += BASE[id].r*w; out.g += BASE[id].g*w; out.b += BASE[id].b*w; }
   out.multiplyScalar(1/total);
-  const h = ground(x,z), r = Math.hypot(x,z);
+  const h = terrain(x,z), r = Math.hypot(x,z);
   if (r < 74) out.lerp(BASE.cidade, smooth(74, 50, r));
-  const slope = Math.abs(ground(x+1,z)-h) + Math.abs(ground(x,z+1)-h);
+  const slope = Math.abs(terrain(x+1,z)-h) + Math.abs(terrain(x,z+1)-h);
   out.lerp(ROCK, smooth(.45, 1.1, slope)); out.lerp(SNOW, smooth(17, 24, h));
   if (r < 56 && Math.abs(z) < 2.8) out.copy(PATH);
   else if (nearRoad(x,z)) out.lerp(PATH, .8);
@@ -193,7 +194,7 @@ export function buildWorld(){
     const g = new THREE.Group(), plan = planChunk(cx,cz), solid = [];
     const geo = new THREE.PlaneGeometry(CHUNK, CHUNK, 26, 26); geo.rotateX(-Math.PI/2); geo.translate(cx*CHUNK + CHUNK/2, 0, cz*CHUNK + CHUNK/2);
     const pos = geo.attributes.position, cols = new Float32Array(pos.count*3), col = new THREE.Color();
-    for (let i = 0; i < pos.count; i++){ const x = pos.getX(i), z = pos.getZ(i); pos.setY(i, ground(x,z)); colorAt(x,z,col); cols.set([col.r,col.g,col.b], i*3); }
+    for (let i = 0; i < pos.count; i++){ const x = pos.getX(i), z = pos.getZ(i); pos.setY(i, terrain(x,z)); colorAt(x,z,col); cols.set([col.r,col.g,col.b], i*3); }
     geo.setAttribute('color', new THREE.BufferAttribute(cols, 3)); geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, groundMat); mesh.receiveShadow = true; g.add(mesh);
     const by = {}; for (const p of plan.props){ (by[p.name] ||= []).push(p); if (p.name.startsWith('rock')){ const m = propParts(p.name); solid.push({ x:p.x, z:p.z, r:p.h*m.width/m.height*.4, top:ground(p.x,p.z) + p.h - .12 }); }
@@ -213,7 +214,7 @@ export function buildWorld(){
       const paved = (x,z) => Math.hypot(x,z) < 18 || Math.abs(z) < 3.6 && Math.abs(x) < 57 || Math.abs(x) < 3 && z > 0 && z < 56;
       const scatter = (geo, count, per, spread, tones, size) => { const im = new THREE.InstancedMesh(geo, bladeMat, count); const made = []; let cx0 = 0, cz0 = 0, tone = 0;
         for (let i = 0; i < count; i++){ if (i % per === 0){ cx0 = cx*CHUNK + plan.rand()*CHUNK; cz0 = cz*CHUNK + plan.rand()*CHUNK; tone = pick(tones); }
-          const x = cx0 + (plan.rand()-.5)*spread, z = cz0 + (plan.rand()-.5)*spread; if (paved(x,z) || nearRoad(x,z)) continue;
+          const x = cx0 + (plan.rand()-.5)*spread, z = cz0 + (plan.rand()-.5)*spread; if (paved(x,z) || nearRoad(x,z) || naCidadela(x,z)) continue;
           dummy.position.set(x, ground(x,z), z); dummy.rotation.y = plan.rand()*6.28; dummy.scale.setScalar(size*(.75 + plan.rand()*.6)); dummy.updateMatrix();
           made.push([dummy.matrix.clone(), tone, (made.length*.6180339887) % 1]); }
         // embaralha a ordem: cortando o final, a grama rareia por igual no pedaço todo
@@ -280,22 +281,21 @@ export function buildWorld(){
     if (block) city.push({ x, z, r:width*.42 });
     return g;
   }
-    one('building_castle_blue', 0, -22, 13);
-    one('building_tavern_red', -14, -12, 8, .7); one('building_church_blue', 14, -12, 8, -.7);
+    one('building_tavern_red', -19, -13, 8, .7); one('building_church_blue', 19, -13, 8, -.7);
     one('building_home_A_red', -19, 7, 6, 1.4); one('building_home_B_blue', -12, 17, 7, 2.4);
     one('building_blacksmith_blue', 13, 15, 7, -2.4); one('building_home_A_red', 20, 6, 6, -1.6);
-    const mill = one('building_windmill_red', -23, -8, 7, 1);
+    const mill = one('building_windmill_red', -32, -13, 7, 1);
     one('building_tower_A_red', 23, -9, 5, -1);
-    one('building_well_blue', -5, -5, 1.6);
+    one('building_well_blue', -13.5, 2.4, 1.6);
     // ali na praça, para experimentar o desvio e o abaixar
-    brecha(staticGroup, city, -11, 15, 0, ground, .75); barraca(staticGroup, city, 11, 15, 0, ground);
-    one('building_market_yellow', 8.5, -6.5, 5, -.8);
-    one('tent', -8.5, 7, 3.6, 2.2); one('crate_A_big', 7, 7.2, 1.5, .4); one('barrel', 8.6, 8, 1.1); one('barrel', 6, 8.8, 1.1);
-    one('weaponrack', -10.5, 3.6, 2, 1.6); one('wheelbarrow', 11, -3.5, 1.8, .9); one('flag_blue', -3.5, -11, 1, 0, false); one('flag_blue', 3.5, -11, 1, 0, false);
-    npcs.push({ id:'mercado', nome:'Mercadora Lia', x:6.4, z:-4.6, kind:'mage', color:4, label:'Abrir mercado' },
-              { id:'bau',     nome:'Guarda Bento',  x:-6.6, z:-3.4, kind:'knight', color:2, label:'Abrir o baú' },
-              { id:'roupa',   nome:'Alfaiate Nico', x:-6.8, z:5.2, kind:'barbarian', color:3, label:'Trocar visual' });
-    for (const [x,z] of [[-7.5,-7.5],[7.5,-10],[-9,-2.8],[9,3],[3.6,11],[-3.6,11],[3.6,21],[-3.6,21]]){ lamps.push({x,z}); }
+    brecha(staticGroup, city, -15, 19, 0, ground, .75); barraca(staticGroup, city, 15, 19, 0, ground);
+    one('building_market_yellow', 14.5, 1, 5, -.9);
+    one('tent', -20, 9, 3.6, 2.2); one('crate_A_big', 19, 10, 1.5, .4); one('barrel', 20.6, 10.8, 1.1); one('barrel', 18, 11.6, 1.1);
+    one('weaponrack', -20, 0, 2, 1.6); one('wheelbarrow', 20, -1, 1.8, .9);
+    npcs.push({ id:'mercado', nome:'Mercadora Lia', x:8.5, z:-5, kind:'mage', color:4, label:'Abrir mercado' },
+              { id:'bau',     nome:'Guarda Bento',  x:-8.5, z:-5, kind:'knight', color:2, label:'Abrir o baú' },
+              { id:'roupa',   nome:'Alfaiate Nico', x:-9.5, z:-17, kind:'barbarian', color:3, label:'Trocar visual' });
+    for (const [x,z] of [[-12,-1.5],[12,-1.5],[-12,-18],[12,-18],[9,16],[-9,16],[3.6,23],[-3.6,23]]){ lamps.push({x,z}); }
 
   for (const [x, z, turn, broken] of [[0,58,0,false],[58,0,Math.PI/2,true],[-58,0,Math.PI/2,false]]){
     const arch = stoneArch(broken); arch.position.set(x, ground(x,z) - .1, z); arch.rotation.y = turn; staticGroup.add(arch);
@@ -304,17 +304,17 @@ export function buildWorld(){
   const pole = new THREE.CylinderGeometry(.07,.11,2.5,8), box = new THREE.BoxGeometry(.38,.44,.38), cap = new THREE.ConeGeometry(.36,.26,4);
   const iron = lam(0x2f2a3a), light = new THREE.MeshBasicMaterial({ color:0xffd98a });
   for (const l of lamps){
-    for (const [geo, mat, y] of [[pole,iron,1.25],[box,light,2.7],[cap,iron,3.05]]){ const m = new THREE.Mesh(geo, mat); m.position.set(l.x,y,l.z); if (geo === cap) m.rotation.y = Math.PI/4; m.castShadow = true; staticGroup.add(m); }
-    const g = glow(0xffc766, 3.5); g.position.set(l.x, 2.7, l.z); staticGroup.add(g); glows.push(g); city.push({ x:l.x, z:l.z, r:.3 }); }
+    for (const [geo, mat, y] of [[pole,iron,1.25],[box,light,2.7],[cap,iron,3.05]]){ const m = new THREE.Mesh(geo, mat); m.position.set(l.x,y + ground(l.x,l.z),l.z); if (geo === cap) m.rotation.y = Math.PI/4; m.castShadow = true; staticGroup.add(m); }
+    const g = glow(0xffc766, 3.5); g.position.set(l.x, 2.7 + ground(l.x,l.z), l.z); staticGroup.add(g); glows.push(g); city.push({ x:l.x, z:l.z, r:.3 }); }
   // nuvens que acompanham o jogador
   const sky = new THREE.Group(); group.add(sky);
   for (let i = 0; i < 14; i++){ const c = one('cloud_big', (rand()-.5)*260, (rand()-.5)*260, 9, 0, false); c.position.y = 46 + rand()*10; c.traverse(o => o.castShadow = false); sky.add(c); clouds.push(c); }
   staticGroup.add(paving());
-  // a praça fica no grupo parado; o que é sólido entra na lista da cidade
-  const plaza = buildPlaza(staticGroup, city);
-  const setExtras = ({ clouds:sk = true, deco = true }) => { sky.visible = sk; plaza.setDeco(deco); refresh(); };
+  // a cidadela fica fora do grupo das casas: a caixa dela esconderia o que está em volta
+  const cidadela = buildCitadel(group, city, glows);
+  const setExtras = ({ clouds:sk = true, deco = true }) => { sky.visible = sk; cidadela.setDeco(deco); refresh(); };
   refresh();
 
   return { setDetail, setExtras, group, obstacles, lavas, npcs, glows, chunks, occlude, walls, stream, radius:WORLD-6, id:'cidade',
-    update(t, dt){ plaza.update(t); lavaMat.color.setHSL(.055 + Math.sin(t*2)*.015, 1, .55); clouds.forEach(c => { c.position.x += dt*.6; if (c.position.x > 150) c.position.x = -150; }); } };
+    update(t, dt){ cidadela.update(t); lavaMat.color.setHSL(.055 + Math.sin(t*2)*.015, 1, .55); clouds.forEach(c => { c.position.x += dt*.6; if (c.position.x > 150) c.position.x = -150; }); } };
 }
