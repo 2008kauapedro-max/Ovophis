@@ -47,10 +47,15 @@ const LEVELS = {
   media:{ pr:1.2,  shadow:1024, grass:.35, vegShadow:false, view:90,  lod:10, grassDist:32, fx:.7 },
   alta: { pr:1.5,  shadow:1024, grass:.6,  vegShadow:false, view:110, lod:24, grassDist:48, fx:1 },
   ultra:{ pr:2,    shadow:4096, grass:1,   vegShadow:true,  view:140, lod:70, grassDist:95, fx:1 },
+  // opção "PC fraco": corta o que mais pesa e deixa as texturas como estão
+  fraco:{ pr:1,    shadow:0,    grass:.12, vegShadow:false, view:70,  lod:4,  grassDist:18, fx:.35 },
 };
-const level = () => LEVELS[data.quality] ? data.quality : auto.level;
+const level = () => data.video?.weak ? 'fraco' : LEVELS[data.quality] ? data.quality : auto.level;
 const VIDEO = { scale:100, shadows:-1, view:100, viewSet:false, fov:45, camDist:100, bright:100, contrast:100, sat:100, fps:0, showFps:false, dust:true, aa:true, autoRes:true };
-const video = () => { const v = Object.assign({}, VIDEO, matchMedia('(pointer:coarse)').matches ? { aa:false } : null, data.video); if (!v.viewSet) v.view = LEVELS[level()].view; return v; };
+// userVideo = o que a pessoa escolheu (é o que se grava); video = o que vale agora
+const userVideo = () => { const v = Object.assign({}, VIDEO, matchMedia('(pointer:coarse)').matches ? { aa:false } : null, data.video); if (!v.viewSet) v.view = LEVELS[level()].view; return v; };
+const WEAK = () => ({ scale:matchMedia('(pointer:coarse)').matches ? 90 : 75, shadows:0, view:70, fps:30, aa:false, dust:false });
+const video = () => { const v = userVideo(); return v.weak ? Object.assign(v, WEAK()) : v; };
 const renderer = new THREE.WebGLRenderer({ canvas:$('game'), antialias:video().aa, powerPreference:'high-performance' });
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 const scene = new THREE.Scene(); scene.environment = Items.studio(renderer); scene.background = new THREE.Color(0x87ceeb); scene.fog = new THREE.Fog(0x87ceeb, 38, 95);
@@ -91,7 +96,7 @@ function dynRes(ms, cap){
   dynSum += ms; dynN++; dynHold -= ms; if (dynSum < 1500) return;
   const avg = dynSum/dynN, goal = 1000/(cap || 60); dynSum = dynN = 0;
   let to = dyn;
-  if (avg > goal*1.3){ to = Math.max(.65, dyn - .1); dynHold = 12000; }
+  if (avg > goal*1.3){ to = Math.max(data.video?.weak ? .85 : .65, dyn - .1); dynHold = 12000; }
   else if (avg < goal*1.12 && dynHold <= 0) to = Math.min(1, dyn + .05);
   if (to !== dyn){ dyn = to; renderer.setPixelRatio(basePR*dyn); resize(); }
 }
@@ -115,7 +120,7 @@ function setQuality(){
   scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
   resize();
 }
-function setVideo(key, value){ data.video = Object.assign(video(), { [key]:value }, key === 'view' && { viewSet:true }); save(); setQuality(); }
+function setVideo(key, value){ data.video = Object.assign(userVideo(), { [key]:value }, key === 'view' && { viewSet:true }); save(); setQuality(); }
 addEventListener('resize', resize);
 addEventListener('orientationchange', () => setTimeout(resize, 300));
 window.visualViewport?.addEventListener('resize', resize);
@@ -1087,13 +1092,18 @@ function openSettings(){
     for (const [id, nome, ic] of CFG_TABS){ const t = btn('', () => { cfgTab = id; openSettings(); }, cfgTab === id ? 'on' : ''); t.innerHTML = svg(ic); t.append(el('span', nome)); nav.append(t); }
     const set = (k, x) => { data[k] = x; save(); setQuality(); };
     if (cfgTab === 'video'){
-      b.append(choice('Qualidade', [['auto','Auto'],['baixa','Baixa'],['media','Média'],['alta','Alta'],['ultra','Ultra']], data.quality, k => { data.quality = k; if (k === 'auto') autoReset(); data.video = Object.assign(video(), { scale:100, shadows:-1, viewSet:false }); save(); setQuality(); openSettings(); }),
-        slide('Resolução (nitidez)', 'scale', 50, 200, 10), slide('Campo de visão (FOV)', 'fov', 40, 90, 1, n => n + '°'), slide('Distância de visão', 'view', 60, 160, 10),
-        slide('Distância da câmera', 'camDist', 70, 160, 5), slide('Brilho', 'bright', 60, 160, 5), slide('Contraste', 'contrast', 80, 130, 5), slide('Saturação', 'sat', 50, 160, 5),
+      const weak = !!v.weak;
+      b.append(toggle('PC fraco (roda mais leve)', weak, k => { setVideo('weak', k); dyn = 1; setQuality(); openSettings(); }));
+      if (weak) b.append(el('p', 'Menos grama, sem sombra, visão mais curta, imagem um pouco menor e 30 FPS. As texturas continuam as mesmas.'));
+      else b.append(choice('Qualidade', [['auto','Auto'],['baixa','Baixa'],['media','Média'],['alta','Alta'],['ultra','Ultra']], data.quality, k => { data.quality = k; if (k === 'auto') autoReset(); data.video = Object.assign(userVideo(), { scale:100, shadows:-1, viewSet:false }); save(); setQuality(); openSettings(); }),
+        slide('Resolução (nitidez)', 'scale', 50, 200, 10), slide('Distância de visão', 'view', 60, 160, 10),
         choice('Sombras', [[-1,'Auto'],[0,'Sem'],[1024,'Média'],[2048,'Alta'],[4096,'Ultra']], v.shadows, k => setVideo('shadows', k)),
         choice('Limite de quadros', [[30,'30'],[60,'60'],[0,'Sem limite']], v.fps, k => setVideo('fps', k)),
-        toggle('Mostrar FPS', v.showFps, k => setVideo('showFps', k)), toggle('Resolução automática', v.autoRes, k => setVideo('autoRes', k)), toggle('Painel de desenvolvedor', !!data.dev, k => set('dev', k)), toggle('Poeira dos passos', v.dust, k => setVideo('dust', k)),
-        toggle('Tremor da tela', data.shake, k => set('shake', k)), toggle('Suavizar serrilhado (vale ao reabrir o jogo)', v.aa, k => setVideo('aa', k)));
+        toggle('Poeira dos passos', v.dust, k => setVideo('dust', k)), toggle('Suavizar serrilhado (vale ao reabrir o jogo)', v.aa, k => setVideo('aa', k)));
+      b.append(slide('Campo de visão (FOV)', 'fov', 40, 90, 1, n => n + '°'),
+        slide('Distância da câmera', 'camDist', 70, 160, 5), slide('Brilho', 'bright', 60, 160, 5), slide('Contraste', 'contrast', 80, 130, 5), slide('Saturação', 'sat', 50, 160, 5),
+        toggle('Mostrar FPS', v.showFps, k => setVideo('showFps', k)), toggle('Resolução automática', v.autoRes, k => setVideo('autoRes', k)), toggle('Painel de desenvolvedor', !!data.dev, k => set('dev', k)),
+        toggle('Tremor da tela', data.shake, k => set('shake', k)));
       if (document.documentElement.requestFullscreen) b.append(btn('Tela cheia', () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()));
       b.append(btn('Restaurar vídeo padrão', () => { data.video = null; data.quality = 'auto'; autoReset(); save(); setQuality(); openSettings(); }));
     } else if (cfgTab === 'audio'){
@@ -1667,8 +1677,9 @@ function updatePlay(dt, t){
     if (d > 10 && !inView(e.x, e.z, e.h)){ e.group.visible = false; continue; }
     shade(e, d < 26 + e.h);
     // longe: anima um quadro sim, um não
-    if (d > 32 && (e.odd = !e.odd)) continue;
-    if (e.hero){ e.hero.move(moving); e.hero.update(d > 32 ? dt*2 : dt); } else e.anim.update(t, moving, e.wind);
+    const slowAt = data.video?.weak ? 16 : 32;
+    if (d > slowAt && (e.odd = !e.odd)) continue;
+    if (e.hero){ e.hero.move(moving); e.hero.update(d > slowAt ? dt*2 : dt); } else e.anim.update(t, moving, e.wind);
   }
 
   for (const d of drops.slice()){
@@ -1804,7 +1815,7 @@ function frame(now){
   const cap = video().fps; if (cap && now - last < 1000/cap - 2) return requestAnimationFrame(frame);
   fpsN++; if (now - fpsT > 500){ $('fps').textContent = Math.round(fpsN*1000/(now - fpsT)) + ' FPS'; fpsN = 0; fpsT = now; }
   const ms = now - last;
-  if (data.quality === 'auto' && mode === 'play' && !document.hidden && autoFrame(ms, video().fps)){ setQuality(); toast(`Qualidade automática: ${({ baixa:'Baixa', media:'Média', alta:'Alta' })[auto.level]}`); }
+  if (data.quality === 'auto' && !data.video?.weak && mode === 'play' && !document.hidden && autoFrame(ms, video().fps)){ setQuality(); toast(`Qualidade automática: ${({ baixa:'Baixa', media:'Média', alta:'Alta' })[auto.level]}`); }
   if (mode === 'play' && !document.hidden && video().autoRes) dynRes(ms, video().fps);
   if (!renderer.shadowMap.autoUpdate && (odd = !odd)) renderer.shadowMap.needsUpdate = true;
   const dt = Math.min(.05, Math.max(0, (now-last)/1000)); last = now; clockT += dt;
