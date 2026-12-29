@@ -17,15 +17,20 @@ const buffers = {}, last = {}, loops = {};
 function start(){
   if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
   try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
-  master = ctx.createDynamicsCompressor(); master.threshold.value = -9; master.ratio.value = 6; master.knee.value = 6; master.release.value = .15;   // só segura o pico: o grave e o impacto passam
-  master.connect(ctx.destination);
+  // limitador: muitos sons juntos não estouram. A saída fica baixa porque o compressor do navegador aumenta o ganho sozinho.
+  master = ctx.createGain(); master.gain.value = .55;
+  const limite = ctx.createDynamicsCompressor(); limite.threshold.value = -14; limite.knee.value = 4; limite.ratio.value = 20; limite.attack.value = .002; limite.release.value = .2;
+  const saida = ctx.createGain(); saida.gain.value = .6;
+  master.connect(limite).connect(saida).connect(ctx.destination);
   for (const n of NAMES) fetch(`assets/s/${n}.mp3`).then(r => r.arrayBuffer()).then(a => ctx.decodeAudioData(a)).then(b => buffers[n] = b).catch(() => {});
 }
 for (const t of ['pointerdown','keydown','touchend']) addEventListener(t, start, { capture:true, passive:true });
 
 // cada som pertence a um grupo com volume próprio
 const GROUPS = { passos:/^(step|jump|land|dodge)/, monstros:/^(roar|growl|d(squish|beast|undead|rock|boss))/, dano:/^(hurt|block)/, golpes:/^(swing|hit|crit|cast|boom|snake|skill)/, ambiente:/^(wind|owl|howl)/ };
-const level = name => (data.vol ?? 1)*(data.vols?.[Object.keys(GROUPS).find(g => GROUPS[g].test(name)) || 'menus'] ?? 1);
+// o ouvido não é linear: ao quadrado, metade no controle soa como metade
+const geral = () => (data.vol ?? 1)**2;
+const level = name => geral()*(data.vols?.[Object.keys(GROUPS).find(g => GROUPS[g].test(name)) || 'menus'] ?? 1);
 function source(name, vol){
   const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buffers[name]; g.gain.value = vol; s.connect(g).connect(master); return { s, g };
 }
@@ -63,7 +68,7 @@ export function petSound(kind, what, vol = 1, gap = 0){
 // fanfarra de subir de nível: um arpejo de sininhos; a grande (evolução) tem mais notas e um acorde no fim
 export function fanfare(big){
   if (!data.sound || !ctx) return;
-  const now = ctx.currentTime, vol = .16*(data.vol ?? 1)*(data.vols?.menus ?? 1); if (vol < .004) return;
+  const now = ctx.currentTime, vol = .16*geral()*(data.vols?.menus ?? 1); if (vol < .004) return;
   const note = (freq, at, len, v = 1, type = 'triangle') => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.value = freq;
     g.gain.setValueAtTime(0, now + at); g.gain.linearRampToValueAtTime(vol*v, now + at + .015); g.gain.exponentialRampToValueAtTime(.0005, now + at + len); o.connect(g).connect(master); o.start(now + at); o.stop(now + at + len + .05); };
   const run = big ? [523, 659, 784, 1047, 1319, 1568] : [659, 784, 1047, 1319];

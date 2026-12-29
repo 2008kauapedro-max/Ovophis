@@ -1,5 +1,6 @@
 // Brechas estreitas (passa de lado) e lugares baixos (passa abaixado).
 import * as THREE from 'three';
+import { perto } from './colisao.js';
 
 const lam = c => new THREE.MeshLambertMaterial({ color:c, flatShading:true });
 const bark = lam(0x4a3424), wood = lam(0x8a5c34), cloth = lam(0xc0392b), cloth2 = lam(0xf0e2c0), leaf = lam(0x2f5a2c);
@@ -35,10 +36,12 @@ export function barraca(g, solid, x, z, a, ground, height = 1.45){
   for (const u of [-.8, 0, .8]) for (const v of [-.6, .6]){ const [px, pz] = at(u, v); solid.push({ x:px, z:pz, r:.75, ghost:true, low:height }); }
 }
 // o que está em volta do boneco: espremido dos dois lados, encostando em um lado ou embaixo de algo
-export function sentir(obstacles, x, z, dir, air){
+export function sentir(obstacles, x, z, dir, air, pes){
   const fx = Math.sin(dir), fz = Math.cos(dir);
   let left = 9, right = 9, duck = false;
-  for (const o of obstacles){
+  for (let o of obstacles){
+    if (o.top !== undefined && pes > o.top - .9) continue;   // em cima ou quase: não encolhe
+    if (o.box){ const q = perto(o, x, z); if (q[2] > 1.7) continue; o = { x:q[0], z:q[1], r:.3 }; }
     const dx = o.x - x, dz = o.z - z, m = o.r + 1.7; if (dx*dx + dz*dz > m*m) continue;
     if (o.low){ for (const ahead of [0, .55]) if (Math.hypot(dx - fx*ahead, dz - fz*ahead) < o.r + .2) duck = true; continue; }
     if (o.ghost || o.r < .25 || air > .3) continue;

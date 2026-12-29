@@ -8,11 +8,12 @@ import { PARTS, SKINS, HAIRS, part, copy, fromOld, random } from './look.js';
 import { WORLD, planChunk, buildWorld, AREAS, glow, ground, biomeAt, ZONES, zoneAt } from './world.js';
 import { floorH, solido, camLimite, noSalao } from './cidadela.js';
 import { loadMonsters, makeModel } from './models.js';
+import { empurra, apoio, beirada } from './colisao.js';
 import { reveal, drawMini, drawFull, vistaDe, icone } from './map.js';
 import { Hero, makeDust, makeSlime, makeEgg } from './actors.js';
 import { Snake, STAGES, stageOf, levelOf } from './snake.js';
 import { makePet, PETS, BORN, drawPet } from './pet.js';
-import { DUNGEONS, buildPortals, buildChests } from './dungeons.js';
+import { DUNGEONS, CHESTS, buildPortals, buildChests } from './dungeons.js';
 import './noemoji.js';
 import { svg } from './icons.js';
 import { makeHero } from './heroi.js';
@@ -405,7 +406,7 @@ const stream = budget => area.stream(P.pos.x, P.pos.z, yaw, budget, spawnChunk, 
 // coloca o jogador em um ponto do mundo (começo do jogo e volta para a cidade)
 function place(x, z, face = Math.PI){
   if (!x && !z) pitch = .09;   // nascendo na cidadela: olha reto para o ovo e o castelo
-  P.vx = P.vz = P.kx = P.kz = P.y = P.vy = 0; trauma = freeze = 0; P.slam = false; P.comboT = 0; P.heal = 0; P.potCd = 0; P.atkCd = 0; P.hitQueue = []; P.land = null; P.sta = 100; P.tired = false; P.runOn = false; P.riding = false; P.dj = false; resetSkills(); blockHold = false; duel = null;
+  P.vx = P.vz = P.kx = P.kz = P.y = P.vy = P.sup = 0; P.climb = null; trauma = freeze = 0; P.slam = false; P.comboT = 0; P.heal = 0; P.potCd = 0; P.atkCd = 0; P.hitQueue = []; P.land = null; P.sta = 100; P.tired = false; P.runOn = false; P.riding = false; P.dj = false; resetSkills(); blockHold = false; duel = null;
   shots.forEach(o => toss(o.obj)); shots = []; drops.forEach(d => toss(d.obj)); drops = [];
   enemies.filter(e => e.type === 'rival').forEach(removeEnemy); enemies = enemies.filter(e => e.type !== 'rival');
   P.pos.set(x,0,z); P.face = yaw = face; stream(99);
@@ -424,7 +425,9 @@ function loadWorld(){
     npcActors.push({ ...n, use:n.label, hero:h, group:g, label:makeLabel(n.dono || n.nome, false, '#ffd666') }); }
   const h = new Hero('barbarian', 5, 1.75); h.group.position.set(-4.5, ground(-4.5,70), 70); h.group.rotation.y = 1.2; scene.add(h.group);
   npcActors.push({ id:'rival', x:-4.5, z:70, hero:h, group:h.group, label:makeLabel('Caio · ovo dourado', false, '#ff9d5c'), use:'Desafiar (PvP)' });
-  buildPortals(area.group, area.obstacles); chests = buildChests(area.group);
+  // portais e baús entram na lista fixa: a outra é refeita a cada pedaço de mundo carregado
+  buildPortals(area.group, area.fixos); chests = buildChests(area.group);
+  for (const [x, z] of CHESTS) area.fixos.push({ x, z, r:.7, top:ground(x,z) + .9 }); area.refresh();
   for (const d of DUNGEONS) npcActors.push({ id:'dg', d, x:d.x, z:d.z, group:d.group, top:5.2, label:makeLabel(`${d.nome} · Nv ${d.lv}`, false, '#8fe0ff'), use:'Entrar na masmorra' });
   npcActors.forEach(n => n.group.visible = false);
 }
@@ -634,7 +637,7 @@ function arrowGeometry(){
 function shoot(e, dmg, fast){
   if (e) P.face = Math.atan2(e.x-P.pos.x, e.z-P.pos.z); else if (!touch) P.face = yaw;
   const wait = .8/fast; P.atkCd = P.atkMax = wait; hero.act('Idle', .5, 1); hero.drawT = .42;
-  setTimeout(() => { if (hero.dead || mode !== 'play') return; const y = ground(P.pos.x,P.pos.z) + P.y + 1.3;
+  setTimeout(() => { if (hero.dead || mode !== 'play') return; const y = ground(P.pos.x,P.pos.z) + (P.sup || 0) + P.y + 1.3;
     // flecha numa malha só (um desenho por flecha, mesmo com o leque)
     const obj = new THREE.Mesh(shared('arrowAll', arrowGeometry), arrowMat);
     obj.position.set(P.pos.x + Math.sin(P.face)*.7, y, P.pos.z + Math.cos(P.face)*.7); obj.rotation.y = P.face; scene.add(obj);
@@ -748,10 +751,12 @@ function updateShots(dt){
   }
 }
 function jump(){
+  if (P.climb) return dropClimb();   // pular de novo solta a parede
+  if (mode === 'play' && canAct() && !P.riding && !P.prone && tryClimb()) return;
   if (!canAct() || P.dodge > 0) return;
   if (P.riding){ if (P.flying) return; if (snake?.saddle) return takeOff(); if (P.y > 0) return; P.vy = 9; P.y = .01; dust.puff(P.pos.x, P.pos.z, 8, .7); return play('jump', .5); }
   if (P.y > 0){ if (P.dj || P.slam) return; P.dj = true; P.vy = 9; hero.jump(); hero.flip(.42);
-    const y = ground(P.pos.x,P.pos.z) + P.y; dome(P.pos.x, y, P.pos.z, 1.5, 0x9fd8ff); sparks(P.pos.x, y + .2, P.pos.z, 8, 0x9fd8ff); return play('jump', .5, 1.35); }
+    const y = ground(P.pos.x,P.pos.z) + (P.sup || 0) + P.y; dome(P.pos.x, y, P.pos.z, 1.5, 0x9fd8ff); sparks(P.pos.x, y + .2, P.pos.z, 8, 0x9fd8ff); return play('jump', .5, 1.35); }
   setCrouch(false); setProne(false); P.vy = 8.4; P.y = .01; hero.jump(); dust.puff(P.pos.x, P.pos.z, 4, .35); play('jump', .4);
 }
 let trail = null; const TB = new THREE.Vector3(), TT = new THREE.Vector3();
@@ -765,7 +770,7 @@ function dodge(){
   P.face = kind === 'f' ? dir : yaw; P.dashDir = dir; P.dashKind = kind; P.dashSide = kind === 's' ? (rel < 0 ? 1 : -1) : 0;
   P.dodgeCd = DASH_CD; P.dodge = DASH_TIME; P.invul = .45; P.atkCd = Math.min(P.atkCd, .15);
   hero.atk = null; hero.act(kind === 'b' ? 'Jump_Idle' : 'Running_A', DASH_TIME, 1); hero.dodge(kind, DASH_TIME);
-  burst(P.pos.x, ground(P.pos.x,P.pos.z) + P.y + .9, P.pos.z, dir, 1.5); dust.puff(P.pos.x, P.pos.z, 6, .5); play('dodge', .7);
+  burst(P.pos.x, ground(P.pos.x,P.pos.z) + (P.sup || 0) + P.y + .9, P.pos.z, dir, 1.5); dust.puff(P.pos.x, P.pos.z, 6, .5); play('dodge', .7);
   petDash = { t:0, done:false };
 }
 // o pet se encolhe, e dispara atrás do dono
@@ -957,7 +962,7 @@ function hurtPlayer(dmg, from){
   dmg = B.damageTaken(dmg, stats().df, from?.lv ?? lvl(), { melee:!!from && !!B.CAT[category()].melee, block, potion:buff('shield') });
   shake(from?.boss ? .6 : .32);
   P.hurtAt = Date.now();
-  P.hp -= dmg; hitFlash(P.pos.x, ground(P.pos.x,P.pos.z) + P.y + 1.1, P.pos.z, 0xff2a2a, .6); float(P.pos.x, 2.2, P.pos.z, '-' + B.short(dmg), '#ff5d6e'); play('hurt', .8);
+  P.hp -= dmg; hitFlash(P.pos.x, ground(P.pos.x,P.pos.z) + (P.sup || 0) + P.y + 1.1, P.pos.z, 0xff2a2a, .6); float(P.pos.x, 2.2, P.pos.z, '-' + B.short(dmg), '#ff5d6e'); play('hurt', .8);
   $('hurt').style.opacity = .7; setTimeout(() => $('hurt').style.opacity = 0, 180); P.invul = .25;
   if (P.hp > 0) return;
   P.hp = 0; P.heal = 0; setCrouch(false); setProne(false); pet.fight = false; pet.target = null;
@@ -1004,11 +1009,17 @@ function endDuel(win){
 }
 
 /* ---------- janelas ---------- */
+// quando o próprio jogo solta o mouse (menu, tutorial, tecla), não é o Esc: não abre as configurações
+let soltando = false, mouseLivre = false;
+function soltarMouse(){ if (document.pointerLockElement){ soltando = true; document.exitPointerLock(); } }
+function prenderMouse(){ if (touch || data.mouseSolto || mouseLivre || document.pointerLockElement) return; try { $('game').requestPointerLock()?.catch?.(() => {}); } catch (x) {} }
+function toggleMouse(){ if (document.pointerLockElement){ mouseLivre = true; soltarMouse(); toast('Mouse solto. Aperte de novo para voltar.'); } else { mouseLivre = false; prenderMouse(); } }
+function menuKey(){ const typing = document.activeElement?.id === 'c-in'; closeChat(); if (hero?.dead) return; if (!$('modal').classList.contains('hidden')) closeModal(); else if (!typing && mode === 'play') openSettings(); }
 const el = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
 const btn = (text, fn, cls) => { const b = el('button', text, cls); b.onclick = () => { play('click', .4); fn(); }; return b; };
 function openModal(title, fill, locked, wide){
   $('modal').classList.toggle('wide', !!wide); $('modal').classList.remove('rpg', 'mapa');
-  clearTimeout(arc.timer); arc.timer = 0; if (arc.open) closeArc(); keys.clear(); resetJoy(); blockHold = false; waiting = null; social_open = false; if (document.pointerLockElement) document.exitPointerLock();
+  clearTimeout(arc.timer); arc.timer = 0; if (arc.open) closeArc(); keys.clear(); resetJoy(); blockHold = false; waiting = null; social_open = false; soltarMouse();
   const same = $('m-title').textContent === title && !$('modal').classList.contains('hidden'), at0 = same ? $('m-body').scrollTop : 0;
   $('m-title').textContent = title; $('m-body').replaceChildren(); fill($('m-body')); $('m-body').scrollTop = at0;
   $('m-close').classList.toggle('hidden', !!locked); $('modal').classList.remove('hidden');
@@ -1052,7 +1063,7 @@ const COLORABLE = ['torso','legs','boots'];
 let edit = null;   // { tab, done, spin }
 function openEditor(done){
   edit = { tab:'torso', done, spin:.35, back:mode };
-  keys.clear(); resetJoy(); blockHold = false; if (document.pointerLockElement) document.exitPointerLock();
+  keys.clear(); resetJoy(); blockHold = false; soltarMouse();
   if (mode === 'play'){ closeModal(); mode = 'edit'; hero.lean(0,0,1); $('hud').classList.add('hidden'); } else mode = 'edit';
   $('start').classList.add('hidden'); $('editor').classList.remove('hidden'); $('labels').style.display = 'none';
   if (edit.back === 'play'){ hero.group.position.set(0, ground(0,-4.5), -4.5); snake.group.visible = false; }   // na praça alta, com o castelo ao fundo
@@ -1150,7 +1161,9 @@ function openSettings(){
       if (touch) b.append(choice('Analógico', [['fixo','Fixo no lugar'],['livre','Onde tocar']], data.joyMode, k => { data.joyMode = k; save(); applyHud(); }));
       b.append(btn('Mover e redimensionar os botões (HUD)', () => { closeModal(); keys.clear(); resetJoy(); startEdit(); }, 'primary'), btn('Mesclar botões', () => openMerge()));
       if (!touch){
-        b.append(el('p','Clique na tecla e aperte a nova (pode ser o Tab). Esc solta o mouse e abre as configurações.','note'));
+        b.append(choice('Tecla do menu', [['Escape','Esc'],['CapsLock','Caps Lock']], data.menuKey || 'Escape', k => { data.menuKey = k; save(); openSettings(); }),
+          toggle('Mouse sempre solto (segure e arraste para olhar)', !!data.mouseSolto, k => { set('mouseSolto', k); if (k) soltarMouse(); }));
+        b.append(el('p', `Clique na tecla e aperte a nova (pode ser o Tab). ${keyName(KEYS.mouse)} solta o mouse sem pausar o jogo. ${data.menuKey === 'CapsLock' ? 'Caps Lock abre o menu; o Esc só solta o mouse.' : 'Esc solta o mouse e abre o menu.'}`, 'note'));
         for (const [id, nome] of ACTIONS){ const r = el('div', undefined, 'item'), k = btn(waiting === id ? 'Aperte…' : keyName(KEYS[id]), () => { setTimeout(() => { waiting = id; k.textContent = 'Aperte…'; }, 0); }); r.append(el('span', nome), k); b.append(r); }
         b.append(btn('Voltar controles ao padrão', () => { for (const x of ACTIONS) KEYS[x[0]] = x[2]; data.keys = KEYS; save(); openSettings(); }));
       }
@@ -1199,7 +1212,7 @@ function resetJoy(){ joy.x = joy.y = 0; joy.id = null; $('knob').style.transform
 // cada ação tem uma tecla (ou botão do mouse) que dá para trocar nas opções
 const ACTIONS = [['up','Andar para frente','KeyW'], ['down','Andar para trás','KeyS'], ['left','Andar para a esquerda','KeyA'], ['right','Andar para a direita','KeyD'],
   ['attack','Atacar (ou clique esquerdo)','KeyF'], ['crouch','Agachar','Space'], ['prone','Deitar e rastejar','KeyZ'], ['block','Defender','Mouse2'], ['jump','Pular','KeyC'], ['dodge','Esquivar (segure para correr)','ShiftLeft'], ['mount','Montar / descer do pet','KeyG'],
-  ['skill','Pet: atacar / voltar','KeyR'], ['potion','Usar poção','KeyQ'], ['use','Interagir / coletar','KeyE'], ['bag','Mochila','Tab'], ['map','Mapa','KeyM'],
+  ['skill','Pet: atacar / voltar','KeyR'], ['potion','Usar poção','KeyQ'], ['use','Interagir / coletar','KeyE'], ['mouse','Soltar / prender o mouse','AltLeft'], ['bag','Mochila','Tab'], ['map','Mapa','KeyM'],
   ...Array.from({ length:BAR_SIZE }, (_, i) => ['sk' + (i+1), 'Barra: espaço ' + (i+1), 'Digit' + (i+1)])];
 if (data.keysV !== 4){ data.keys = null; data.keysV = 4; }   // controles novos
 const KEYS = Object.assign(Object.fromEntries(ACTIONS.map(a => [a[0], a[2]])), data.keys);
@@ -1259,6 +1272,7 @@ function start(a){
   if (a === 'prone') return setProne(!P.prone);
   if (a === 'dodge') keys.add('sprint');
   if (a === 'run'){ P.runOn = !P.runOn; return; }
+  if (a === 'mouse') return toggleMouse();
   ({ mount:toggleMount, attack, jump, dodge, skill:petCommand, potion:potDown, use, bag:() => mode === 'play' && canAct() && openBag(), map:() => mode === 'play' && canAct() && openMap() })[a]?.();
 }
 function stop(a){ if (a.startsWith('combo:')) return comboOf(a)?.acts.forEach(stop); if (a === 'potion') potUp(); keys.delete(a); if (a === 'dodge') keys.delete('sprint'); if (a === 'block') blockHold = false; if (a === 'crouch') setCrouch(false); }
@@ -1266,13 +1280,13 @@ addEventListener('keydown', e => {
   if (waiting){ e.preventDefault(); if (!e.repeat) bind(code(e)); return; }
   if (e.target.tagName === 'INPUT' && e.target.type !== 'range' || isEditing()) return;
   if (e.code === 'Tab') e.preventDefault();
-  if (e.code === 'Enter' && mode === 'play' && (canAct() || hero?.dead && $('modal').classList.contains('hidden')) && !e.repeat && e.target.tagName !== 'BUTTON'){ e.preventDefault(); keys.clear(); if (document.pointerLockElement) document.exitPointerLock(); openChat(); $('c-in').focus(); return; }
+  if (e.code === 'Enter' && mode === 'play' && (canAct() || hero?.dead && $('modal').classList.contains('hidden')) && !e.repeat && e.target.tagName !== 'BUTTON'){ e.preventDefault(); keys.clear(); soltarMouse(); openChat(); $('c-in').focus(); return; }
+  if (e.code === 'CapsLock' && data.menuKey === 'CapsLock'){ e.preventDefault(); if (!e.repeat) menuKey(); return; }
   if (e.code === 'Escape'){
     if (performance.now() - escAt < 400 || e.repeat) return;
-    const typing = document.activeElement?.id === 'c-in'; closeChat();
-    if (hero?.dead) return;
-    if (!$('modal').classList.contains('hidden')) closeModal(); else if (!typing && mode === 'play') openSettings();
-    return;
+    // com o Caps Lock no menu, o Esc só fecha a janela aberta
+    if (data.menuKey === 'CapsLock'){ closeChat(); if (!hero?.dead && !$('modal').classList.contains('hidden')) closeModal(); return; }
+    menuKey(); return;
   }
   const c = code(e);
   if (mode === 'play' && P.riding && snake?.saddle && canAct() && (c === 'Space' || c === 'ShiftLeft')){ e.preventDefault(); if (c === 'ShiftLeft') lift.down = true; else { lift.up = true; if (!P.flying) takeOff(); } return; }
@@ -1285,17 +1299,21 @@ addEventListener('mousedown', e => {
   if (waiting){ e.preventDefault(); e.stopPropagation(); bind('Mouse' + e.button); return; }
   if (e.target !== $('game') || isEditing() || mode !== 'play' || touch) return;
   e.preventDefault(); if (!canAct()) return;
-  if (document.pointerLockElement !== $('game')){ try { $('game').requestPointerLock()?.catch?.(() => {}); } catch (x) {} }
+  prenderMouse();
   const a = actionOf('Mouse' + e.button); if (a) start(a);
 }, true);
+// no Mac o Caps Lock avisa "apertou" ao ligar e "soltou" ao desligar
+if (/Mac/.test(navigator.platform)) addEventListener('keyup', e => { if (e.code === 'CapsLock' && data.menuKey === 'CapsLock') menuKey(); });
+addEventListener('keyup', e => { if (actionOf(code(e)) === 'mouse') e.preventDefault(); });
 addEventListener('mouseup', e => { const a = actionOf('Mouse' + e.button); if (a) stop(a); });
 const free = () => mode === 'play' && $('modal').classList.contains('hidden') && !isEditing();
 let escAt = -1000, locked = false;
 document.addEventListener('pointerlockchange', () => {
   const had = locked; locked = !!document.pointerLockElement;
+  const foiOJogo = soltando; soltando = false;
   if (locked && !free()){ document.exitPointerLock(); keys.clear(); blockHold = false; }
   // o navegador usa o Esc para soltar o mouse: aproveita e abre as configurações
-  else if (had && !locked && free() && !hero.dead && document.activeElement?.id !== 'c-in'){ escAt = performance.now(); keys.clear(); blockHold = false; openSettings(); }
+  else if (had && !locked && !foiOJogo && data.menuKey !== 'CapsLock' && free() && !hero.dead && document.activeElement?.id !== 'c-in'){ escAt = performance.now(); keys.clear(); blockHold = false; openSettings(); }
 });
 const sensOf = axis => data['sens' + axis] ?? data.sens ?? 1;
 function turnCamera(dx, dy, k){ yaw -= dx*k*sensOf('X'); pitch = THREE.MathUtils.clamp(pitch + (data.invertY ? -dy : dy)*k*sensOf('Y')*.8, .06, 1.15); }
@@ -1555,11 +1573,7 @@ $('b-online').addEventListener('click', () => { if (!isEditing() && canAct()) op
 /* ---------- atualização ---------- */
 // empurra para fora de tudo que é sólido; "pes" é a altura dos pés (acima do topo da pedra, passa)
 function unstick(p, r, pes){
-  for (const o of area.obstacles){
-    if (o.ghost || pes !== undefined && o.top !== undefined && pes > o.top - .2) continue;
-    const dx = p.x-o.x, dz = p.z-o.z, m = o.r + r, q = dx*dx + dz*dz;
-    if (q < m*m){ const d = Math.sqrt(q) || .001; p.x = o.x + (dx || .001)/d*m; p.z = o.z + dz/d*m; }
-  }
+  for (const o of area.obstacles) empurra(o, p, r, pes);
   const d = Math.hypot(p.x,p.z); if (d > area.radius){ p.x *= area.radius/d; p.z *= area.radius/d; }
 }
 // passo do monstro: se travar numa árvore ou pedra, contorna por um lado em vez de ficar tremendo
@@ -1570,6 +1584,48 @@ function stride(e, dir, speed, dt){
   if (e.stuck > .25){ e.stuck = 0; e.hand = e.around > 0 ? -e.hand : e.hand || (Math.random() < .5 ? 1 : -1); e.around = .9; }
   e.face = dir;
 }
+// ---------- escalada e parkour ----------
+const feetY = () => ground(P.pos.x, P.pos.z) + (P.sup || 0) + P.y;
+function standOn(){
+  if (P.climb) return;
+  if (P.flying || P.riding){ if (P.sup){ P.y += P.sup; P.sup = 0; } return; }
+  const chao = ground(P.pos.x, P.pos.z), sup = apoio(area.obstacles, P.pos.x, P.pos.z, feetY(), chao) - chao, d = sup - (P.sup || 0);
+  if (d === 0) return;
+  P.sup = sup;
+  if (P.y > 0 || d < -.3){ if (d < 0 && P.y === 0){ P.vy = 0; hero.jump(); } P.y = Math.max(0, P.y - d); if (P.y === 0 && d > 0){ P.vy = 0; P.dj = false; hero.land(); } }
+}
+function tryClimb(){
+  if (P.tired) return false;
+  const face = P.mx || P.mz ? Math.atan2(P.mx, P.mz) : P.face;
+  const b = beirada(area.obstacles, P.pos.x, P.pos.z, face, feetY(), ground);
+  if (!b) return false;
+  setCrouch(false); P.face = face; P.vx = P.vz = P.kx = P.kz = P.vy = 0; P.y = feetY() - ground(P.pos.x, P.pos.z); P.sup = 0;
+  P.climb = { ...b, fase:b.sobe > 2.3 ? 'parede' : 'borda', t:0, from:null, dist:0 };
+  hero.land(); hero.air = false; play('jump', .4);
+  return true;
+}
+function dropClimb(){ const c = P.climb; if (!c) return; P.climb = null; hero.climb = null; P.vy = 0; P.y = Math.max(.01, P.y); walk(P.pos, -Math.sin(P.face)*.35, -Math.cos(P.face)*.35, .45, feetY()); hero.jump(); }
+function climbing(dt, moving, mx, mz){
+  const c = P.climb;
+  if (hero.dead) return dropClimb();
+  if (c.fase === 'parede'){
+    // sobe sozinho; puxar para trás ou acabar o fôlego solta
+    if (moving && mx*Math.sin(P.face) + mz*Math.cos(P.face) < -.5) return dropClimb();
+    P.sta = Math.max(0, P.sta - 13*dt); P.staWait = .9; staminaBar(true);
+    if (!P.sta){ P.tired = true; float(P.pos.x, 2.4, P.pos.z, 'Sem fôlego!', '#ff9a6e'); return dropClimb(); }
+    const v = 2.3*dt; P.y += v; c.dist += v; hero.climb = { fase:'parede', t:c.dist };
+    if (feetY() >= c.top - 1.55){ c.fase = 'borda'; c.t = 0; c.from = null; }
+  } else {
+    c.from ||= { x:P.pos.x, z:P.pos.z, y:feetY() };
+    const dur = Math.max(.42, Math.min(.85, (c.top - c.from.y)*.36)); c.t += dt; const k = Math.min(1, c.t/dur);
+    // primeiro sobe rente à parede, depois passa o corpo para cima
+    const up = Math.min(1, k/.7), fw = Math.max(0, (k - .45)/.55), e = up*up*(3 - 2*up);
+    P.pos.x = c.from.x + (c.x - c.from.x)*fw; P.pos.z = c.from.z + (c.z - c.from.z)*fw;
+    P.y = c.from.y + (c.top + .05 - c.from.y)*e - ground(P.pos.x, P.pos.z);
+    hero.climb = { fase:'borda', t:k };
+    if (k >= 1){ P.pos.x = c.x; P.pos.z = c.z; P.sup = Math.max(0, c.top - ground(c.x, c.z)); P.y = 0; P.climb = null; hero.climb = null; P.dj = false; play('land', .3); dust.puff(c.x, c.z, 4, .3); }
+  }
+}
 function walk(p, dx, dz, r, pes){
   const n = Math.max(1, Math.ceil(Math.hypot(dx,dz)/.25));
   for (let i = 0; i < n; i++){
@@ -1577,9 +1633,9 @@ function walk(p, dx, dz, r, pes){
     // paredes e balcões do castelo (voando por cima do telhado, passa)
     if (solido(p.x, p.z, r) && !(p === P.pos && P.y > 11)){ if (!solido(p.x, az, r)) p.z = az; else if (!solido(ax, p.z, r)) p.x = ax; else if (!solido(ax, az, r)){ p.x = ax; p.z = az; } }
     // muro da cidadela: não sobe nem cai de um degrau alto (pulando ou voando, desce)
-    const ar = p === P.pos ? P.y : 0, f0 = floorH(ax, az), bloqueia = f => f - f0 > ar + .55 || f0 - f > .55 && ar <= 0;
+    const ar = p === P.pos ? P.y + (P.sup || 0) : 0, f0 = floorH(ax, az), bloqueia = f => f - f0 > ar + .55 || f0 - f > .55 && ar <= 0;
     if (bloqueia(floorH(p.x, p.z))){ if (!bloqueia(floorH(p.x, az))) p.z = az; else if (!bloqueia(floorH(ax, p.z))) p.x = ax; else { p.x = ax; p.z = az; } }
-    if (ar > 0) P.y = Math.max(.01, P.y + f0 - floorH(p.x, p.z));
+    if (p === P.pos && P.y > 0) P.y = Math.max(.01, P.y + f0 - floorH(p.x, p.z));
   }
 }
 // longe demais, ou atrás da câmera: não precisa desenhar
@@ -1620,7 +1676,7 @@ function bossShot(e, dt, chase){
 function updatePlay(dt, t){
   statsMemo = null;
   const paused = isEditing() || !$('modal').classList.contains('hidden');
-  social.update(dt, t, { x:P.pos.x, z:P.pos.z, y:P.y, face:P.face, speed:paused || hero.dead ? 0 : Math.hypot(P.vx,P.vz), guard:!!P.blocking && !paused, dead:hero.dead, lv:lvl(), stage:stageOf(petXp()), afk:paused, pose:P.prone ? 2 : P.crouch ? 1 : 0 });
+  social.update(dt, t, { x:P.pos.x, z:P.pos.z, y:P.y + (P.sup || 0), face:P.face, speed:paused || hero.dead ? 0 : Math.hypot(P.vx,P.vz), guard:!!P.blocking && !paused, dead:hero.dead, lv:lvl(), stage:stageOf(petXp()), afk:paused, pose:P.prone ? 2 : P.crouch ? 1 : 0 });
   $('afk').classList.toggle('hidden', !paused || isEditing());
   if (paused){ P.vx = P.vz = 0; blockHold = false; hero.move(0); hero.update(hero.dead ? dt : dt*.4); npcActors.forEach(n => n.hero?.update(dt)); return; }
   for (const k in P.buff || {}) P.buff[k] -= dt;
@@ -1636,7 +1692,7 @@ function updatePlay(dt, t){
   const moving = !hero.dead && !cine && len > .12;
   P.mx = moving ? mx : 0; P.mz = moving ? mz : 0;
   // embalo: arranca e para aos poucos; analógico pela metade = andar
-  const near = hero.dead || P.prone ? {} : sentir(area.obstacles, P.pos.x, P.pos.z, moving ? Math.atan2(mx,mz) : P.face, P.y);
+  const near = hero.dead || P.prone ? {} : sentir(area.obstacles, P.pos.x, P.pos.z, moving ? Math.atan2(mx,mz) : P.face, P.y, ground(P.pos.x,P.pos.z) + (P.sup || 0) + P.y);
   P.narrow = !!near.narrow; P.duck = !!near.duck; hero.narrow = P.narrow; hero.duck = P.duck; hero.touch = moving ? near.touch : null;
   const wantRun = !hero.dead && moving && (keys.has('sprint') || P.runOn) && !P.blocking && !P.crouch && !P.prone && !P.narrow && !P.duck && !P.riding;
   if (!moving) P.runOn = false;
@@ -1649,24 +1705,28 @@ function updatePlay(dt, t){
   P.vx += ((moving ? mx*max : 0) - P.vx)*k; P.vz += ((moving ? mz*max : 0) - P.vz)*k;
   if (hero.dead) P.vx = P.vz = 0;
   const speed = Math.hypot(P.vx, P.vz), bx = P.pos.x, bz = P.pos.z;
-  const feet = () => ground(P.pos.x,P.pos.z) + P.y;
-  if (P.flying && P.y > 3.5){ const f0 = floorH(P.pos.x, P.pos.z); P.pos.x += (P.vx + P.kx)*dt; P.pos.z += (P.vz + P.kz)*dt; const far = Math.hypot(P.pos.x, P.pos.z); if (far > area.radius){ P.pos.x *= area.radius/far; P.pos.z *= area.radius/far; } P.y = Math.max(.01, P.y + f0 - floorH(P.pos.x, P.pos.z)); }
+  const feet = () => ground(P.pos.x,P.pos.z) + (P.sup || 0) + P.y;
+  if (P.climb) climbing(dt, moving, mx, mz);
+  else if (P.flying && P.y > 3.5){ const f0 = floorH(P.pos.x, P.pos.z); P.pos.x += (P.vx + P.kx)*dt; P.pos.z += (P.vz + P.kz)*dt; const far = Math.hypot(P.pos.x, P.pos.z); if (far > area.radius){ P.pos.x *= area.radius/far; P.pos.z *= area.radius/far; } P.y = Math.max(.01, P.y + f0 - floorH(P.pos.x, P.pos.z)); }
   else walk(P.pos, (P.vx + P.kx)*dt, (P.vz + P.kz)*dt, P.narrow ? .27 : .45, feet());
+  standOn();
   const fade = Math.exp(-dt*9); P.kx *= fade; P.kz *= fade;
   const real = dt ? Math.hypot(P.pos.x-bx, P.pos.z-bz)/dt : 0;
   soundscape(dt, hero.dead ? 0 : real);
   if (P.blocking) P.face = yaw; else if (moving && !busy && P.dodge <= 0) P.face = Math.atan2(mx,mz);
-  if (P.dodge > 0 && !hero.dead){ P.dodge -= dt; const d = P.dashDir ?? P.face, v = 9 + 16*Math.max(0, P.dodge/DASH_TIME); walk(P.pos, Math.sin(d)*v*dt, Math.cos(d)*v*dt, P.narrow ? .27 : .45, feet());
+  if (P.dodge > 0 && !hero.dead && !P.climb){ P.dodge -= dt; const d = P.dashDir ?? P.face, v = 9 + 16*Math.max(0, P.dodge/DASH_TIME); walk(P.pos, Math.sin(d)*v*dt, Math.cos(d)*v*dt, P.narrow ? .27 : .45, feet());
     // riscos saindo dos pés e dos ombros
     for (const [side, y] of [[-.28,.15],[.28,.15],[-.4,1.35],[.4,1.35]]) streak(P.pos.x + Math.cos(d)*side, feet() + y, P.pos.z - Math.sin(d)*side, d); }
   P.comboT -= dt;
-  if (P.flying){
+  if (P.climb){}
+  else if (P.flying){
     // o pulo inicial vai perdendo força; depois só sobe ou desce com o botão apertado
     const want = hero.dead || cine ? -8 : (lift.up ? 7.5 : 0) - (lift.down ? 9 : 0);
     P.vy += (want - P.vy)*Math.min(1, dt*(want ? 4 : 2.6)); P.y = Math.min(24, P.y + P.vy*dt);
     if (P.y <= 0) touchDown();
   } else if (P.y > 0){
     P.vy -= 25*dt; P.y += P.vy*dt;
+    if (moving && P.vy < 3 && P.y > .25 && !P.slam && !hero.dead){ const b = beirada(area.obstacles, P.pos.x, P.pos.z, Math.atan2(mx,mz), feetY(), ground, 1.8); if (b) tryClimb(); }
     if (P.y <= 0){ P.y = 0; P.vy = 0; P.dj = false; hero.land(); play('land', .45); dust.puff(P.pos.x, P.pos.z, 6, .45);
       if (P.land){ const fn = P.land; P.land = null; if (!hero.dead) fn(); }
       if (P.slam){ P.slam = false; if (!hero.dead){ dust.puff(P.pos.x, P.pos.z, 14, 1.3, .22); play('boom', .7); P.hitQueue.push({ t:0, dmg:stats().atk*1.6, range:3, around:true }); } } }
@@ -1678,7 +1738,7 @@ function updatePlay(dt, t){
   hero.pace = P.prone || low ? real : 0; hero.move(P.prone || low || P.riding ? 0 : real); const dashing = P.dodge > 0 ? P.dashKind : null;
   hero.lean(P.prone ? 1.53 : low || P.narrow ? 0 : dashing === 'f' ? .75 : dashing === 'b' ? -.3 : dashing || P.riding ? 0 : P.y > 0 ? .08 : (P.sprint ? .09 : speed/6.2*(hero.heavy ? .2 : .14)), dashing === 's' ? P.dashSide*.95 : THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
   const hop = dashing === 'b' ? Math.sin(Math.PI*(1 - P.dodge/DASH_TIME))*.9 : 0;
-  hero.group.position.set(P.pos.x, ground(P.pos.x,P.pos.z) + P.y + hop + (P.riding ? seat() + Math.abs(Math.sin(t*(speed > 1 ? 9 : 2)))*(speed > 1 ? .12 : .03) - .55 : 0), P.pos.z); hero.group.rotation.y = dashing && dashing !== 'f' ? P.face : ang;
+  hero.group.position.set(P.pos.x, ground(P.pos.x,P.pos.z) + (P.sup || 0) + P.y + hop + (P.riding ? seat() + Math.abs(Math.sin(t*(speed > 1 ? 9 : 2)))*(speed > 1 ? .12 : .03) - .55 : 0), P.pos.z); hero.group.rotation.y = dashing && dashing !== 'f' ? P.face : ang;
   rideSaddle(); hero.update(dt);
   for (const h of P.hitQueue) h.t -= dt;
   for (const h of P.hitQueue.filter(h => h.t <= 0)){
@@ -1806,7 +1866,7 @@ function seeThrough(dt){
   let want = 1;
   if (camera.position.distanceTo(fadeC) < h*.95) want = P.riding ? .45 : .25;
   else if (!P.riding){
-    fadeB.set(P.pos.x, ground(P.pos.x,P.pos.z) + P.y + 1.1, P.pos.z); fadeAB.subVectors(fadeB, camera.position);
+    fadeB.set(P.pos.x, ground(P.pos.x,P.pos.z) + (P.sup || 0) + P.y + 1.1, P.pos.z); fadeAB.subVectors(fadeB, camera.position);
     const k = THREE.MathUtils.clamp(fadeC.clone().sub(camera.position).dot(fadeAB)/fadeAB.lengthSq(), 0, 1);
     if (k < .97 && fadeAB.multiplyScalar(k).add(camera.position).distanceTo(fadeC) < h*.6) want = .28;
   }
@@ -1826,7 +1886,7 @@ function updateCamera(dt){
   const dist = 6.4*zoom*video().camDist/100*(portrait ? 1.35 : 1)*(P.riding && snake?.saddle ? Math.max(1.3, snake.h*.4) : 1), k = 1 - Math.pow(.00002, dt);
   if (look_at.distanceTo(P.pos) > 8) look_at.copy(P.pos);
   look_at.lerp(P.pos, k);
-  const base = ground(look_at.x, look_at.z), ty = base + 1.65 + P.y*(P.flying ? .95 : .5) + (P.riding && snake?.saddle ? snake.h*(P.flying ? .55 : .22) : 0) - (look_at.low = (look_at.low || 0) + ((P.duck ? .7 : 0) - (look_at.low || 0))*Math.min(1, dt*5)), fx = Math.sin(yaw)*Math.cos(pitch), fz = Math.cos(yaw)*Math.cos(pitch), fy = Math.sin(pitch);
+  const base = ground(look_at.x, look_at.z), ty = base + 1.65 + (P.sup || 0)*.95 + P.y*(P.flying ? .95 : .5) + (P.riding && snake?.saddle ? snake.h*(P.flying ? .55 : .22) : 0) - (look_at.low = (look_at.low || 0) + ((P.duck ? .7 : 0) - (look_at.low || 0))*Math.min(1, dt*5)), fx = Math.sin(yaw)*Math.cos(pitch), fz = Math.cos(yaw)*Math.cos(pitch), fy = Math.sin(pitch);
   // não deixa a câmera entrar nas casas
   let d = P.duck || P.narrow ? Math.min(dist, 4) : dist;
   for (let r = 1.5; r <= dist; r += .4){ const x = look_at.x - fx*r, z = look_at.z - fz*r;
@@ -1927,7 +1987,7 @@ function updateEgg(dt){
 // guia e tutorial (ver passeio.js)
 let passeio = null;
 const guia = () => passeio ||= criarPasseio({ scene, ground, touch, dados:() => data, salvar:save, noJogo:() => mode === 'play',
-  parar:() => { keys.clear(); resetJoy(); blockHold = false; P.vx = P.vz = 0; }, tecla:() => KEYS.use });
+  parar:() => { keys.clear(); resetJoy(); blockHold = false; P.vx = P.vz = 0; }, tecla:() => KEYS.use, soltar:soltarMouse, menu:() => !$('modal').classList.contains('hidden') && $('m-title').textContent === 'Configurações' });
 function tutorial(){ closeModal(); data.tut2 = false; guia().comecar(data.name); }
 function beginPlay(){
   mode = 'play'; $('start').classList.add('hidden'); $('eggs').classList.add('hidden'); $('hud').classList.remove('hidden');

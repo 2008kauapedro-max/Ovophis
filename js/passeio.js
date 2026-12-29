@@ -58,7 +58,7 @@ const DENTRO = {
   criadouro:{ alvo:'#m-body .slot', fala:'Aqui ficam o nível e os itens do seu pet.', sair:'#m-close' },
 };
 
-export function criarPasseio({ scene, ground, touch, dados, salvar, parar, noJogo, tecla }){
+export function criarPasseio({ scene, ground, touch, dados, salvar, parar, noJogo, tecla, soltar, menu }){
   let fila = [], i = 0, raiz = null, pill, veus, foco, dedo, fala, pular, ativo = false, loja = null, fim = false, espera = 0;
   const vistas = () => (dados().guia ||= []);
   const proxima = () => LOJAS.find(l => !vistas().includes(l.id));
@@ -72,7 +72,7 @@ export function criarPasseio({ scene, ground, touch, dados, salvar, parar, noJog
     // tocou no que estava piscando: o toque passa para o botão de verdade e o tutorial avança
     addEventListener('pointerup', e => { const s = fila[i]; if (!ativo || !s?.alvo) return; const a = acha(s.alvo); if (a && a.contains(e.target) && !espera) espera = setTimeout(() => { espera = 0; avancar(); }, 220); }, true);
     addEventListener('keydown', e => {
-      if (!ativo) return;
+      if (!ativo || menu()) return;
       const s = fila[i];
       if (s.alvo === '#b-use' && e.code === tecla()) return;             // no PC, a tecla de usar também vale
       e.stopImmediatePropagation(); e.preventDefault();
@@ -83,7 +83,7 @@ export function criarPasseio({ scene, ground, touch, dados, salvar, parar, noJog
   }
   const balao = (titulo, texto, extra) => ({ titulo, texto, ...extra });
   function mostrar(){
-    const s = fila[i]; parar(); document.exitPointerLock?.();
+    const s = fila[i]; parar(); soltar();
     fala.replaceChildren(); mk('b', '', fala).textContent = s.titulo; mk('p', '', fala).textContent = s.texto;
     if (!s.alvo){
       const nav = mk('nav', '', fala), antes = mk('button', '', nav), pontos = mk('div', 'pontos', nav), prox = mk('button', 'vai', nav);
@@ -119,7 +119,8 @@ export function criarPasseio({ scene, ground, touch, dados, salvar, parar, noJog
   }
   function quadro(){
     requestAnimationFrame(quadro);
-    if (ativo){ const s = fila[i]; if (s?.alvo && !acha(s.alvo)){ s.falta = (s.falta || 0) + 1; if (s.falta > 90) avancar(); } else if (s) s.falta = 0; posicionar(); }
+    // com o menu aberto o tutorial some, para não tampar nem travar os botões
+    if (ativo){ raiz.classList.toggle('hidden', menu()); if (menu()) return; const s = fila[i]; if (s?.alvo && !acha(s.alvo)){ s.falta = (s.falta || 0) + 1; if (s.falta > 90) avancar(); } else if (s) s.falta = 0; posicionar(); }
   }
   // depois de todas as lojas: botões de combate, piscando um por um
   function final(){

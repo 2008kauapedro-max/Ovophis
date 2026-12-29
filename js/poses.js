@@ -20,7 +20,8 @@ const HITS = [
 ];
 export const COMBO_TIME = [.5, .48, .52, .6, .78];
 export const HIT_AT = [.4, .4, .42, .5, .52];
-const IDLE = { a:[58,-62], f:[50,-38], b:[100,-12] }, RUN = { a:[72,-52], f:[55,-30], b:[108,6] };
+// pegada (referência que o Pedro mandou): mão na altura da cintura, do lado direito, lâmina para a frente e para fora, subindo na diagonal
+const HOLD = { a:[48,-64], f:[36,-14], b:[50,22] };
 const DASH = {
   f:{ a:[105,0], f:[75,35], b:[150,38], l:[-140,-25], lf:[-130,-10], legs:[.75,.25], knee:[.35,.9] },
   s:{ a:[60,15], f:[40,35], b:[55,55], l:[-95,-35], lf:[-60,-20], legs:[.25,-.2], knee:[.5,1.1] },
@@ -38,7 +39,6 @@ export function applyPose(h, dt){
   const atk = h.atk, dash = h.dash, running = !h.air && h.base === 'Running_A' && h.busy <= 0 && !h.dead;
   if (atk){ atk.t += dt; if (atk.t >= atk.time || h.dead) h.atk = null; }
   if (dash){ dash.t += dt; if (dash.t >= dash.time || h.dead) h.dash = null; }
-  const still = h.heavy && !h.air && h.base === 'Idle' && h.busy <= 0 && !h.dead && !h.crouching && !h.prone;
   const ease = (key, on, speed) => h[key] = (h[key] || 0) + ((on ? 1 : 0) - (h[key] || 0))*Math.min(1, dt*speed);
   const tight = !h.dead && !h.atk && !h.dash && !h.prone && !h.air;
   ease('wSq', tight && h.narrow, 9); ease('wTouch', tight && h.touch, 7); ease('wDuck', tight && h.duck, 9);
@@ -47,14 +47,15 @@ export function applyPose(h, dt){
   ease('wSprint', h.sprint && !h.dead && !h.air && !h.atk && !h.dash && !h.duck && !h.narrow, 9);
   ease('wRide', h.riding && !h.dead, 12); ease('wBow', h.drawT > 0 && !h.dead, 20); if (h.drawT > 0) h.drawT -= dt;
   if (!h.sp && (h.wSq > .001 || h.turned)){ h.turned = h.wSq > .001; h.body.rotation.y = h.turned ? -1.2*h.wSq : 0; }
-  ease('wRun', running && !h.crouching && !h.prone && !h.narrow, 10); ease('wIdle', still && !h.narrow, 8); ease('wAtk', !!h.atk, 22); ease('wDash', !!h.dash, 24);
+  ease('wRun', running && !h.crouching && !h.prone && !h.narrow, 10); ease('wGuard', h.sword && !h.dead && !h.atk && !h.dash && !h.prone && !h.narrow && !h.duck && !h.riding && !h.climb && !h.guarding && h.busy <= 0 && !(h.castT > 0) && !(h.drawT > 0), 10); ease('wAtk', !!h.atk, 22); ease('wDash', !!h.dash, 24);
+  ease('wClimb', !!h.climb && !h.dead, 20); if (h.climb) h.lastClimb = h.climb;
   ease('wCast', h.castT > 0 && !h.dead, 18); if (h.castT > 0) h.castT -= dt;
   if (h.atk) h.lastPose = sample(HITS[h.atk.i], h.atk.t/h.atk.time);
   if (h.dash) h.lastDash = DASH[h.dash.kind];
   // montado com guidão: sem arma nem escudo na mão
-  const busyHands = !!h.grips && h.wRide > .5;
+  const busyHands = !!h.grips && h.wRide > .5 || !!h.climb;
   if (busyHands !== !!h.hidSlots){ h.hidSlots = busyHands; for (const n of ['handslotr','handslotl']){ const s = h.body.getObjectByName(n); if (s) s.visible = !busyHands; } }
-  if (Math.max(h.wRun, h.wIdle, h.wAtk, h.wDash, h.wSq, h.wTouch, h.wDuck, h.wSprint, h.wRide, h.wBow, h.wCast) < .02) return;
+  if (Math.max(h.wRun, h.wGuard, h.wAtk, h.wDash, h.wSq, h.wTouch, h.wDuck, h.wSprint, h.wRide, h.wBow, h.wCast, h.wClimb) < .02) return;
 
   const find = n => h.body.getObjectByName(n);
   h.rig ||= { up:find('upperarmr'), low:find('lowerarmr'), wrist:find('wristr'), slot:find('handslotr'), upL:find('upperarml'), lowL:find('lowerarml'), wristL:find('wristl') };
@@ -94,6 +95,23 @@ export function applyPose(h, dt){
     twist(h.neck, side, -.2*h.wDuck);
   }
   if (squeezed && h.wSq > .3) return;
+  // escalada: mão sobre mão na parede; na beirada, apoia os braços e passa o joelho
+  if (h.wClimb > .02){
+    const w = h.wClimb, c = h.lastClimb;
+    if (c.fase === 'parede'){
+      const s = Math.sin(c.t*4.2), L = Math.max(0, s), R = Math.max(0, -s);
+      free([-12, 40 + L*42], [-4, 72 + L*16], w); aim(r.up, r.low, [12, 40 + R*42], w); aim(r.low, r.wrist, [4, 72 + R*16], w);
+      h.legs.forEach(([thigh, shin], i) => { const k = i ? L : R; keep(thigh.quaternion); keep(shin.quaternion); h.turnBone(thigh, side, (-.25 - k*1.05)*w); h.turnBone(shin, side, (.5 + k*1.1)*w); });
+      twist(h.spine, UP, s*.12*w); twist(h.neck, side, -.35*w);
+    } else {
+      const k = c.t, el = 75 - k*145;
+      free([-14, el], [-6, el + 22], w); aim(r.up, r.low, [14, el], w); aim(r.low, r.wrist, [6, el + 22], w);
+      const j = Math.sin(Math.PI*Math.min(1, Math.max(0, (k - .2)/.8)));
+      h.legs.forEach(([thigh, shin], i) => { keep(thigh.quaternion); keep(shin.quaternion); h.turnBone(thigh, side, (i ? -1.5*j : -.35*j)*w); h.turnBone(shin, side, (i ? 1.8*j : .8*j)*w); });
+      twist(h.spine, side, .45*j*w);
+    }
+    return;
+  }
   // braços da corrida: balançam para a frente e para trás, cotovelo sempre dobrado, no tempo das pernas
   // (c = 1 quando a perna direita vai à frente, e aí é o braço esquerdo que avança)
   const correr = (w, forca) => {
@@ -102,7 +120,7 @@ export function applyPose(h, dt){
     const g = (fora, t) => { const y = -Math.cos(t), z = Math.sin(t); return [Math.atan2(-fora, z)/D, Math.asin(y/Math.hypot(fora, y, z))/D]; };
     const e = c*forca;
     free(g(.2, e - .1), g(.08, e*.8 + 1.25), w);
-    if (h.heavy) arm(g(-.3, -.15 - e*.2), g(-.2, .55 - e*.15), [155, -16], w);       // a lâmina vai para trás, sem sacudir
+    if (h.sword) arm([HOLD.a[0], HOLD.a[1] - e*6], [HOLD.f[0], HOLD.f[1] - e*7], [HOLD.b[0], HOLD.b[1] - e*3], w);   // a mesma pegada, balançando de leve
     else { aim(r.up, r.low, g(-.2, -e - .1), w); aim(r.low, r.wrist, g(-.08, -e*.8 + 1.25), w); }
     twist(h.spine, UP, c*.1*w);
   };
@@ -134,8 +152,8 @@ export function applyPose(h, dt){
   }
   // magia: o braço da arma estica para o alvo e o do escudo fica junto ao corpo
   if (h.wCast > .02){ const w = h.wCast; arm([14,-12], [2,2], [0,8], w); free([-22,-68], [-8,-38], w); return; }
-  if (h.wIdle > .02 && h.heavy) arm(IDLE.a, IDLE.f, IDLE.b, h.wIdle);
   if (h.wRun > .02) correr(h.wRun, .65);
+  else if (h.wGuard > .02) arm(HOLD.a, HOLD.f, HOLD.b, h.wGuard);
   if (h.wAtk > .02){
     const p = h.lastPose, w = h.wAtk;
     twist(h.spine, UP, p.twist*.75*w); twist(h.hips, UP, p.twist*.25*w); twist(h.spine, side, p.bend*w); twist(h.neck, UP, -p.twist*.6*w);

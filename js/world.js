@@ -235,7 +235,8 @@ export function buildWorld(){
     geo.setAttribute('color', new THREE.BufferAttribute(cols, 3)); geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, groundMat); mesh.receiveShadow = true; g.add(mesh);
     const by = {}; for (const p of plan.props){ (by[p.name] ||= []).push(p); if (p.name.startsWith('rock')){ const m = propParts(p.name); solid.push({ x:p.x, z:p.z, r:p.h*m.width/m.height*.4, top:ground(p.x,p.z) + p.h - .12 }); }
-      else if (p.block) solid.push({ x:p.x, z:p.z, r:p.block }); }
+      else if (p.block) solid.push({ x:p.x, z:p.z, r:p.block, ...(p.name === 'gravestone' ? { top:ground(p.x,p.z) + p.h*.9 } : {}) });
+      else if (p.name.startsWith('bush')) solid.push({ x:p.x, z:p.z, r:p.h*.5, top:ground(p.x,p.z) + Math.min(1, p.h*.7) }); }
     for (const n in by) many(g, n, by[n]);
     // passagens da mata: brechas entre árvores e troncos caídos
     if (plan.biome === 'floresta' || plan.biome === 'pantano') for (let i = 0; i < 3; i++){
@@ -315,7 +316,7 @@ export function buildWorld(){
     const p = propParts(name), s = width / p.width, g = new THREE.Group();
     for (const part of p.parts){ const mesh = new THREE.Mesh(part.geo, part.mat); mesh.castShadow = mesh.receiveShadow = true; g.add(mesh); }
     g.scale.setScalar(s); g.position.set(x,0,z); g.rotation.y = rot; staticGroup.add(g);
-    if (block) city.push({ x, z, r:width*.42 });
+    if (block){ const b = new THREE.Box3().setFromObject(g); city.push({ x, z, r:width*.42, top:ground(x,z) + (b.max.y - b.min.y)*.95 }); }
     return g;
   }
     // ali na praça, para experimentar o desvio e o abaixar
@@ -350,6 +351,6 @@ export function buildWorld(){
   const setExtras = ({ clouds:sk = true, deco = true }) => { sky.visible = sk; cidadela.setDeco(deco); refresh(); };
   refresh();
 
-  return { setDetail, setExtras, group, obstacles, lavas, npcs, glows, chunks, occlude, walls, stream, radius:WORLD-6, id:'cidade',
+  return { setDetail, setExtras, group, obstacles, fixos:city, refresh, lavas, npcs, glows, chunks, occlude, walls, stream, radius:WORLD-6, id:'cidade',
     update(t, dt){ cidadela.update(t); lavaMat.color.setHSL(.055 + Math.sin(t*2)*.015, 1, .55); clouds.forEach(c => { c.position.x += dt*.6; if (c.position.x > 150) c.position.x = -150; }); } };
 }

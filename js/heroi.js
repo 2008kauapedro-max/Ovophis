@@ -11,6 +11,7 @@ export function makeHero(look, equip){
   const shown = Object.assign({}, look, { item:worn });
   shown.armor = Object.fromEntries(['head','chest','boots','hands','neck'].map(s => [s, it(s)?.art]).filter(x => x[1]));
   const hero = new Hero(shown, 0, 1.75);
-  hero.setWeapon((it('weapon')?.style || part('weapon', look.weapon).style) === 'heavy');
+  const style = it('weapon')?.style || part('weapon', look.weapon).style;
+  hero.setWeapon(style === 'heavy'); hero.sword = style === 'sword' || style === 'heavy';
   return hero;
 }

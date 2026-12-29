@@ -304,6 +304,12 @@ export function buildCitadel(parent, obstacles, glows){
   pontos.position.set(ex, H + 1.2, ez); pontos.frustumCulled = false; deco.add(pontos);
 
   // ---------- colisão ----------
+  for (const x of [-12, -5.9, 5.9, 12]) obstacles.push({ x, z:-21.8, r:.45 });
+  // pilares e corrimãos das três escadarias
+  for (const s of [-1, 1]) for (let k = 0; k <= RUN; k += .7){
+    obstacles.push({ x:s*(W + .55), z:Z1 + k, r:.45, nocam:true });
+    for (const z of [CIT.lado0 - .35, CIT.lado1 + .35]) obstacles.push({ x:s*(X + k), z, r:.45, nocam:true });
+  }
   obstacles.push({ x:ex, z:ez, r:2.45 });
   for (const s of [-1, 1]) obstacles.push({ x:s*15.1, z:-22.4, r:2.35, nocam:true }, { x:s*(X - .2), z:Z1 - .2, r:1.65 });
 

@@ -102,7 +102,8 @@ export function buildVila(parent, obstacles, glows, glow){
       for (const y of [1.9, a - 1.3]) por('janela', vidro(.6, .95), x, y, z + 1.57, c);
     }
     const lado = [Math.cos(c.rot), -Math.sin(c.rot)], k = Math.max(0, w - d)/2 + .25;
-    for (const s of k > .6 ? [-1, 1] : [0]) obstacles.push({ x:c.x + lado[0]*s*k, z:c.z + lado[1]*s*k, r:d/2 + .35 });
+    // a casa inteira é sólida e dá para escalar até o telhado
+    obstacles.push({ x:c.x, z:c.z, rot:c.rot, r:Math.min(W, D)/2, box:[W/2 + .05, D/2 + .05], h:(u, v) => H + .2 + alt*Math.max(0, 1 - Math.abs(v)/meio) });
     if (torre) obstacles.push({ x:c.x + lado[0]*torre*(w/2) + Math.sin(c.rot)*(d/2 - .5), z:c.z + lado[1]*torre*(w/2) + Math.cos(c.rot)*(d/2 - .5), r:1.65 });
   }
   // duas torres altas ao fundo
@@ -118,12 +119,13 @@ export function buildVila(parent, obstacles, glows, glow){
     por('pedra', torno([[.55,.3],[.3,1.4],[.45,1.9],[1.2,2.15],[1.2,2.35],[.95,2.3],[.2,2.2],[.18,2.9],[.34,3.15],[0,3.45]]), x, 0, z);
     por('agua', new THREE.CircleGeometry(2.2, 28).rotateX(-Math.PI/2), x, .62, z); por('agua', new THREE.CircleGeometry(1, 20).rotateX(-Math.PI/2), x, 2.3, z);
     por('agua', new THREE.CylinderGeometry(1.15, 1.28, 1.6, 20, 1, true), x, 1.45, z);
-    obstacles.push({ x, z, r:2.75 }); }
+    obstacles.push({ x, z, r:2.65, top:.8 }, { x, z, r:.65 }); }
   // pinheiros em canteiros e moitas
   for (const [x, z] of PINHOS){ const k = .85 + rnd()*.35;
     por('pedra', cil(1.05, 1.15, .45, 10), x, .22, z); por('viga', cil(.2, .28, 1.4, 6), x, 1.1, z);
     for (let i = 0; i < 4; i++) por('pinho', new THREE.ConeGeometry((1.5 - i*.3)*k, 1.6*k, 8), x, 1.9 + i*.85*k, z);
-    obstacles.push({ x, z, r:1.15 }); }
+    obstacles.push({ x, z, r:1.1, top:.45 }, { x, z, r:.35 }); }
+  for (const [x, z] of MOITAS) obstacles.push({ x, z, r:1, top:.85 });
   for (const [x, z] of MOITAS) for (let i = 0; i < 3; i++) por('folha', new THREE.IcosahedronGeometry(.55 + rnd()*.3, 0).scale(1, .8, 1), x + (i - 1)*.65, .4, z + (rnd() - .5)*.5);
   // postes da rua da frente
   for (const [x, z] of POSTES){ por('viga', cil(.08, .13, 2.7, 7), x, 1.35, z); por('janela', new THREE.BoxGeometry(.4, .48, .4), x, 2.9, z); por('telha', cone(.42, .35, 4), x, 3.32, z);
