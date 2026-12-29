@@ -5,7 +5,7 @@ import { propParts } from './assets.js';
 import { natureFar, stoneArch } from './nature.js';
 
 import { tuft } from './flora.js';
-import { buildCitadel, reliefFrom, floorH, naCidadela } from './cidadela.js';
+import { buildCitadel, reliefFrom, floorH, naCidadela, LOJAS } from './cidadela.js';
 export const AREAS = {
   cidade:  { nome:'Cidade de Aurora', sub:'Zona segura', x:0,    z:0,    ground:0x86cc46, tree:'#3f8f3a', safe:true },
   floresta:{ nome:'Floresta Verde',   sub:'Perigo: se morrer, perde a mochila', x:0, z:105, ground:0x67ad3c, tree:'#1f5c2c' },
@@ -292,9 +292,7 @@ export function buildWorld(){
     one('building_market_yellow', 14.5, 1, 5, -.9);
     one('tent', -20, 9, 3.6, 2.2); one('crate_A_big', 19, 10, 1.5, .4); one('barrel', 20.6, 10.8, 1.1); one('barrel', 18, 11.6, 1.1);
     one('weaponrack', -20, 0, 2, 1.6); one('wheelbarrow', 20, -1, 1.8, .9);
-    npcs.push({ id:'mercado', nome:'Mercadora Lia', x:8.5, z:-5, kind:'mage', color:4, label:'Abrir mercado' },
-              { id:'bau',     nome:'Guarda Bento',  x:-8.5, z:-5, kind:'knight', color:2, label:'Abrir o baú' },
-              { id:'roupa',   nome:'Alfaiate Nico', x:-9.5, z:-17, kind:'barbarian', color:3, label:'Trocar visual' });
+    npcs.push(...LOJAS);      // as lojas ficam dentro do castelo
     for (const [x,z] of [[-12,-1.5],[12,-1.5],[-12,-18],[12,-18],[9,16],[-9,16],[3.6,23],[-3.6,23]]){ lamps.push({x,z}); }
 
   for (const [x, z, turn, broken] of [[0,58,0,false],[58,0,Math.PI/2,true],[-58,0,Math.PI/2,false]]){

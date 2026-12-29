@@ -492,3 +492,14 @@ body.riding:not(.editing) #b-dodge,body.riding:not(.editing) #b-run,body.riding:
 /* tela de teste: rola pra baixo (dedo ou roda do mouse) */
 #modal.wide #m-body:has(>.tbox){display:block;overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain}
 .attr small { display:block }
+/* tutorial guiado: aviso no canto */
+#passeio{position:fixed;left:max(10px,env(safe-area-inset-left));top:132px;width:min(250px,56vw);z-index:40;background:#150f2ae6;border:1px solid #d9b45c;border-radius:12px;padding:9px 11px;font-size:12.5px;line-height:1.35;pointer-events:auto}
+#passeio.hidden{display:none}
+#passeio b{color:#ffd666;font-size:13.5px}
+#passeio p{margin:4px 0 7px}
+#passeio div{display:flex;gap:6px;align-items:center}
+#passeio small{margin-right:auto;opacity:.6}
+#passeio button{padding:4px 11px;font-size:12px;min-height:0;width:auto;margin:0}
+body.passeando #feed{display:none}
+body:has(#modal:not(.hidden)) #passeio,body:has(#editor:not(.hidden)) #passeio{display:none}
+@media (orientation:portrait){#passeio{top:150px}}

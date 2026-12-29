@@ -40,6 +40,8 @@ const box = (title, extra, ...kids) => H('section', 'box', H('h4', '', H('span',
 const tabs = (list, current, pick) => H('div', 'rtabs', ...list.map(([k, label]) => { const b = G.btn(label, () => pick(k)); if (k === current) b.className = 'on'; return b; }));
 const go = (k, v) => { view[k] = v; view.sel = null; view.marks.clear(); view.confirm = false; scroll = {}; G.redraw(); };
 // abrir o mercado de novo começa sem nada marcado
+export function visitForge(){ view.who = 'hero'; view.bag = 'equip'; view.sel = null; openBag(); G.toast('Toque num item e depois em Forjar'); }
+export function visitPet(){ view.who = 'pet'; view.sel = null; openBag(); }
 export function visitMarket(){ view.marks.clear(); view.confirm = false; view.sel = null; openMarket(); }
 const coins = () => H('b', 'coins', art('coin'), data.coins.toLocaleString('pt-BR'));
 

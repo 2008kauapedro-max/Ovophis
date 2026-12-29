@@ -3,8 +3,42 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-export const CIT = { x:15, z0:-30, z1:2, h:6, run:12, frente:7, lado0:-14, lado1:-6 };
+export const CIT = { x:15, z0:-48, z1:2, h:6, run:12, frente:7, lado0:-14, lado1:-6 };
 export const OVO = { x:0, z:-13 };
+// salão do castelo (parte de dentro)
+export const SALA = { x:13.9, fundo:-46, frente:-22.8, porta:2.3 };
+export const noSalao = (x, z) => Math.abs(x) < SALA.x && z > SALA.fundo && z < -22;
+
+// as lojas: onde o jogador para (x,z), onde fica o vendedor e o texto do passeio
+const L = (id, nome, lado, zc, cor, label, texto, dono) => Object.assign({ id, nome, lado, zc, cor, label, texto, x:lado*7.8, z:zc, lx:lado*(dono ? 11.3 : 9.6), lz:zc, top:dono ? 2.8 : 2.3, loja:true }, dono);
+export const LOJAS = [
+  L('mercado', 'Mercado', -1, -27.5, 0x2e8b57, 'Abrir mercado', 'Compre armas, armaduras, relíquias e poções. Maiores de 18 também vendem itens aqui.', { dono:'Mercadora Lia', kind:'mage', color:4 }),
+  L('forja', 'Forja', -1, -34, 0xb4532a, 'Abrir a forja', 'Escolha um item e toque em Forjar para deixar ele mais forte.', { dono:'Ferreiro Dário', kind:'barbarian', color:5 }),
+  L('roupa', 'Alfaiataria', -1, -40.5, 0x8b3fc7, 'Trocar visual', 'Troque o visual do seu boneco: cores, capuz, máscara, barba e cabelo.', { dono:'Alfaiate Nico', kind:'barbarian', color:3 }),
+  L('bau', 'Cofre', 1, -27.5, 0xc9972b, 'Abrir o baú', 'O que você guarda no baú não se perde, mesmo morrendo fora da cidade.', { dono:'Guarda Bento', kind:'knight', color:2 }),
+  L('missoes', 'Missões', 1, -34, 0x2f6fb0, 'Ver missões', 'O mural tem as missões com recompensa. Aceite só as que quiser fazer.'),
+  L('criadouro', 'Criadouro', 1, -40.5, 0xc2487a, 'Ver meu pet', 'Aqui você cuida do seu pet: nível, atributos e itens dele.'),
+];
+// paredes e balcões: retângulos [x0, x1, z0, z1]
+const PAREDES = [
+  [-14.7, -SALA.porta, -22.8, -22], [SALA.porta, 14.7, -22.8, -22], [-14.7, -SALA.x, -46.8, -22.8], [SALA.x, 14.7, -46.8, -22.8], [-14.7, 14.7, -46.8, -46], [-3.6, 3.6, -46, -43.6],
+  ...LOJAS.map(l => l.lado < 0 ? [-SALA.x, -9.1, l.zc - 2.55, l.zc + 2.55] : [9.1, SALA.x, l.zc - 2.55, l.zc + 2.55]),
+];
+export const solido = (x, z, r = .42) => z < -21 && PAREDES.some(([a, b, c, d]) => x > a - r && x < b + r && z > c - r && z < d + r);
+
+// até onde a câmera pode ir (0 a 1 do caminho entre o que ela olha e onde queria ficar) sem atravessar o salão
+export function camLimite(lx, ly, lz, cx, cy, cz){
+  const H = CIT.h, livre = (x, y) => Math.abs(x) < 2 && y < H + 5;
+  let t = 1;
+  if (noSalao(lx, lz)){
+    for (const [a, b, lim] of [[lx, cx, SALA.x - .4], [lx, cx, -(SALA.x - .4)], [lz, cz, SALA.fundo + .4]]) if ((b - lim)*Math.sign(lim) > 0 && b !== a) t = Math.min(t, Math.max(0, (lim - a)/(b - a)));
+    if (cz > -22.9 && cz !== lz){ const k = (-22.9 - lz)/(cz - lz); if (k > 0 && !livre(lx + (cx - lx)*k, ly + (cy - ly)*k)) t = Math.min(t, k); }
+    if (cy > H + 9.6 && cy !== ly) t = Math.min(t, (H + 9.6 - ly)/(cy - ly));
+  } else if (lz > -22 && cz < -21.7 && cz !== lz){
+    const k = (-21.7 - lz)/(cz - lz), x = lx + (cx - lx)*k, y = ly + (cy - ly)*k; if (k > 0 && Math.abs(x) < 15 && y < H + 12 && !livre(x, y)) t = k;
+  }
+  return Math.max(.2, t);
+}
 
 // altura do piso da cidadela acima do terreno (0 fora dela). A escada é uma rampa lisa para os pés.
 export function floorH(x, z){
@@ -155,8 +189,8 @@ export function buildCitadel(parent, obstacles, glows){
   for (const s of [-1, 1]){
     mureta(s*(W + .9 + vao/2), Z1 - .3, vao, .55);                                                   // frente
     mureta(s*(X - .3), (CIT.lado1 + Z1)/2, .55, Z1 - CIT.lado1);                                      // lado, antes da escada
-    mureta(s*(X - .3), (Z0 + CIT.lado0)/2, .55, CIT.lado0 - Z0);                                      // lado, depois
-    for (const z of [-18, -25]) add('pedra', box(.9, H*.85, 1.2), s*(X + .35), H*.42, z);
+    mureta(s*(X - .3), (-22 + CIT.lado0)/2, .55, CIT.lado0 + 22);                                     // lado, até o castelo
+    for (const z of [-18, -27, -36, -45]) add('pedra', box(.9, H*.85, 1.2), s*(X + .35), H*.42, z);
     for (const x of [9.6, 13]){ add('pedra', box(1.2, H*.85, .9), s*x, H*.42, Z1 + .35); }
     add('claro', box(1.5, .3, 1.2, 2), s*9.6, H*.87, Z1 + .35); add('claro', box(1.5, .3, 1.2, 2), s*13, H*.87, Z1 + .35);
   }
@@ -196,32 +230,31 @@ export function buildCitadel(parent, obstacles, glows){
     for (const z of [CIT.lado0 + .1, CIT.lado1 - .1]) braseiro(s*(X + RUN - .15), 1.9, z);
   }
 
-  // ---------- salão do castelo ----------
-  const frente = -22, fundo = Z0 + .2, meio = (frente + fundo)/2, fd = frente - fundo;
-  add('pedra', box(15, 11, fd), 0, H + 5.5, meio);
-  // empena (triângulo) e telhado de duas águas
-  const tri = new THREE.Shape(); tri.moveTo(-7.5, 0); tri.lineTo(7.5, 0); tri.lineTo(0, 6); tri.closePath();
-  add('pedra', uvx(new THREE.ExtrudeGeometry(tri, { depth:fd, bevelEnabled:false }), .31, .31), 0, H + 11, fundo);
-  for (const s of [-1, 1]){
-    const agua = box(Math.hypot(7.5, 6) + .7, .35, fd + .8, 2.4); agua.rotateZ(-s*Math.atan2(6, 7.5)); add('telha', agua, s*3.85, H + 14.15, meio);
-    const beira = box(Math.hypot(7.5, 6) + .7, .4, .5, 2); beira.rotateZ(-s*Math.atan2(6, 7.5)); add('claro', beira, s*3.85, H + 14.1, frente + .35);
-  }
-  add('ouro', new THREE.OctahedronGeometry(.45).scale(.7, 1.6, .7), 0, H + 17.6, frente + .35);
-  add('claro', box(15.6, .4, fd + .6, 2), 0, H + 11.1, meio);
-  for (const x of [-7.3, -3.4, 3.4, 7.3]){ add('claro', box(.75, 11, .7, 2), x, H + 5.5, frente + .2); add('telha', new THREE.ConeGeometry(.55, 1.6, 4), x, H + 12.2, frente + .2); }
-  // portal em arco, degraus, vão escuro e as duas folhas abertas
-  const arco = (w, h) => { const s = new THREE.Shape(); s.moveTo(-w/2, 0); s.lineTo(w/2, 0); s.lineTo(w/2, h*.62); s.quadraticCurveTo(w/2, h*.9, 0, h); s.quadraticCurveTo(-w/2, h*.9, -w/2, h*.62); s.closePath(); return s; };
-  const moldura = arco(5.4, 6.6); moldura.holes.push(arco(4, 5.6));
-  add('claro', uvx(new THREE.ExtrudeGeometry(moldura, { depth:.6, bevelEnabled:false }), .5, .5), 0, H, frente);
-  add('vao', new THREE.ShapeGeometry(arco(4.05, 5.65)), 0, H, frente + .03);
-  for (const s of [-1, 1]){ const folha = box(1.9, 4.3, .18, 1.9); folha.translate(.95*s, 2.15, 0); folha.rotateY(-s*1.15); add('madeira', folha, s*2.05, H, frente + .55); }
-  // rosácea, vitrais e estandartes
+  // ---------- castelo: paredes, telhado e porta aberta ----------
   const plano = (w, h) => new THREE.PlaneGeometry(w, h);
-  add('rosa', plano(3.6, 3.6), 0, H + 9, frente + .06);
-  add('claro', new THREE.TorusGeometry(1.85, .17, 8, 40), 0, H + 9, frente + .1);
+  const P0 = SALA.porta, fz = -46.4, comp = -22 - fz, mz2 = (-22 + fz)/2;
+  const arco = (w, h) => { const sh = new THREE.Shape(); sh.moveTo(-w/2, 0); sh.lineTo(w/2, 0); sh.lineTo(w/2, h*.62); sh.quadraticCurveTo(w/2, h*.9, 0, h); sh.quadraticCurveTo(-w/2, h*.9, -w/2, h*.62); sh.closePath(); return sh; };
+  // parede da frente com o vão em arco, de verdade
+  const fr = new THREE.Shape(); fr.moveTo(-14.7, 0); fr.lineTo(-P0, 0); fr.lineTo(-P0, 3.9); fr.quadraticCurveTo(-P0, 5.6, 0, 6.3); fr.quadraticCurveTo(P0, 5.6, P0, 3.9); fr.lineTo(P0, 0); fr.lineTo(14.7, 0); fr.lineTo(14.7, 11); fr.lineTo(-14.7, 11); fr.closePath();
+  add('pedra', uvx(new THREE.ExtrudeGeometry(fr, { depth:.8, bevelEnabled:false }), .31, .31), 0, H, -22.8);
+  for (const s of [-1, 1]) add('pedra', box(.8, 11, comp - .8), s*14.3, H + 5.5, mz2 - .4);
+  add('pedra', box(29.4, 11, .8), 0, H + 5.5, fz);
+  add('claro', box(29.9, .45, .6, 2), 0, H + 11.1, -22.3); add('claro', box(29.9, .45, .6, 2), 0, H + 11.1, fz);
+  const tri = new THREE.Shape(); tri.moveTo(-14.7, 0); tri.lineTo(14.7, 0); tri.lineTo(0, 8); tri.closePath();
+  for (const z of [-22.8, fz - .4]) add('pedra', uvx(new THREE.ExtrudeGeometry(tri, { depth:.8, bevelEnabled:false }), .31, .31), 0, H + 11, z);
   for (const s of [-1, 1]){
-    add('vitral', plano(1.5, 3.4), s*5.35, H + 3.4, frente + .06); add('vitral', plano(1.1, 2.4), s*5.35, H + 8.4, frente + .06);
-    add('pano', plano(1.7, 4.4), s*3.4, H + 7.4, frente + .65, deco);
+    const agua = box(Math.hypot(14.7, 8) + .9, .35, comp + .8, 3); agua.rotateZ(-s*Math.atan2(8, 14.7)); add('telha', agua, s*7.45, H + 15.2, mz2);
+    const beira = box(Math.hypot(14.7, 8) + .9, .4, .5, 2); beira.rotateZ(-s*Math.atan2(8, 14.7)); add('claro', beira, s*7.45, H + 15.15, -21.8);
+  }
+  add('ouro', new THREE.OctahedronGeometry(.55).scale(.7, 1.6, .7), 0, H + 19.9, -21.8);
+  const moldura = arco(5.9, 7.1); moldura.holes.push(arco(4.55, 6.25));
+  add('claro', uvx(new THREE.ExtrudeGeometry(moldura, { depth:.6, bevelEnabled:false }), .5, .5), 0, H, -22.05);
+  for (const s of [-1, 1]){ const folha = box(2.2, 4.4, .18, 2.2); folha.translate(1.1*s, 2.2, 0); folha.rotateY(-s*1.2); add('madeira', folha, s*2.6, H, -21.45); }
+  for (const x of [-12, -5.9, 5.9, 12]){ add('claro', box(.75, 11, .7, 2), x, H + 5.5, -21.8); add('telha', new THREE.ConeGeometry(.55, 1.6, 4), x, H + 12.2, -21.8); }
+  add('rosa', plano(4.2, 4.2), 0, H + 13.8, -21.94); add('claro', new THREE.TorusGeometry(2.15, .2, 8, 40), 0, H + 13.8, -21.9);
+  for (const s of [-1, 1]){
+    add('vitral', plano(1.5, 3.4), s*9, H + 3.4, -21.94); add('vitral', plano(1.1, 2.4), s*9, H + 8.4, -21.94);
+    add('pano', plano(1.7, 4.4), s*4.3, H + 7.6, -21.35, deco);
   }
   // ---------- torres ----------
   const torre = (x, z, r, y0, alt, janelas) => {
@@ -234,13 +267,15 @@ export function buildCitadel(parent, obstacles, glows){
     for (const [y, w, h] of janelas) add('vitral', plano(w, h), x, y0 + y, z + r*1.06 + .04);
   };
   for (const s of [-1, 1]){
-    torre(s*11.2, -25, 2.9, H - .1, 13.5, [[3.2, .9, 2.1], [9.6, .9, 2.1]]);
-    torre(s*6.6, Z0 + 1, 1.6, H + 9, 9, [[6.5, .6, 1.4]]);
+    torre(s*15.1, -22.4, 2.2, H - .1, 13.5, [[3.2, .8, 2], [9.6, .8, 2]]);
+    torre(s*15.1, -46.4, 2.2, H - .1, 15, []);
     torre(s*(X - .2), Z1 - .2, 1.55, 0, H + 3.2, [[H + 1.6, .55, 1.25], [2.8, .55, 1.25]]);       // guaritas da frente
     add('pano', plano(1.6, 4), s*11.3, 3.4, Z1 + .42, deco);
-    add('pano', plano(1.5, 3.8), s*11.2, H + 7, -21.75, deco);
+    add('pano', plano(1.5, 3.8), s*15.1, H + 7, -19.9, deco);
   }
-  torre(0, Z0 + 1.2, 2.3, H + 11, 9.5, [[7, .8, 1.8]]);
+  torre(0, -46, 2.6, H + 11, 11, [[8, .8, 1.8]]);
+
+  salao({ H, add, box, cyl, uvx, M, deco, root, lists, glows, obstacles, plano });
 
   // ---------- altar e o ovo preto ----------
   const { x:ex, z:ez } = OVO;
@@ -270,11 +305,10 @@ export function buildCitadel(parent, obstacles, glows){
 
   // ---------- colisão ----------
   obstacles.push({ x:ex, z:ez, r:2.45 });
-  for (let x = -13.6; x <= 13.7; x += 2.72) obstacles.push({ x, z:-23.9, r:1.95 });
-  for (const s of [-1, 1]) obstacles.push({ x:s*11.2, z:-25, r:3.2 }, { x:s*(X - .2), z:Z1 - .2, r:1.65 });
+  for (const s of [-1, 1]) obstacles.push({ x:s*15.1, z:-22.4, r:2.35, nocam:true }, { x:s*(X - .2), z:Z1 - .2, r:1.65 });
 
   for (const { target, mat, list } of lists.values()){
-    const m = new THREE.Mesh(mergeGeometries(list), M[mat]); m.receiveShadow = true; m.castShadow = !['vitral','rosa','vao','fogo','piso'].includes(mat); target.add(m);
+    const m = new THREE.Mesh(mergeGeometries(list), M[mat]), in_ = !!M[mat].userData.dentro; m.receiveShadow = !in_; m.castShadow = !in_ && !['vitral','rosa','vao','fogo','piso'].includes(mat); target.add(m);
     list.forEach(g => g.dispose());
   }
   return {
@@ -287,4 +321,134 @@ export function buildCitadel(parent, obstacles, glows){
     },
     setDeco(on){ deco.visible = on; },
   };
+}
+
+// ---------- o salão por dentro: tapete, colunas, lustres e as lojas ----------
+function placa(nome, cor){
+  const [c, x] = canvas(512, 160); x.fillStyle = '#241308'; x.beginPath(); x.roundRect(4, 4, 504, 152, 26); x.fill();
+  x.strokeStyle = '#d9b45c'; x.lineWidth = 9; x.stroke(); x.fillStyle = '#' + cor.toString(16).padStart(6, '0'); x.fillRect(30, 132, 452, 9);
+  x.fillStyle = '#ffe7a8'; x.font = '800 74px Nunito, system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(nome.toUpperCase(), 256, 76, 440);
+  return texture(c);
+}
+function toldo(cor){
+  const [c, x] = canvas(256, 64), h = '#' + cor.toString(16).padStart(6, '0');
+  x.fillStyle = h; x.fillRect(0, 0, 256, 64); x.fillStyle = 'rgba(255,240,215,.82)'; for (let i = 0; i < 8; i += 2) x.fillRect(i*32, 0, 32, 64);
+  return texture(c);
+}
+function salao({ H, add, box, cyl, uvx, M, deco, root, glows, obstacles, plano }){
+  const dentro = (nome, o) => { const m = o.basic ? new THREE.MeshBasicMaterial(o.p) : new THREE.MeshLambertMaterial(o.p); m.userData.dentro = true; M[nome] = m; return nome; };
+  const stone = M.pedra.map, piso = M.piso.map, relevo = t => t.userData.relief ? { normalMap:t.userData.relief } : {};
+  dentro('parede', { p:{ map:stone, color:0xd9c6c0, emissive:0x2e2028, ...relevo(stone) } });
+  dentro('assoalho', { p:{ map:piso, color:0xb9a49a, emissive:0x2c1e22, ...relevo(piso) } });
+  dentro('forro', { p:{ map:M.madeira.map, color:0x8a6a58, emissive:0x21150f } });
+  // cor lisa com um pouco de luz própria, para o salão não ficar escuro
+  const C = hex => { const n = 'c' + hex; if (!M[n]){ const c = new THREE.Color(hex); dentro(n, { p:{ color:c, emissive:c.clone().multiplyScalar(.28) } }); } return n; };
+  const chama = dentro('chama', { basic:true, p:{ color:0xffc15e } });
+  const luzTex = brilho('rgba(255,190,100,.9)'), roxoTex = brilho('rgba(190,110,255,.9)');
+  const luz = (x, y, z, s, tex = luzTex, op = .5) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map:tex, blending:THREE.AdditiveBlending, depthWrite:false, transparent:true, opacity:op })); sp.scale.setScalar(s); sp.position.set(x, y, z); root.add(sp); };
+  const mancha = (x, z, s, tex = luzTex) => { const m = new THREE.Mesh(plano(s, s).rotateX(-Math.PI/2), new THREE.MeshBasicMaterial({ map:tex, blending:THREE.AdditiveBlending, depthWrite:false, transparent:true, opacity:.22 })); m.position.set(x, H + .06, z); root.add(m); };
+
+  // chão, paredes e forro
+  add('assoalho', box(27.8, .1, 23.6, 3), 0, H - .02, -34.4);
+  for (const s of [-1, 1]) add('parede', box(.08, 10.4, 23.2), s*13.86, H + 5.2, -34.4);
+  add('parede', box(27.8, 10.4, .08), 0, H + 5.2, -45.96);
+  for (const s of [-1, 1]) add('parede', box(11.6, 10.4, .08), s*8.1, H + 5.2, -22.84);
+  add('forro', box(27.8, .2, 23.6), 0, H + 10.5, -34.4);
+  for (const z of [-24.6, -30.8, -37, -43.2]) add(C(0x3a2417), box(27.8, .45, .5), 0, H + 10.2, z);
+  // tapete
+  add(C(0x3f1a72), box(4.4, .04, 21.4), 0, H + .045, -32.8);
+  for (const s of [-1, 1]) add(C(0xd2a94f), box(.18, .05, 21.4), s*2.2, H + .05, -32.8);
+  // colunas entre as lojas
+  for (const s of [-1, 1]) for (const z of [-24.6, -30.8, -37, -43.2]){
+    add('parede', cyl(.42, .46, 10.2, 10), s*13.45, H + 5.1, z); add('claro', box(1.15, .4, 1.15, 2), s*13.45, H + .2, z);
+    add(C(0x2a2030), cyl(.16, .1, .3, 6), s*12.9, H + 3.6, z); add(chama, new THREE.IcosahedronGeometry(.13, 0).scale(1, 1.7, 1), s*12.9, H + 3.9, z); luz(s*12.8, H + 3.95, z, 1.7);
+  }
+  // lustres
+  for (const z of [-27.5, -34, -40.5]){
+    add(C(0x2a2030), cyl(.04, .04, 2.2, 5), 0, H + 9.3, z); add(C(0xc9972b), new THREE.TorusGeometry(1.25, .08, 6, 24).rotateX(Math.PI/2), 0, H + 8.2, z);
+    for (let i = 0; i < 8; i++){ const a = i*Math.PI/4, x = Math.cos(a)*1.25, dz = Math.sin(a)*1.25; add(C(0xf3e6c8), cyl(.05, .05, .28, 5), x, H + 8.4, z + dz); add(chama, new THREE.IcosahedronGeometry(.08, 0).scale(1, 1.8, 1), x, H + 8.66, z + dz); }
+    luz(0, H + 8.5, z, 4.2, luzTex, .42); mancha(0, z, 8);
+  }
+  // fundo: trono do ovo, estandartes e vitrais
+  add('claro', box(7.2, .3, 2.4, 2), 0, H + .15, -44.8); add('claro', box(5.6, .3, 1.8, 2), 0, H + .45, -45.1);
+  add(C(0x3f1a72), box(1.9, .25, 1.1), 0, H + 1.15, -45.2); add(C(0xc9972b), box(2.3, .55, 1.2), 0, H + .8, -45.2);
+  add(C(0xc9972b), box(2.3, 3.2, .25), 0, H + 2.2, -45.75); add(C(0x3f1a72), box(1.6, 2.4, .1), 0, H + 2.4, -45.58);
+  for (const s of [-1, 1]){ add(C(0xc9972b), box(.3, 1.1, 1.2), s*1.3, H + 1.25, -45.2); add('vitral', plano(1.9, 4.4), s*8.5, H + 5, -45.9); add('pano', plano(2, 5.2), s*4.6, H + 5.4, -45.85, deco); }
+  add('rosa', plano(4, 4), 0, H + 7.2, -45.9); luz(0, H + 3, -44.8, 5, roxoTex, .4); mancha(0, -44, 7, roxoTex);
+
+  for (const l of LOJAS) loja(l);
+  // estrado dos vendedores, para aparecerem atrás do balcão
+  for (const l of LOJAS) if (l.dono) add('madeira', box(1.3, .34, 1.8, 2), l.lx, H + .17, l.lz);
+  function loja(l){
+    const s = l.lado, z = l.zc, gira = -s*Math.PI/2, X = d => s*d;            // d = distância do corredor para a parede
+    const cor = C(l.cor), pano = dentro('toldo' + l.id, { p:{ map:toldo(l.cor), side:THREE.DoubleSide, emissive:0x241a1c } });
+    const bx = (mat, w, h, d, dist, y, dz = 0) => add(mat, mat === 'madeira' || mat === 'claro' ? box(w, h, d, 2) : new THREE.BoxGeometry(w, h, d), X(dist), H + y, z + dz);
+    // balcão
+    bx('madeira', .9, 1, 4.4, 9.65, .5); bx('claro', 1.15, .12, 4.7, 9.65, 1.06); bx(cor, .06, .5, 4.4, 9.18, .55); bx(C(0xc9972b), .08, .07, 4.4, 9.17, .84);
+    // postes, toldo e placa
+    for (const k of [-2.45, 2.45]){ bx('madeira', .2, 4.3, .2, 9.15, 2.15, k); bx('madeira', .2, 5.2, .2, 12.9, 2.6, k); }
+    const g = box(4.1, .08, 5.3, 1); uvx(g, 1, 1); const uv = g.attributes.uv, p = g.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getZ(i)/5.3, p.getX(i)/4.1);
+    g.rotateZ(s*.24); add(pano, g, X(10.9), H + 4.75, z);
+    for (let k = -2.4; k <= 2.41; k += .6) add(pano, new THREE.ConeGeometry(.3, .45, 3).rotateX(Math.PI).scale(.25, 1, 1), X(8.95), H + 4.04, z + k);
+    const nome = dentro('placa' + l.id, { basic:true, p:{ map:placa(l.nome, l.cor), transparent:true, alphaTest:.3 } });
+    add(nome, plano(3.3, 1.03).rotateY(gira), X(8.86), H + 3.55, z);
+    // tapetinho onde o jogador para, luz e lampião
+    add(cor, cyl(1.15, 1.15, .03, 24), X(7.8), H + .06, z); add(C(0xd2a94f), new THREE.TorusGeometry(1.15, .05, 4, 28).rotateX(Math.PI/2), X(7.8), H + .09, z);
+    for (const k of [-2.45, 2.45]){ add(chama, new THREE.IcosahedronGeometry(.15, 0).scale(1, 1.5, 1), X(9.15), H + 2.75, z + k); luz(X(9.05), H + 2.75, z + k, 1.8); }
+    mancha(X(10), z, 6.5);
+    // prateleiras no fundo
+    if (l.id !== 'missoes'){ for (const y of [1.5, 2.6]) bx('madeira', .7, .12, 4.4, 13.45, y); for (const k of [-2.2, 2.2]) bx('madeira', .7, 2.7, .14, 13.45, 1.35, k); }
+    const frasco = (dist, y, dz, hex, k = 1) => { add(C(hex), new THREE.SphereGeometry(.17*k, 10, 8), X(dist), H + y + .15*k, z + dz); add(C(hex), cyl(.05*k, .07*k, .2*k, 6), X(dist), H + y + .36*k, z + dz); add(C(0x8a5a32), cyl(.06*k, .06*k, .07*k, 6), X(dist), H + y + .49*k, z + dz); };
+    const bau = (dist, y, dz, k = 1) => { bx('madeira', .8*k, .55*k, 1.15*k, dist, y + .28*k, dz); add('madeira', new THREE.CylinderGeometry(.4*k, .4*k, 1.15*k, 10, 1, false, 0, Math.PI).rotateX(Math.PI/2).rotateZ(Math.PI/2).scale(1, .75, 1), X(dist), H + y + .55*k, z + dz); for (const q of [-.38, .38]) bx(C(0xc9972b), .84*k, .62*k, .1*k, dist, y + .34*k, dz + q*k); bx(C(0xc9972b), .06, .18*k, .2*k, dist - .42*k, y + .45*k, dz); };
+    const saco = (dist, dz, hex, k = 1) => { add(C(hex), new THREE.SphereGeometry(.42*k, 10, 8).scale(1, 1.15, 1), X(dist), H + .45*k, z + dz); add(C(hex), cyl(.1*k, .18*k, .22*k, 8), X(dist), H + .98*k, z + dz); };
+    const moedas = (dist, y, dz, n) => { for (let i = 0; i < n; i++) add(C(0xf0c04a), cyl(.1, .1, .045, 10), X(dist + (rnd() - .5)*.5), H + y + rnd()*.14, z + dz + (rnd() - .5)*.5); };
+    const espada = (dist, y, dz) => { bx(C(0xcfd6e6), .07, 1.15, .14, dist, y + .2, dz); bx(C(0xc9972b), .1, .09, .5, dist, y - .4, dz); bx(C(0x5a3320), .09, .32, .09, dist, y - .6, dz); };
+    if (l.id === 'mercado'){
+      const cores = [0xe0455a, 0x4aa3ff, 0x55d07a, 0xc56cf0, 0xffc13d];
+      for (let i = 0; i < 6; i++) frasco(9.55, 1.12, -1.9 + i*.42, cores[i % 5]);
+      for (let i = 0; i < 9; i++){ frasco(13.4, 1.56, -1.9 + i*.47, cores[(i + 2) % 5]); if (i % 2 === 0) frasco(13.4, 2.66, -1.8 + i*.45, cores[i % 5], 1.25); }
+      for (let i = 0; i < 14; i++) add(C(i % 2 ? 0xd9402f : 0xe8a22b), new THREE.IcosahedronGeometry(.11, 1), X(9.4 + rnd()*.5), H + 1.22, z + .7 + rnd()*1.2);
+      saco(10.2, -2.1, 0xb89a6a); bau(12.6, 0, 1.7, .9); saco(12.4, -1.8, 0x9a7b50, 1.2);
+      for (const k of [-1.4, -.5, .4, 1.3]){ bx(C(0x8a6a3a), .03, .5, .03, 11.2, 3.75, k); add(C(k > 0 ? 0x6a9a3a : 0x9a7b50), new THREE.ConeGeometry(.2, .5, 7).rotateX(Math.PI), X(11.2), H + 3.3, z + k); }
+    } else if (l.id === 'forja'){
+      add('parede', box(1.3, 2.6, 2.4, 2), X(13.1), H + 1.3, z - .9); add('parede', cyl(.5, .9, 7, 8), X(13.3), H + 6, z - .9);
+      add(C(0x120a08), box(.1, 1.1, 1.3), X(12.42), H + 1.05, z - .9); add(chama, new THREE.BoxGeometry(.06, .5, 1.05), X(12.36), H + .8, z - .9);
+      for (let i = 0; i < 9; i++) add(chama, new THREE.ConeGeometry(.12, .3 + rnd()*.35, 5), X(12.3), H + 1.15, z - 1.35 + i*.11);
+      luz(X(12), H + 1.2, z - .9, 3.6); mancha(X(11.6), z - .9, 4);
+      const ferro = C(0x4a4a58); bx('madeira', .7, .5, .7, 10.7, .25, 1.4); bx(ferro, .4, .25, .9, 10.7, .63, 1.4); bx(ferro, .55, .22, 1.35, 10.7, .86, 1.4); add(ferro, new THREE.ConeGeometry(.16, .55, 6).rotateX(Math.PI/2), X(10.7), H + .86, z + 2.3);
+      bx(C(0x8a5a32), .07, .07, .7, 10.7, 1.02, 1.3); bx(ferro, .18, .18, .3, 10.7, 1.02, .95);
+      bx('madeira', .2, .14, 2.3, 13.5, 2.75, 1.2); for (let i = 0; i < 4; i++) espada(13.4, 2.4, .35 + i*.55);
+      for (let i = 0; i < 4; i++) bx(C(i % 2 ? 0xb8bfd0 : 0xe0b050), .3, .11, .55, 9.55, 1.18 + (i > 1 ? .12 : 0), -1.4 + (i % 2)*.42);
+      espada(9.6, 1.25, 1.2); add(C(0x6b4a2a), cyl(.45, .4, .9, 10), X(10.2), H + .45, z - 2); add(C(0x3a6a8a), cyl(.4, .4, .04, 10), X(10.2), H + .9, z - 2);
+    } else if (l.id === 'roupa'){
+      const cores = [0x8b3fc7, 0x2f6fb0, 0xc0392b, 0x2e8b57, 0xd9a62e];
+      for (let i = 0; i < 10; i++) add(C(cores[i % 5]), cyl(.17, .17, .7, 10).rotateZ(Math.PI/2), X(13.4), H + 1.74 + (i > 4 ? 1.1 : 0), z - 1.7 + (i % 5)*.85);
+      for (const [k, hex] of [[-1.5, 0x8b3fc7], [.3, 0xc0392b], [1.9, 0x2f6fb0]]){      // manequins com capa
+        const d = 11.9; add('madeira', cyl(.05, .05, 1, 6), X(d), H + .5, z + k); add('madeira', cyl(.3, .34, .08, 10), X(d), H + .04, z + k);
+        add(C(hex), cyl(.2, .33, .85, 10), X(d), H + 1.42, z + k); add(C(0xcbb294), new THREE.SphereGeometry(.17, 10, 8), X(d), H + 2.06, z + k);
+        add(pano, plano(.85, 1.35).rotateY(gira).rotateZ(0), X(d + .3), H + 1.25, z + k); bx(C(0xc9972b), .5, .07, .5, d, 1.84, k);
+      }
+      for (let i = 0; i < 4; i++) add(C(cores[i]), cyl(.13, .13, 1.1, 8).rotateX(Math.PI/2), X(9.55), H + 1.25, z - 1.1 + (i % 2)*.05 + i*.0 + (i > 1 ? 1.9 : 0) + (i % 2)*.3);
+    } else if (l.id === 'bau'){
+      add(C(0x55505e), cyl(1.5, 1.5, .2, 28).rotateZ(Math.PI/2), X(13.75), H + 2.3, z); add(C(0xc9972b), new THREE.TorusGeometry(1.5, .13, 8, 32).rotateY(Math.PI/2), X(13.6), H + 2.3, z);
+      for (let i = 0; i < 4; i++) bx(C(0xd9b45c), .1, .09, 1.7, 13.55, 2.3, 0); for (let i = 0; i < 4; i++) add(C(0xd9b45c), new THREE.BoxGeometry(.1, .09, 1.7).rotateX(i*Math.PI/4), X(13.52), H + 2.3, z);
+      bau(12.3, 0, -1.6); bau(12.5, 0, 0, 1.2); bau(12.3, 0, 1.65); bau(12.3, .75, -1.55, .7); moedas(11.3, .03, -.9, 40); moedas(11.4, .03, 1, 40); moedas(9.6, 1.13, 1.2, 26); moedas(9.6, 1.13, -1.3, 14); bau(9.65, 1.12, 0, .6);
+      luz(X(11.5), H + .8, z, 3, luzTex, .3);
+    } else if (l.id === 'missoes'){
+      bx('madeira', .2, 3.4, 4.6, 13.6, 2.3); bx('claro', .3, .18, 4.9, 13.55, 4.05); bx('claro', .3, .18, 4.9, 13.55, .55);
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++){ const w = .65 + rnd()*.2, h = .7 + rnd()*.2, q = new THREE.PlaneGeometry(w, h).rotateZ((rnd() - .5)*.22).rotateY(gira);
+        const py = 1.25 + j*.98, pz = -1.65 + i*1.1; add(C(0xe9d9ae), q, X(13.46), H + py, z + pz); add(C(0xb3261e), new THREE.IcosahedronGeometry(.07, 0), X(13.43), H + py + h*.36, z + pz);
+        for (let k = 0; k < 3; k++) bx(C(0x6a5638), .02, .035, w*(.45 + rnd()*.25), 13.44, py + .08 - k*.14, pz); }
+      for (let i = 0; i < 7; i++) add(C(0xe9d9ae), cyl(.08, .08, .6, 8).rotateX(Math.PI/2).rotateY(rnd()*1.4 - .7), X(9.5 + rnd()*.3), H + 1.2, z - 1.6 + i*.5);
+      add(C(0xf3e6c8), cyl(.08, .08, .4, 6), X(9.6), H + 1.3, z + 1.9); add(chama, new THREE.IcosahedronGeometry(.08, 0).scale(1, 1.8, 1), X(9.6), H + 1.6, z + 1.9); luz(X(9.6), H + 1.65, z + 1.9, 1.2);
+      bau(11.6, 0, 1.6, .8);
+    } else {
+      const ovo = (dist, y, dz, hex, k = 1) => { add(C(0xb08a4a), new THREE.TorusGeometry(.3*k, .11*k, 6, 14).rotateX(Math.PI/2), X(dist), H + y + .08*k, z + dz); add(C(hex), new THREE.SphereGeometry(.22*k, 12, 10).scale(1, 1.32, 1), X(dist), H + y + .34*k, z + dz); };
+      ovo(9.6, 1.12, -1.4, 0x7ad0ff); ovo(9.6, 1.12, -.4, 0xffd23e); ovo(9.6, 1.12, .6, 0xff7a6a);
+      for (let i = 0; i < 5; i++){ ovo(13.4, 1.56, -1.7 + i*.85, [0x9be870, 0xe0a0ff, 0xffffff, 0x70e0d0, 0xffb060][i], .8); if (i % 2 === 0) ovo(13.4, 2.66, -1.7 + i*.85, 0x2a1c3a, .9); }
+      ovo(11.6, 0, -1.3, 0x6a35b0, 2.4); ovo(11.8, 0, 1.4, 0xe8e2d0, 1.9); luz(X(11.6), H + 1, z - 1.3, 2.6, roxoTex, .45);
+      bx('madeira', .14, 2.2, .14, 10.4, 1.1, 2); bx('madeira', .14, .14, 1.1, 10.4, 2.2, 1.6);
+      for (const k of [-.3, .9]){ add(C(0x8a8a9a), cyl(.3, .22, .18, 12), X(8.95 + .9), H + .09, z + 2.1 - (k + .3)*3); }
+    }
+  }
 }

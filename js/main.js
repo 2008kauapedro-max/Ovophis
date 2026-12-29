@@ -6,7 +6,7 @@ import * as Items from './items.js';
 import * as Quests from './quests.js';
 import { PARTS, SKINS, HAIRS, part, copy, fromOld, random } from './look.js';
 import { WORLD, planChunk, buildWorld, AREAS, glow, ground, biomeAt, ZONES, zoneAt } from './world.js';
-import { floorH } from './cidadela.js';
+import { floorH, solido, camLimite, noSalao } from './cidadela.js';
 import { loadMonsters, makeModel } from './models.js';
 import { reveal, drawMini, drawFull } from './map.js';
 import { Hero, makeDust, makeSlime, makeEgg } from './actors.js';
@@ -23,7 +23,8 @@ import { sentir } from './passagens.js';
 import { setFxAmount, fxCount, initFx, burst, streak, impact, sparks, hitFlash, dome, makeTrail, greyFlash, updateFx } from './fx.js';
 import { COMBO_TIME, HIT_AT } from './poses.js';
 import { ring, initSkills, useSkill, updateSkills, skillHud, resetSkills, arc as slashArc, SKILLS, barSlots, barChoices, barThing, BAR_SIZE } from './skills.js';
-import { initInv, openBag, openBank, visitMarket } from './invui.js';
+import { initInv, openBag, openBank, visitMarket, visitForge, visitPet } from './invui.js';
+import { criarPasseio } from './passeio.js';
 import { data, save, wipe, TEST } from './save.js';
 import { petItem, petLoot, petLevel, petPrep } from './petgear.js';
 import * as B from './balance.js';
@@ -416,8 +417,11 @@ function enterBiome(id){
 function loadWorld(){
   initFx(scene);
   bakeNature(renderer); area = buildWorld(); scene.add(area.group); applyExtras();
-  for (const n of area.npcs){ const h = new Hero(n.kind, n.color, 1.75); h.group.position.set(n.x, ground(n.x,n.z), n.z); h.group.rotation.y = Math.atan2(-n.x,-n.z); scene.add(h.group);
-    npcActors.push({ ...n, use:n.label, hero:h, group:h.group, label:makeLabel(n.nome, false, '#ffd666') }); }
+  for (const n of area.npcs){
+    // loja com vendedor: o boneco fica atrás do balcão; sem vendedor (mural, criadouro) é só o ponto
+    const h = n.kind ? new Hero(n.kind, n.color, 1.75) : null, g = h ? h.group : new THREE.Group();
+    g.position.set(n.lx, ground(n.lx, n.lz) + (h ? .34 : 0), n.lz); g.rotation.y = -n.lado*Math.PI/2; scene.add(g);
+    npcActors.push({ ...n, use:n.label, hero:h, group:g, label:makeLabel(n.dono || n.nome, false, '#ffd666') }); }
   const h = new Hero('barbarian', 5, 1.75); h.group.position.set(-4.5, ground(-4.5,70), 70); h.group.rotation.y = 1.2; scene.add(h.group);
   npcActors.push({ id:'rival', x:-4.5, z:70, hero:h, group:h.group, label:makeLabel('Caio · ovo dourado', false, '#ff9d5c'), use:'Desafiar (PvP)' });
   buildPortals(area.group, area.obstacles); chests = buildChests(area.group);
@@ -1051,7 +1055,7 @@ function openEditor(done){
   keys.clear(); resetJoy(); blockHold = false; if (document.pointerLockElement) document.exitPointerLock();
   if (mode === 'play'){ closeModal(); mode = 'edit'; hero.lean(0,0,1); $('hud').classList.add('hidden'); } else mode = 'edit';
   $('start').classList.add('hidden'); $('editor').classList.remove('hidden'); $('labels').style.display = 'none';
-  if (edit.back === 'play'){ hero.group.position.set(0, 0, 12); snake.group.visible = false; }
+  if (edit.back === 'play'){ hero.group.position.set(0, ground(0,-4.5), -4.5); snake.group.visible = false; }   // na praça alta, com o castelo ao fundo
   drawEditor();
 }
 function closeEditor(){
@@ -1152,7 +1156,7 @@ function openSettings(){
       }
     } else if (cfgTab === 'jogo'){
       b.append(toggle('Nomes em cima dos personagens', data.showNames, k => set('showNames', k)), toggle('Régua de direções', data.showRuler, k => set('showRuler', k)),
-        toggle('Mensagens do chat na tela', data.showChat, k => set('showChat', k)), btn('Ver o tutorial de novo', () => { closeModal(); tutorial(0); }),
+        toggle('Mensagens do chat na tela', data.showChat, k => set('showChat', k)), btn('Ver o tutorial de novo', () => { closeModal(); tutorial(); }),
         // o app instalado não deixa digitar ?teste no endereço
         btn(TEST ? 'Sair do modo de teste' : 'Abrir modo de teste (dragão, níveis e itens)', () => { save(); location.search = TEST ? '' : '?teste'; }, 'primary'),
         el('p', 'Com um menu aberto você fica AFK: os monstros param e os outros jogadores veem “AFK” no seu nome.', 'note'));
@@ -1179,6 +1183,9 @@ function use(){
   else if (n.id === 'mercado') visitMarket();
   else if (n.id === 'bau') openBank();
   else if (n.id === 'roupa') openEditor();
+  else if (n.id === 'forja') visitForge();
+  else if (n.id === 'missoes') openQuests();
+  else if (n.id === 'criadouro') visitPet();
   else if (n.id === 'reviver'){ if (!data.bandages) return toast('Você não tem bandagem. Ela é vendida no mercado.'); reviving = n.who; social.send(n.who, 'reviver'); toast('Levantando...'); }
   else if (n.id === 'rival') startDuel();
   else if (n.id === 'dg') startDungeon(n.d);
@@ -1348,7 +1355,7 @@ let mapSel = 'centro';
 function places(){
   const npc = (id, nome) => { const n = npcActors.find(o => o.id === id); return n && { id, cat:'Na vila', nome, x:n.x, z:n.z, ic:id === 'bau' ? 'bag' : id === 'roupa' ? 'torso' : 'coin' }; };
   return [{ id:'centro', cat:'Teleporte', nome:'Centro da vila', x:0, z:5, tp:true, ic:'casa' },
-    npc('mercado','Mercado'), npc('bau','Baú'), npc('roupa','Alfaiate'),
+    npc('mercado','Mercado'), npc('forja','Forja'), npc('roupa','Alfaiate'), npc('bau','Baú'), npc('missoes','Missões'), npc('criadouro','Criadouro'),
     ...Object.entries(AREAS).filter(([k]) => k !== 'cidade').map(([k, a]) => ({ id:k, cat:'Regiões', nome:a.nome, x:a.x*1.4, z:a.z*1.4, ic:'round' })),
     ...ZONES.map(q => { const a = Math.hypot(P.pos.x, P.pos.z) > 30 ? Math.atan2(P.pos.x, P.pos.z) : 0, r = q.r + 40; return { id:'z-' + q.id, cat:'Bichos fortes', nome:q.nome, x:Math.sin(a)*r, z:Math.cos(a)*r, ic:'skull' }; }),
     ...(mapPoint || data.way?.id === 'ponto' ? [{ ...(mapPoint || data.way), cat:'Minha marca', ic:'round' }] : []),
@@ -1543,6 +1550,8 @@ function walk(p, dx, dz, r, pes){
   const n = Math.max(1, Math.ceil(Math.hypot(dx,dz)/.25));
   for (let i = 0; i < n; i++){
     const ax = p.x, az = p.z; p.x += dx/n; p.z += dz/n; unstick(p, r, pes);
+    // paredes e balcões do castelo (voando por cima do telhado, passa)
+    if (solido(p.x, p.z, r) && !(p === P.pos && P.y > 11)){ if (!solido(p.x, az, r)) p.z = az; else if (!solido(ax, p.z, r)) p.x = ax; else if (!solido(ax, az, r)){ p.x = ax; p.z = az; } }
     // muro da cidadela: não sobe nem cai de um degrau alto (pulando ou voando, desce)
     const ar = p === P.pos ? P.y : 0, f0 = floorH(ax, az), bloqueia = f => f - f0 > ar + .55 || f0 - f > .55 && ar <= 0;
     if (bloqueia(floorH(p.x, p.z))){ if (!bloqueia(floorH(p.x, az))) p.z = az; else if (!bloqueia(floorH(ax, p.z))) p.x = ax; else { p.x = ax; p.z = az; } }
@@ -1727,7 +1736,8 @@ function updatePlay(dt, t){
   const here = biomeAt(P.pos.x, P.pos.z); if (here !== area.id) enterBiome(here);
   if (here === 'cidade' && !hero.dead) P.hp = Math.min(P.maxHp, P.hp + dt*Math.max(8, P.maxHp*.05));
 
-  npcActors.forEach(n => { n.group.visible = !hidden(n.x, n.z, 1); if (n.group.visible) n.hero?.update(dt); });
+  npcActors.forEach(n => { n.group.visible = !hidden(n.x, n.z, 1) && (!n.loja || P.pos.z < -4); if (n.group.visible) n.hero?.update(dt); });
+  passeio?.update(clockT, P.pos);
   nearUse = null; let best = 3.2;
   for (const n of npcActors){ if (n.id === 'dg') continue; const d = Math.hypot(n.x-P.pos.x, n.z-P.pos.z); if (d < best && !(n.id === 'rival' && duel)){ best = d; nearUse = n; } }
   let close = 2.4;
@@ -1796,9 +1806,12 @@ function updateCamera(dt){
   // não deixa a câmera entrar nas casas
   let d = P.duck || P.narrow ? Math.min(dist, 4) : dist;
   for (let r = 1.5; r <= dist; r += .4){ const x = look_at.x - fx*r, z = look_at.z - fz*r;
-    if (ty - base + fy*r < 9 && area.obstacles.some(o => !o.ghost && o.r > .55 && Math.hypot(o.x-x, o.z-z) < o.r + .25)){ d = Math.max(2.2, r - .4); break; } }
+    if (ty - base + fy*r < 9 && area.obstacles.some(o => !o.ghost && !o.nocam && o.r > .55 && Math.hypot(o.x-x, o.z-z) < o.r + .25)){ d = Math.max(2.2, r - .4); break; } }
   const cx = look_at.x - fx*d, cz = look_at.z - fz*d;
   camera.position.set(cx, Math.max(ty + fy*d + (P.flying ? d*.22 : 0), ground(cx,cz) + .8), cz);
+  // não atravessa as paredes nem o teto do castelo
+  const livre = camLimite(look_at.x, ty, look_at.z, camera.position.x, camera.position.y, camera.position.z);
+  if (livre < 1) camera.position.set(look_at.x + (camera.position.x - look_at.x)*livre, ty + (camera.position.y - ty)*livre, look_at.z + (camera.position.z - look_at.z)*livre);
   camera.lookAt(look_at.x + fx*2, ty - fy*2 + .2, look_at.z + fz*2);
   seeThrough(dt);
   trauma = Math.max(0, trauma - dt*1.7); const q = trauma*trauma, t = clockT*38;
@@ -1814,7 +1827,8 @@ function updateHud(dt){
     node.style.visibility = vis ? '' : 'hidden'; if (vis){ node.style.left = (v.x+1)/2*innerWidth + 'px'; node.style.top = (1-v.y)/2*innerHeight + 'px'; } };
   for (const e of enemies) if (e.flash && (e.flash -= dt) <= 0) unwhiten(e);
   for (const e of enemies){ if (e.gone) continue; put(e.label, e.x, e.h, e.z); const gap = e.lv - lvl(); e.label.style.color = gap >= 6 ? '#ff5468' : gap >= 3 ? '#ffb02e' : ''; const hw = Math.max(0, e.hp/e.max*100) + '%'; for (const b of e.label.lastChild.children) if (b.style.width !== hw) b.style.width = hw; }
-  for (const n of npcActors) put(n.label, n.x, n.top || 2.8, n.z);
+  for (const n of npcActors){ put(n.label, n.lx ?? n.x, n.top || 2.8, n.lz ?? n.z);
+    if (n.loja && !noSalao(P.pos.x, P.pos.z)) n.label.style.visibility = 'hidden'; }
   for (const p of social.players.values()) put(p.label, p.x, 2.8 + p.y, p.z);
   for (const [id, cd, max] of [['b-atk',P.atkCd,P.atkMax||1],['b-pot',P.potCd,POT_CD],['b-skill',pet.down > 0 ? pet.down : pet.fight ? pet.spCd || 0 : 0, pet.down > 0 ? B.PET_DOWN : B.PETS[data.petKind]?.sp?.cd || 1],['b-dodge',P.dodgeCd,.75]]){
     const u = $(id).querySelector('u'), n = cd > .95 ? String(Math.ceil(cd)) : ''; u.style.setProperty('--cd', Math.max(0, Math.min(100, cd/max*100)) + '%'); if (u.textContent !== n) u.textContent = n; }
@@ -1886,25 +1900,18 @@ function updateEgg(dt){
   if (egg.baby) egg.baby.update(dt, clockT, { x:.7*Math.sin(.7), z:1.8*Math.cos(.7) }, 0);
   if (egg.time > 3.8){ egg.baby.dispose(); showroom.clear(); egg = null; data.egg = true; save(); beginPlay(); }
 }
-const STEPS = () => [
-  ['Bem-vindo, ' + data.name + '!', touch ? 'Ande com o analógico da esquerda e arraste o dedo na tela para girar a câmera. Em ⚙️ dá para deixar o analógico livre.' : 'Ande com W A S D e gire com o mouse. F ou clique esquerdo ataca, Espaço agacha, C pula. Tab abre as opções, onde você troca as teclas.', 'joy'],
-  ['Seu pet luta', 'Perto de um monstro, toque no botão do pet: ele vai, rodeia e tira a atenção de você. Toque de novo para ele voltar. Ele tem vida própria: se apanhar demais, desmaia por 20 segundos.', 'b-skill'],
-  ['Agache para sumir', 'Agachado atrás de uma pedra ou árvore o monstro te perde de vista.', 'b-crouch'],
-  ['Missões e masmorras', 'O caderno guarda missões, só faz se quiser. Os portais coloridos no mapa são masmorras, e há baús escondidos.', 'b-quest'],
-  ['Cuidado fora da cidade', 'Se morrer lá fora, perde a mochila. Guarde no baú. Monstro com nome laranja ou vermelho é forte demais para você.', 'status'],
-];
-function tutorial(i){
-  const list = STEPS(), [title, text, target] = list[i];
-  document.querySelectorAll('.spot').forEach(n => n.classList.remove('spot'));
-  const done = () => { document.querySelectorAll('.spot').forEach(n => n.classList.remove('spot')); data.tutorial = true; save(); closeModal(); };
-  (document.getElementById(target) || document.querySelector(`[data-hud="${target}"]`))?.classList.add('spot');
-  openModal(title, b => b.append(el('p', text), el('p', `${i+1} de ${list.length}`, 'note'), btn(i < list.length-1 ? 'Próximo' : 'Jogar!', () => i < list.length-1 ? tutorial(i+1) : done(), 'primary big'), ...(i < list.length-1 ? [btn('Pular tutorial', done)] : [])), true);
+// tutorial: setas no chão e aviso no canto (ver passeio.js)
+let passeio = null;
+function tutorial(){
+  closeModal();
+  passeio ||= criarPasseio({ scene, ground, touch, fim:() => { data.tutorial = true; data.tour = true; save(); } });
+  passeio.comecar(data.name);
 }
 function beginPlay(){
   mode = 'play'; $('start').classList.add('hidden'); $('eggs').classList.add('hidden'); $('hud').classList.remove('hidden');
   hero.group.visible = true; newHero(); P.maxHp = maxHp(); P.hp = P.maxHp;
   area.group.position.set(0,0,0); npcActors.forEach(n => n.group.visible = true); newSnake(); petReset(); place(0, 0); applyHud(); requestAnimationFrame(applyHud); goOnline();
-  if (!data.tutorial && !window.__noTutorial) setTimeout(() => mode === 'play' && tutorial(0), 900);
+  if (!data.tour && !window.__noTutorial) setTimeout(() => mode === 'play' && tutorial(), 900);
 }
 $('b-egg').onclick = () => { $('b-egg').classList.add('hidden'); egg.hatch = true; play('egg', .9); };
 // Android: tela cheia e trava deitado. iPhone não permite, então ensina o atalho.
@@ -1947,5 +1954,5 @@ Promise.all([loadAll(p => { $('load-bar').style.width = p*100 + '%'; $('load-pc'
   $('splash').classList.add('out'); setTimeout(() => $('splash').remove(), 800);
   $('in-name').value = data.name; $('in-adult').checked = data.adult;
   startLabels();
-  window.__game = { quality:setQuality, level, auto, dungeons:DUNGEONS, pet, petCommand, startDungeon, get run(){ return run; }, party, renderer, scene, camera, P, data, get area(){ return area; }, get enemies(){ return enemies; }, get hero(){ return hero; }, get mode(){ return mode; }, view(y, z){ yaw = y; if (z) zoom = z; }, social, travel, walk, hurtPlayer, damageEnemy, newSnake, get snake(){ return snake; } };
+  window.__game = { quality:setQuality, level, auto, dungeons:DUNGEONS, pet, petCommand, startDungeon, get run(){ return run; }, party, renderer, scene, camera, P, data, get area(){ return area; }, get enemies(){ return enemies; }, get hero(){ return hero; }, get mode(){ return mode; }, view(y, z){ yaw = y; if (z) zoom = z; }, social, travel, walk, hurtPlayer, damageEnemy, newSnake, tutorial, editor:openEditor, use, place, get passeio(){ return passeio; }, get near(){ return nearUse; }, get snake(){ return snake; } };
 }).catch(err => { console.error(err); clearInterval(tipTimer); $('load-tx').textContent = 'Não consegui carregar os modelos. Recarregue a página.'; });
