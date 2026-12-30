@@ -26,6 +26,7 @@ import { initPanel, openSocial, refreshSocial, setupChat, incoming, openChat, cl
 import { partImage, heroImage } from './thumbs.js';
 import { sentir } from './passagens.js';
 import { batata } from './batata.js';
+import { criarCaverna, noCaverna, CAVERNA, ENTRADA as CAV_ENTRADA, SAIDA as CAV_SAIDA } from './caverna.js';
 import { setFxAmount, fxCount, initFx, burst, streak, impact, sparks, hitFlash, dome, makeTrail, greyFlash, updateFx } from './fx.js';
 import { COMBO_TIME, HIT_AT } from './poses.js';
 import { ring, initSkills, useSkill, updateSkills, skillHud, resetSkills, arc as slashArc, SKILLS, barSlots, barChoices, barThing, BAR_SIZE } from './skills.js';
@@ -505,6 +506,7 @@ const stream = budget => area.stream(P.pos.x, P.pos.z, yaw, budget, spawnChunk, 
 // coloca o jogador em um ponto do mundo (começo do jogo e volta para a cidade)
 function place(x, z, face = Math.PI){
   if (salao?.on && !noSalaoEscuro(x, z)) sairSalao();
+  if (cave?.on && !noCaverna(x, z)) sairCaverna();
   if (!x && !z) pitch = .09;   // nascendo na cidadela: olha reto para o ovo e o castelo
   P.vx = P.vz = P.kx = P.kz = P.y = P.vy = P.sup = 0; P.climb = null; endSlide(); trauma = freeze = 0; P.slam = false; P.comboT = 0; P.heal = 0; P.potCd = 0; P.atkCd = 0; P.hitQueue = []; P.land = null; P.sta = 100; P.tired = false; P.runOn = false; P.riding = false; P.dj = false; resetSkills(); blockHold = false; duel = null;
   shots.forEach(o => toss(o.obj)); shots = []; drops.forEach(d => toss(d.obj)); drops = [];
@@ -513,7 +515,7 @@ function place(x, z, face = Math.PI){
   snake && snake.place(x + 1.4, z + 1); setCrouch(false); setProne(false); pet.fight = false; pet.target = null; reveal(x, z); enterBiome(biomeAt(x,z));
 }
 function enterBiome(id){
-  area.id = id; if (mode === 'play') quest('reach', id); const A = id === 'salao' ? { nome:'Salão do Gigante', sub:'Limpe cada sala para avançar' } : AREAS[id]; $('ban-t').textContent = A.nome; $('ban-s').textContent = A.sub; $('banner').classList.add('on'); setTimeout(() => $('banner').classList.remove('on'), 2300);
+  area.id = id; if (mode === 'play') quest('reach', id); const A = id === 'salao' ? cave?.on ? { nome:cave.d.nome, sub:'Três câmaras. O chefe está na última' } : { nome:'Salão do Gigante', sub:'Limpe cada sala para avançar' } : AREAS[id]; $('ban-t').textContent = A.nome; $('ban-s').textContent = A.sub; $('banner').classList.add('on'); setTimeout(() => $('banner').classList.remove('on'), 2300);
 }
 function loadWorld(){
   initFx(scene);
@@ -528,7 +530,8 @@ function loadWorld(){
   // portais e baús entram na lista fixa: a outra é refeita a cada pedaço de mundo carregado
   buildPortals(area.group, area.fixos); chests = buildChests(area.group);
   for (const [x, z] of CHESTS) area.fixos.push({ x, z, r:.7, top:ground(x,z) + .9 }); area.refresh();
-  for (const d of DUNGEONS) npcActors.push({ id:'dg', d, x:d.x, z:d.z, group:d.group, top:5.2, label:makeLabel(`${d.nome} · Nv ${d.lv}`, false, '#8fe0ff'), use:'Entrar na masmorra' });
+  for (const d of DUNGEONS) npcActors.push({ id:'dg', d, x:d.x, z:d.z, group:d.group, top:5.2, label:makeLabel(`${d.nome} · Nv ${d.lv}`, false, '#8fe0ff'), use:'Entrar na caverna' });
+  npcActors.push({ id:'cave-out', x:CAV_SAIDA.x, z:CAV_SAIDA.z, group:new THREE.Group(), top:3, label:makeLabel('Saída', false, '#d9f2ff'), use:'Sair da caverna' });
   // a entrada de pedra do salão escuro, na floresta perto da vila
   const porta = prop('entrada').scene.clone(), gx = -30, gz = 54; porta.scale.setScalar(8); porta.position.set(gx, ground(gx, gz) - .1, gz); porta.rotation.y = Math.atan2(-gx, -gz); area.group.add(porta);
   const rot = porta.rotation.y; for (const s of [-1, 1]) area.fixos.push({ x:gx + Math.cos(rot)*3*s, z:gz - Math.sin(rot)*3*s, r:1.2 }); area.fixos.push({ x:gx - Math.sin(rot)*1.4, z:gz - Math.cos(rot)*1.4, r:2 }); area.refresh();
@@ -654,6 +657,40 @@ async function entrarSalao(){
     e.dg = e.hall = true; e.sala = i; e.chunk = 'hall'; e.face = 0; e.group.rotation.y = 0;
   }));
   play('invite', .9);
+}
+// as quatro masmorras são cavernas: o bando fica lá dentro, morreu fica morto e volta só depois de um tempo
+let cave = null, voltaCave = null;
+function entrarCaverna(d){
+  if (indo || run || salao?.on) return;
+  cave ||= criarCaverna(scene);
+  voltaCave = { x:P.pos.x, z:P.pos.z };
+  if (P.riding) mount(false); P.flying = false;
+  cave.on = true; cave.limpa = false; cave.group.visible = true; cave.abrir(d);
+  area.setDentro(() => cave.solids);
+  place(CAV_ENTRADA.x, CAV_ENTRADA.z, Math.PI); pitch = .3;
+  const andar = data.dungeons?.[d.id] || 0, lv = B.dungeonLv(d.lv, lvl(), andar);
+  const bandos = [[0,-16,5], [9,-41,7], [-3,-72,5]];
+  let n = 0, vivos = 0; cave.falta = 0;
+  bandos.forEach(([cx, cz, quantos], sala) => { for (let i = 0; i < quantos; i++, n++){
+    const boss = sala === 2 && i === 0, vaga = `cv-${d.id}${n}`, volta = deadUntil(vaga);
+    if (volta > Date.now()){ cave.falta = Math.max(cave.falta, volta - Date.now()); continue; }
+    const a = i*2.4 + sala, r = boss ? 0 : 3 + (i%3)*2;
+    const e = makeEnemy(boss ? d.boss : d.pool[(i + sala) % d.pool.length], CAVERNA.x + cx + Math.sin(a)*r, CAVERNA.z + cz + Math.cos(a)*r - (boss ? 5 : 0), lv);
+    e.dg = e.cave = true; e.vaga = vaga; e.sala = sala; e.chunk = 'cave'; e.face = 0; vivos++; } });
+  if (!vivos){ cave.limpa = true; toast(`Você já limpou essa caverna. O bando volta em ${Math.ceil(cave.falta/60000)} min`); }
+  play('invite', .8);
+}
+function sairCaverna(){
+  if (!cave?.on) return;
+  cave.on = false; cave.group.visible = false;
+  for (const e of enemies.filter(e => e.cave)) removeEnemy(e); enemies = enemies.filter(e => !e.cave);
+  area.setDentro(null);
+}
+function cavernaLimpa(){
+  const d = cave.d, lv = B.dungeonLv(d.lv, lvl(), data.dungeons?.[d.id] || 0), coins = 25 + Math.min(lv, 100)*5;
+  cave.limpa = true; data.coins += coins; data.dungeons ||= {}; data.dungeons[d.id] = (data.dungeons[d.id] || 0) + 1;
+  for (let i = 0; i < 3; i++) dropAt(P.pos.x + Math.sin(i*2.1)*2, P.pos.z + Math.cos(i*2.1)*2, { item:Items.loot(lv + 4, i === 0) });
+  feed(B.dungeonXp(lvl(), lv)); quest('dungeon', d.id); toast(`${d.nome} limpa! +${coins} moedas`); gained(`+${coins} moedas`, '#ffd666'); play('win', .9); save();
 }
 function sairSalao(){
   if (!salao?.on) return;
@@ -1084,6 +1121,7 @@ function slay(e, left, by = [], quiet = false){
   if (e.camp && !enemies.some(o => o.camp === e.camp && !o.gone)) campClear(DUNGEONS.find(d => d.id === e.camp));
   play('coin', .45, 1, .2);
   const got = Math.max(1, Math.round(e.coin*.22)); data.coins += got; gained(`+${got} moedas`, '#ffd666');
+  if (e.cave){ data.slain ||= {}; data.slain[e.vaga] = Date.now() + CAMP_BACK; }
   if (e.hall && e.rig === 'gigante') return giganteCaiu(e);
   dropAt(e.x, e.z, { essence:Math.max(1, Math.round(B.killXp(lvl(), e.lv, e.tier)*e.xpW)) });
   if (e.boss) dropAt(e.x+1, e.z, { item:Items.loot(e.lv, true) });
@@ -1392,9 +1430,10 @@ function use(){
   else if (n.id === 'criadouro') visitPet();
   else if (n.id === 'reviver'){ if (!data.bandages) return toast('Você não tem bandagem. Ela é vendida no mercado.'); reviving = n.who; social.send(n.who, 'reviver'); toast('Levantando...'); }
   else if (n.id === 'rival') startDuel();
-  else if (n.id === 'dg') startDungeon(n.d);
+  else if (n.id === 'dg') entrarCaverna(n.d);
   else if (n.id === 'chest') openChest(n.c);
   else if (n.id === 'salao-in') entrarSalao();
+  else if (n.id === 'cave-out'){ const b = voltaCave || { x:0, z:4 }; place(b.x, b.z); }
   else if (n.id === 'salao-out'){ const b = volta || { x:0, z:4 }; place(b.x, b.z); }
   else if (n.id === 'salao-bau') abrirBau();
 }
@@ -1981,6 +2020,7 @@ function updatePlay(dt, t){
     if (want && !e.back){ e.keep = .6; } else e.keep = e.back || hero.dead ? 0 : (e.keep || 0) - dt;
     // no salão cada bando só luta quando você entra na sala dele
     if (e.hall && e.sala !== salaDe(P.pos.z)) e.keep = 0;
+    if (e.cave){ const c = cave.camaraDe(P.pos.x, P.pos.z); if (c === e.sala && (c > 0 || Math.hypot(P.pos.x - e.x, P.pos.z - e.z) < 8 || e.hp < e.maxHp)){ e.keep = .6; e.back = false; } else if (c >= 0) e.keep = 0; }
     const chase = e.keep > 0;
     let moving = false;
     const led = e.net && e.owner !== data.id && performance.now() - e.net.at < 700;
@@ -2022,10 +2062,10 @@ function updatePlay(dt, t){
   const here = biomeAt(P.pos.x, P.pos.z); if (here !== area.id) enterBiome(here);
   if (here === 'cidade' && !hero.dead) P.hp = Math.min(P.maxHp, P.hp + dt*Math.max(8, P.maxHp*.05));
 
-  npcActors.forEach(n => { n.group.visible = !hidden(n.x, n.z, 1) && (!n.loja || P.pos.z < -4) && (n.id !== 'salao-bau' || !!salao?.bau && !salao.bau.aberto) && (n.id !== 'salao-out' || !!salao?.on); if (n.group.visible) n.hero?.update(dt); });
+  npcActors.forEach(n => { n.group.visible = !hidden(n.x, n.z, 1) && (!n.loja || P.pos.z < -4) && (n.id !== 'salao-bau' || !!salao?.bau && !salao.bau.aberto) && (n.id !== 'salao-out' || !!salao?.on) && (n.id !== 'cave-out' || !!cave?.on); if (n.group.visible) n.hero?.update(dt); });
   passeio?.update(clockT, P.pos);
   nearUse = null; let best = 3.2;
-  for (const n of npcActors){ if (n.id === 'dg' || n.id === 'salao-bau' && !n.group.visible) continue; const d = Math.hypot(n.x-P.pos.x, n.z-P.pos.z); if (d < best && !(n.id === 'rival' && duel)){ best = d; nearUse = n; } }
+  for (const n of npcActors){ if ((n.id === 'salao-bau' || n.id === 'cave-out') && !n.group.visible) continue; const d = Math.hypot(n.x-P.pos.x, n.z-P.pos.z) - (n.id === 'dg' ? 1.6 : 0); if (d < best && !(n.id === 'rival' && duel)){ best = d; nearUse = n; } }
   let close = 2.4;
   for (const c of chests){ const k = Math.hypot(c.x-P.pos.x, c.z-P.pos.z); if (k < 2.6 && !((data.chests?.[c.i] || 0) > Date.now())) nearUse = { id:'chest', c, use:'Abrir baú' }; }
   for (const d of drops){ if (d.what.essence) continue; const k = Math.hypot(d.x-P.pos.x, d.z-P.pos.z); if (k < close){ close = k; nearUse = { id:'drop', d, use:'Coletar' }; } }
@@ -2070,18 +2110,21 @@ function updateSky(dt){
   stars.material.opacity = night; Items.daylight(1 - night); area?.glows.forEach(g => g.material.opacity = .08 + night*.9);
   const cinema = video().gSombra;
   if (cinema){ sun.color.lerp(cb.set(0xffc9a0), .25); sun.intensity *= 1.12; hemi.intensity *= .72; }
-  const v = video(), escuro = !!salao?.on && !v.weak;
+  const v = video(), escuro = !!salao?.on && !v.weak, naCave = !!cave?.on;
+  if (naCave && !cave.limpa && mode === 'play' && !enemies.some(e => e.cave && !e.gone)) cavernaLimpa();
   if (salao?.on){ scene.background.set(escuro ? 0x000000 : 0x050308); scene.fog.color.set(escuro ? 0x030200 : 0x07040b); scene.fog.near = escuro ? 16 : 20; scene.fog.far = escuro ? 68 : 75;
     sun.color.set(0x8a7ad8); sun.intensity = escuro ? 0 : 1.1; hemi.color.set(escuro ? 0x5a4420 : 0xdfefff); hemi.intensity = escuro ? .16 : 1.8; stars.material.opacity = 0; sky.visible = false; }
   else { sky.visible = true; hemi.color.set(0xdfefff); }
+  if (naCave){ cave.escurece(!v.weak); scene.background.set(0x000000); scene.fog.color.set(0x020203); scene.fog.near = 18; scene.fog.far = 70;
+    sun.color.set(0xffffff); sun.intensity = v.weak ? 1.1 : 0; hemi.color.set(0xbfc8d8); hemi.intensity = v.weak ? 1.8 : .32; stars.material.opacity = 0; sky.visible = false; }
   // PC fraco: céu preto e uma luz chapada, sem clima de dia e noite
-  if (v.weak && !salao?.on && mode !== 'start' && mode !== 'edit'){ scene.background.set(0x000000); scene.fog.color.set(0x000000); scene.fog.near = 80*v.view/100; scene.fog.far = 96*v.view/100;
+  if (v.weak && !salao?.on && !naCave && mode !== 'start' && mode !== 'edit'){ scene.background.set(0x000000); scene.fog.color.set(0x000000); scene.fog.near = 80*v.view/100; scene.fog.far = 96*v.view/100;
     sun.color.set(0xffffff); sun.intensity = 1.1; hemi.intensity = 2.3; sky.visible = false; stars.material.opacity = 0; }
   // salão do castelo também tem teto: nada de sol nem luz do céu, só a luz quente das tochas
-  const dentro = mode === 'play' && !salao?.on && !v.weak && noSalao(P.pos.x, P.pos.z);
+  const dentro = mode === 'play' && !salao?.on && !naCave && !v.weak && noSalao(P.pos.x, P.pos.z);
   if (dentro){ sun.intensity = 0; hemi.color.set(0xffc890); hemi.groundColor.set(0x2a1408); hemi.intensity = .34; } else hemi.groundColor.set(0x6a5a3a);
   for (const l of luzCastelo) l.visible = dentro;
-  ambienteSalao(escuro || dentro, escuro);
+  ambienteSalao(escuro || dentro || naCave && !v.weak, escuro);
   const c = mode === 'play' || mode === 'edit' ? hero.group.position : showroom.position, ang = (h - .5)*2.2;
   sun.position.set(c.x + Math.sin(ang)*22, c.y + 28, c.z + 12); sun.target.position.copy(c); stars.position.set(c.x, c.y, c.z);
 }
@@ -2129,6 +2172,7 @@ function updateCamera(dt){
   const livre = camLimite(look_at.x, ty, look_at.z, camera.position.x, camera.position.y, camera.position.z);
   if (livre < 1) camera.position.set(look_at.x + (camera.position.x - look_at.x)*livre, ty + (camera.position.y - ty)*livre, look_at.z + (camera.position.z - look_at.z)*livre);
   if (salao?.on) salao.camera(camera.position, P.pos.z);
+  if (cave?.on) cave.camera(camera.position, P.pos);
   camera.lookAt(look_at.x + fx*(2 + camRei*3), ty - fy*2 + .2 + camRei*2.6, look_at.z + fz*(2 + camRei*3));
   seeThrough(dt);
   trauma = Math.max(0, trauma - dt*1.7); const q = trauma*trauma, t = clockT*38;

@@ -9,7 +9,7 @@ export const STORY = [
   q('h3','Coaxos','Limpe o caminho dos sapos venenosos.','kill','aranha',5,{ coins:28, xp:60, item:key('elmo',1,0) }),
   q('h4','Pet forte','Alimente seu pet até o nível 6.','level','',6,{ coins:48, item:key('peitoral',1,1) }),
   q('h5','O Rei Cogumelo','Derrote o Rei Cogumelo.','kill','ent',1,{ coins:100, xp:150, item:key('cajado',2,2) }),
-  q('h5b','Primeira masmorra','Entre no portal verde da floresta e vença a Cripta da Mata.','dungeon','mata',1,{ coins:120, xp:220, item:key('anel',2,2) }),
+  q('h5b','Primeira masmorra','Entre na caverna verde da floresta e derrote o chefe da Cripta da Mata.','dungeon','mata',1,{ coins:120, xp:220, item:key('anel',2,2) }),
   q('h6','Areia quente','Siga para o Leste (L na régua) até o Deserto Dourado.','reach','deserto',1,{ coins:32, xp:80 }),
   q('h7','Ferrões','Cace escorpiões no deserto.','kill','escorp',6,{ coins:64, xp:180, item:key('escudo',3,1) }),
   q('h8','A Lula','Derrote a Lula das Dunas.','kill','verme',1,{ coins:160, xp:350, item:key('sabre',3,2) }),

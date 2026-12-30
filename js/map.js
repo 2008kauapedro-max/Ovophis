@@ -3,7 +3,8 @@ import { AREAS, ZONES, WORLD, CHUNK, PEAKS, PRACA, CAMINHOS, noCaminho, biomeAt,
 import { CASAS, TORRES } from './vila.js';
 import { DUNGEONS, CHESTS } from './dungeons.js';
 import { data } from './save.js';
-import { noSalaoEscuro, SALAO } from './salaoarea.js';
+import { noSalaoEscuro, noCaverna, SALAO } from './salaoarea.js';
+import { CAMARAS, CAVERNA } from './caverna.js';
 import * as THREE from 'three';
 
 const CELL = 40, N = Math.ceil(WORLD*2/CELL), R = 60;
@@ -75,7 +76,10 @@ function draw(ctx, info, cx, cz, span, res){
 function mapaSalao(ctx, info){
   const W = ctx.canvas.width, k = W/110, X = x => (x - info.x)*k + W/2, Z = z => (z - info.z)*k + W/2;
   ctx.fillStyle = '#07060a'; ctx.fillRect(0,0,W,W);
-  ctx.fillStyle = '#2b2533'; ctx.fillRect(X(SALAO.x - 20), Z(SALAO.z - 112), 40*k, 113*k);
+  ctx.fillStyle = '#2b2533';
+  if (noCaverna(info.x, info.z)){ for (const c of CAMARAS){ ctx.beginPath(); ctx.arc(X(CAVERNA.x + c.x), Z(CAVERNA.z + c.z), c.r*k, 0, 7); ctx.fill(); }
+    ctx.strokeStyle = '#2b2533'; ctx.lineWidth = 7*k; ctx.beginPath(); CAMARAS.forEach((c, i) => ctx[i ? 'lineTo' : 'moveTo'](X(CAVERNA.x + c.x), Z(CAVERNA.z + c.z))); ctx.stroke(); }
+  else ctx.fillRect(X(SALAO.x - 20), Z(SALAO.z - 112), 40*k, 113*k);
   const dot = (x,z,r,c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(X(x), Z(z), r*W/220, 0, 7); ctx.fill(); };
   for (const e of info.enemies) if (noSalaoEscuro(e.x, e.z)) dot(e.x, e.z, e.boss ? 9 : 4, '#ff5468');
   ctx.strokeStyle = '#fff'; ctx.lineWidth = W/110; ctx.beginPath(); ctx.moveTo(X(info.x), Z(info.z)); ctx.lineTo(X(info.x) + Math.sin(info.yaw)*W*.07, Z(info.z) + Math.cos(info.yaw)*W*.07); ctx.stroke();

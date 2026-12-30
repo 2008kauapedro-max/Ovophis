@@ -18,7 +18,7 @@ export function buildPortals(scene, obstacles){
     for (let i = 0; i < 40 && obstacles.some(o => !o.ghost && Math.hypot(o.x-d.x, o.z-d.z) < o.r + 3.2); i++){ d.x += Math.cos(i*2.4)*2; d.z += Math.sin(i*2.4)*2; }
     const g = new THREE.Group();
     for (let i = 0; i <= 10; i++){ const a = i/10*Math.PI, m = new THREE.Mesh(rock, stone); m.position.set(Math.cos(a)*2.3, Math.sin(a)*3.1 + .2, 0); m.scale.setScalar(.55 + (i%2)*.1); m.rotation.set(i, i*2, 0); m.castShadow = true; g.add(m); }
-    const door = new THREE.Mesh(new THREE.CircleGeometry(1.9, 24, 0, Math.PI), new THREE.MeshBasicMaterial({ color:d.color, transparent:true, opacity:.55, side:THREE.DoubleSide })); door.scale.y = 1.4; g.add(door);
+    const door = new THREE.Mesh(new THREE.CircleGeometry(1.9, 24, 0, Math.PI), new THREE.MeshBasicMaterial({ color:0x050406, transparent:true, opacity:.96, side:THREE.DoubleSide })); door.scale.y = 1.4; g.add(door);
     const a = glow(d.color, 6); a.position.y = 1.6; a.material.opacity = .4; g.add(a);
     g.position.set(d.x, ground(d.x,d.z), d.z); g.rotation.y = Math.atan2(-d.x, -d.z); scene.add(g); d.group = g;
     for (const s of [-1,1]) obstacles.push({ x:d.x + Math.cos(g.rotation.y)*2.3*s, z:d.z - Math.sin(g.rotation.y)*2.3*s, r:.7 });
