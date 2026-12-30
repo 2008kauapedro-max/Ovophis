@@ -70,7 +70,7 @@ export function criarCaverna(scene){
     const pe = new THREE.Mesh(new THREE.CylinderGeometry(.09, .12, 1.8, 6), new THREE.MeshStandardMaterial({ color:0x3a2616 })); pe.position.set(lado*3.2, .9, -3); g.add(pe);
     fire(g, lado*3.2, 1.75, -3, .6, 1); const h = brilho(0xff8a2a, 3, .35); h.position.set(lado*3.2, 2.1, -3); g.add(h);
   }
-  const arco = new THREE.Mesh(new THREE.TorusGeometry(2, .3, 8, 24, Math.PI), new THREE.MeshBasicMaterial({ color:0xd9f2ff })); arco.position.set(0, .1, 0); g.add(arco);
+  const arco = new THREE.Mesh(new THREE.TorusGeometry(1.7, .14, 8, 24, Math.PI), new THREE.MeshBasicMaterial({ color:0x8fb4d8, transparent:true, opacity:.4, depthWrite:false })); arco.position.set(0, .1, 0); g.add(arco);
 
   let tema = null, escuro = false;
   function pinta(){
