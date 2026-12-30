@@ -1,21 +1,30 @@
-// Cobrinha recém-nascida (modelo do Pedro): carrega uma vez e rasteja ondulando o corpo.
+// Cobras modeladas pelo Pedro (recém-nascida e a de chifres): carregam uma vez e rastejam ondulando o corpo.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-let base = null;
-export async function loadBaby(){
-  try { const g = await new GLTFLoader().loadAsync('assets/m/q/cobra_filhote.glb?v=1'); g.scene.updateMatrixWorld(true); base = g.scene; } catch (e) { console.warn('filhote não carregou', e); }
+// yaw: giro para a cabeça apontar para a frente; size: tamanho no jogo por estágio; wave: eixo do comprimento do modelo
+const KINDS = {
+  filhote:{ file:'cobra_filhote.glb?v=1', yaw:0, size:{ 0:.85 }, at:'position.z', side:'x' },
+  maior:{ file:'maior.glb?v=1', yaw:-Math.PI/2, size:{ 1:1.5, 2:1.9, 3:2.3 }, at:'position.x', side:'z' },
+};
+const bases = {};
+export async function loadSnakes(){
+  await Promise.all(Object.entries(KINDS).map(async ([id, k]) => {
+    try { const g = await new GLTFLoader().loadAsync('assets/m/q/' + k.file); g.scene.updateMatrixWorld(true); bases[id] = g.scene; } catch (e) { console.warn('cobra não carregou', id, e); }
+  }));
 }
-export const YAW = 0, LENGTH = .85;   // quanto girar o modelo para a cabeça apontar para a frente, e o tamanho no jogo
-export function makeBaby(){
-  if (!base) return null;
-  const wave = { uTime:{ value:0 }, uAmp:{ value:0 } }, holder = new THREE.Group(), model = base.clone(true);
+export function makeModel(stage){
+  const id = Object.keys(KINDS).find(n => stage in KINDS[n].size), k = KINDS[id];
+  if (!id || !bases[id]) return null;
+  const wave = { uTime:{ value:0 }, uAmp:{ value:0 } }, holder = new THREE.Group(), model = bases[id].clone(true);
   model.traverse(o => { if (!o.isMesh) return; o.castShadow = true; o.material = o.material.clone();
     o.material.onBeforeCompile = sh => { Object.assign(sh.uniforms, wave);
       sh.vertexShader = 'uniform float uTime, uAmp;\n' + sh.vertexShader.replace('#include <begin_vertex>',
-        // a onda é maior no rabo (z negativo) e quase nada na cabeça
-        '#include <begin_vertex>\n transformed.x += sin(position.z*9.0 + uTime)*uAmp*smoothstep(0.3, -0.35, position.z);'); };
-    o.material.customProgramCacheKey = () => 'filhote'; });
-  model.rotation.y = YAW; model.scale.setScalar(LENGTH); holder.add(model);
-  return { group:holder, wave };
+        // a onda é maior no rabo e quase nada na cabeça
+        `#include <begin_vertex>\n transformed.${k.side} += sin(${k.at}*9.0 + uTime)*uAmp*smoothstep(0.3, -0.35, ${k.at});`); };
+    o.material.customProgramCacheKey = () => 'cobra-' + id; });
+  model.rotation.y = k.yaw; model.scale.setScalar(k.size[stage]); holder.add(model);
+  // montado: cresce um pouco e desliza para o cavaleiro sentar atrás do pescoço
+  const ride = on => { const S = k.size[stage]*(on ? 1.25 : 1); model.scale.setScalar(S); model.position.set(on ? .3*S : 0, 0, on ? -.2*S : 0); return on ? .13*S + .08 : undefined; };
+  return { group:holder, wave, ride };
 }

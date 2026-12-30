@@ -299,8 +299,8 @@ function updatePet(dt, t){
       if (n.heal && (pet.healT = (pet.healT || 0) + dt) >= n.healCd && !hero.dead && P.hp < P.maxHp){ pet.healT = 0; const g = Math.round(P.maxHp*n.heal); P.hp = Math.min(P.maxHp, P.hp + g); float(P.pos.x, 2.4, P.pos.z, '+' + B.short(g), '#6dff9c'); } }
   } else if (petAlive()) pet.hp = Math.min(pet.max, pet.hp + dt*pet.max*(enemies.some(e => !e.gone && e.aggro > 0) ? .02 : .12));
   if (P.riding && (!petAlive() || hero.dead)) mount(false);
-  if (P.riding){ const ahead = snake.anim ? 0 : Math.min(2, snake.length*.24); snake.ridden = true; goal = { x:P.pos.x + Math.sin(P.face)*ahead, z:P.pos.z + Math.cos(P.face)*ahead };
-    if (snake.anim){ snake.pos.x = goal.x; snake.pos.z = goal.z; snake.dir = hero.group.rotation.y; snake.boost = 0; } else snake.boost = 40; }
+  if (P.riding){ const ahead = snake.anim || snake.baby ? 0 : Math.min(2, snake.length*.24); snake.ridden = true; goal = { x:P.pos.x + Math.sin(P.face)*ahead, z:P.pos.z + Math.cos(P.face)*ahead };
+    if (snake.anim || snake.baby){ snake.pos.x = goal.x; snake.pos.z = goal.z; snake.dir = hero.group.rotation.y; snake.boost = 0; } else snake.boost = 40; }
   else goal = petDashStep(dt, goal);
   snake.air = !!P.flying; snake.alt = P.riding ? P.y : 0;
   snake.update(dt, t, P.pos, P.face, goal);
