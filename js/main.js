@@ -25,6 +25,7 @@ import { drawCompass, whereText, heading } from './compass.js';
 import { initPanel, openSocial, refreshSocial, setupChat, incoming, openChat, closeChat } from './panel.js';
 import { partImage, heroImage } from './thumbs.js';
 import { sentir } from './passagens.js';
+import { batata } from './batata.js';
 import { setFxAmount, fxCount, initFx, burst, streak, impact, sparks, hitFlash, dome, makeTrail, greyFlash, updateFx } from './fx.js';
 import { COMBO_TIME, HIT_AT } from './poses.js';
 import { ring, initSkills, useSkill, updateSkills, skillHud, resetSkills, arc as slashArc, SKILLS, barSlots, barChoices, barThing, BAR_SIZE } from './skills.js';
@@ -62,7 +63,7 @@ const VIDEO = { scale:100, shadows:-1, view:100, viewSet:false, fov:45, camDist:
   relief:true, grass:1, fx:1, clouds:true, deco:true, farAnim:true };
 // userVideo = o que a pessoa escolheu (é o que se grava); video = o que vale agora
 const userVideo = () => { const v = Object.assign({}, VIDEO, matchMedia('(pointer:coarse)').matches ? { aa:false } : null, data.video); if (!v.viewSet) v.view = LEVELS[level()].view; return v; };
-const WEAK = () => ({ scale:matchMedia('(pointer:coarse)').matches ? 90 : 75, shadows:0, view:70, fps:30, aa:false, dust:false, relief:false, grass:1, fx:1, clouds:false, deco:true, farAnim:false, ...gfxDefaults('fraco') });
+const WEAK = () => ({ scale:matchMedia('(pointer:coarse)').matches ? 80 : 70, shadows:0, view:70, fps:0, aa:false, dust:false, relief:false, grass:1, fx:1, clouds:false, deco:true, farAnim:false, ...gfxDefaults('fraco') });
 // no PC fraco as mudanças da pessoa ficam em weakSet: desligando, volta tudo como era
 const video = () => { const v = userVideo(); if (v.weak) Object.assign(v, WEAK(), v.weakSet);
   const d = gfxDefaults(level()); for (const [k] of GFX) v[k] ??= d[k]; return v; };
@@ -136,6 +137,7 @@ function setQuality(){
   renderer.toneMapping = v.gFilme ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
   if (!v.gBrilho && !v.gNevoa && !v.gSombra) pos?.solta();
   applyExtras();
+  batata(scene, !!v.weak);
   renderer.toneMappingExposure = v.bright/100;
   $('game').style.filter = v.contrast === 100 && v.sat === 100 ? '' : `contrast(${v.contrast}%) saturate(${v.sat}%)`;
   scene.fog.near = 38*v.view/100; scene.fog.far = 95*v.view/100; camera.far = Math.max(200, 200*v.view/100); camera.fov = v.fov;
@@ -144,8 +146,21 @@ function setQuality(){
   scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
   resize();
 }
+// os três perfis prontos; depois de escolher um, dá para mexer em cada item
+const PERFIS = {
+  mediano:{ quality:'media', video:{ scale:75, shadows:1024, gFilme:true, gBrilho:true, gFogo:true, gRim:true, gNevoa:true, gSombra:false, gAgua:false, gSSS:false } },
+  forte:{ quality:'ultra', video:{ scale:100, shadows:-1, ...gfxDefaults('ultra') } },
+};
+const perfil = () => data.video?.weak ? 'fraco' : data.video?.perfil;
+function setPerfil(k){
+  const u = userVideo(); delete u.weakSet; u.weak = k === 'fraco'; u.perfil = k; dyn = 1;
+  const p = PERFIS[k];
+  if (p){ data.quality = p.quality; Object.assign(u, { relief:true, clouds:true, farAnim:true, dust:true, fps:0, aa:!matchMedia('(pointer:coarse)').matches, viewSet:false }, p.video); }
+  data.video = u; save(); setQuality();
+}
 function setVideo(key, value){
   const u = userVideo();
+  if (!u.weak) delete u.perfil;
   if (u.weak && key !== 'weak' && key in WEAK()) u.weakSet = Object.assign({}, u.weakSet, { [key]:value });
   else { u[key] = value; if (key === 'view') u.viewSet = true; if (key === 'weak') delete u.weakSet; }
   data.video = u; save(); setQuality();
@@ -364,7 +379,7 @@ function rigThink(e){
   // precisa da espada na outra mão: joga de uma para a outra antes
   if (m.mao && e.anim.hand !== m.mao){ const t = e.anim.pass(m.mao, .75); e.cd = t; e.next = m; play('swing2', at(e.x, e.z, .6), .7); return; }
   const speed = m.speed*(e.rage ? 1.2 : 1), total = e.anim.attack(m.clip, speed, m.low);
-  e.golpe = m; e.wind = m.at/speed; e.cd = total + (giant ? (e.rage ? .25 : .7) : e.react);
+  e.golpe = m; e.wind = m.at/speed; e.cd = total + (giant ? (e.rage ? .15 : .4) : e.react);
   e.taunted = pet.fight && petAlive() && Math.random() < (B.PETS[data.petKind]?.taunt || 0);
   play(giant ? 'swing2' : 'growl', at(e.x, e.z, giant ? .7 : .3), giant ? .65 : 1.5); float(e.x, e.h, e.z, '❗', '#ffd23e');
 }
@@ -375,7 +390,7 @@ function rigStrike(e, d, dx, dz, onPet, hid){
   const diff = Math.abs(Math.atan2(Math.sin(Math.atan2(dx, dz) - e.face), Math.cos(Math.atan2(dx, dz) - e.face)));
   const hit = m.aoe ? d < m.aoe : d < e.range + m.reach - .5 && diff < 1.25;
   if (!hit) return;
-  const dmg = e.dmg*m.mult, color = giant ? 0xffb020 : 0x7fc8ff;
+  const dmg = e.dmg*m.mult, color = giant || e.hall && !video().weak ? 0xffb020 : 0x7fc8ff;
   if (onPet){ petHurt(dmg*B.gapTake(petLevel().lv, e.lv), e); hitFlash(snake.pos.x, ground(snake.pos.x, snake.pos.z) + 1, snake.pos.z, color, 1.4); sparks(snake.pos.x, ground(snake.pos.x, snake.pos.z) + 1, snake.pos.z, 16, color); return; }
   if (hid) return float(P.pos.x, 2.2, P.pos.z, 'Escondido!', '#9fe8ff');
   const before = P.hp; hurtPlayer(dmg*B.gapTake(lvl(), e.lv), e);
@@ -468,7 +483,7 @@ function drawVisible(dt){
   // o corpo saía atrasado e a cabeça e a espada não. Um número de quadro novo obriga a atualizar.
   renderer.info.render.frame++;
   if (!area) return renderer.render(scene, camera);   // no lobby o mundo ainda não existe
-  if ((dressT -= dt) <= 0){ dressT = .7; dressScene(scene); }
+  if ((dressT -= dt) <= 0){ dressT = .7; dressScene(scene); batata(scene, !!video().weak); }
   GFXU.sol.value.copy(sun.position).sub(sun.target.position).normalize().transformDirection(camera.matrixWorldInverse);
   const off = window.__noocclusion;
   if ((occT -= dt) <= 0){ occT = .15; area.occlude(camera.position, !off); }
@@ -481,7 +496,7 @@ function drawVisible(dt){
   const v = video(), dark = !!salao?.on;
   if (v.gBrilho || v.gNevoa || v.gSombra){
     pos ||= criarPos(renderer);
-    pos.render(scene, camera, { aa:v.aa && level() !== 'media', brilho:v.gBrilho ? (dark ? .8 : .42) : 0, corte:dark ? .8 : 1.15, cinema:v.gSombra, nevoa:v.gNevoa && mode === 'play',
+    pos.render(scene, camera, { aa:v.aa && level() !== 'media', brilho:v.gBrilho ? (dark ? 1 : .42) : 0, corte:dark ? .72 : 1.15, cinema:v.gSombra, nevoa:v.gNevoa && mode === 'play',
       tempo:clockT, chao:dark ? 0 : ground(P.pos.x, P.pos.z), longe:scene.fog.far*.95, cor:scene.fog.color });
   } else renderer.render(scene, camera);
   for (const g of hide) g.visible = true;
@@ -1021,9 +1036,13 @@ function damageEnemy(e, dmg, byPet, big, pierce){
   e.aggro = 9;
   if (!byPet && pet.fight) pet.target = e;
   const a = Math.atan2(e.x-P.pos.x, e.z-P.pos.z), firm = e.boss || gap >= 3, kb = firm ? 0 : (crit ? 6.5 : 3.8);
-  e.kx = Math.sin(a)*kb; e.kz = Math.cos(a)*kb; e.hit = 1; if (e.rig !== 'gigante') whiten(e); if (!firm && e.stunCd <= 0){ e.stun = .18; e.stunCd = 2.5; }
+  e.kx = Math.sin(a)*kb; e.kz = Math.cos(a)*kb; e.hit = 1; whiten(e); if (e.rig) e.anim.hit(crit || big ? 1.5 : 1); if (!firm && e.stunCd <= 0){ e.stun = .18; e.stunCd = 2.5; }
   dust.puff(e.x - Math.sin(a)*e.r, e.z - Math.cos(a)*e.r, crit ? 8 : 4, .35, .12);
   if (!byPet){ shake(crit ? .42 : .24); }
+  // monstro animado: estouro de luz no ponto do golpe, faíscas e uma travadinha
+  if (e.rig && !byPet){ const giant = e.rig === 'gigante', x = e.x - Math.sin(a)*e.r, z = e.z - Math.cos(a)*e.r, y = ground(x, z) + (giant ? 1.9 : 1.3);
+    impact(x, y, z); hitFlash(x, y, z, e.hall && !video().weak ? 0xffc040 : 0xfff2d0, giant ? 2 : 1.3); sparks(x, y, z, crit ? 30 : 18, 0xffc040);
+    shake(crit ? .6 : giant ? .45 : .34); freeze = Math.max(freeze, crit ? .09 : .05); }
   if (shared){
     if (social.hosting()){
       const r = mobs.hit(e.id, v, { id:data.id, x:P.pos.x, z:P.pos.z, lv:lvl(), me:true }); if (!r) return;
@@ -1035,7 +1054,7 @@ function damageEnemy(e, dmg, byPet, big, pierce){
       e.hp = Math.max(1, e.hp - v); e.owner ||= data.id;
     }
   }
-  if (e.hp > 0){ if (!e.wind){ e.hero?.act('Hit_A', .3, 1.5); e.anim?.hit(); } return; }
+  if (e.hp > 0){ if (!e.wind) e.hero?.act('Hit_A', .3, 1.5); return; }
   slay(e, RESPAWN*1000, [data.id]);
 }
 // guarda a hora de voltar (salva, para continuar valendo depois de fechar o jogo)
@@ -1300,10 +1319,10 @@ function openSettings(){
       // cada opção já reabre a tela com o valor novo
       const opt = (label, key, list) => choice(label, list, v[key], k => { setVideo(key, k); openSettings(); });
       const sw = (label, key) => opt(label, key, [[true,'Ligado'],[false,'Desligado']]);
-      b.append(toggle('PC fraco (roda mais leve)', weak, k => { setVideo('weak', k); dyn = 1; setQuality(); openSettings(); }));
-      b.append(el('p', 'Gráficos bonitos (cada um liga e desliga; o PC fraco desliga todos):', 'note'));
+      b.append(choice('Meu PC é', [['fraco','PC fraco'],['mediano','PC mediano'],['forte','PC forte']], perfil(), k => { setPerfil(k); openSettings(); }));
+      b.append(el('p', 'Ajuste fino (cada um liga e desliga; o PC fraco desliga todos):', 'note'));
       for (const [k, nome] of GFX) b.append(toggle(nome, !!v[k], x => { setVideo(k, x); openSettings(); }));
-      if (weak) b.append(el('p', 'Já vem tudo no leve. Você pode ajustar cada item abaixo; desligando o PC fraco, volta como era.'));
+      if (weak) b.append(el('p', 'Já vem tudo no leve. Você pode ajustar cada item abaixo; escolhendo mediano ou forte, os gráficos voltam.'));
       else b.append(choice('Qualidade', [['auto','Auto'],['baixa','Baixa'],['media','Média'],['alta','Alta'],['ultra','Ultra']], data.quality, k => { data.quality = k; if (k === 'auto') autoReset(); data.video = Object.assign(userVideo(), { scale:100, shadows:-1, viewSet:false }); save(); setQuality(); openSettings(); }));
       b.append(slide('Resolução (nitidez)', 'scale', 40, 200, 5), slide('Distância de visão', 'view', 50, 160, 10),
         opt('Sombras', 'shadows', [[-1,'Auto'],[0,'Sem'],[1024,'Média'],[2048,'Alta'],[4096,'Ultra']]),
@@ -2021,6 +2040,18 @@ const DAY = [ // hora, céu, sol, luz do sol, luz do ambiente
   [.36, 0x8fd3f4, 0xfff4dd, 2.3, 1.55], [.68, 0x87ceeb, 0xfff0d0, 2.3, 1.55], [.77, 0xff9a6a, 0xff9455, 1.5, 1.05],
   [.84, 0x2a2a5c, 0x9aa8ff, .55, .75], [1, 0x141a3d, 0x8fa8ff, .55, .75] ];
 const ca = new THREE.Color(), cb = new THREE.Color();
+const luzCastelo = [[-8,-28],[8,-28],[-8,-40],[8,-40]].map(([x, z]) => { const l = new THREE.PointLight(0xff9a48, 46, 22, 1.5); l.position.set(x, 10.2, z); l.visible = false; scene.add(l); return l; });
+// o reflexo de estúdio é uma luz que atravessa parede: some no salão escuro e no PC fraco
+let apagado = false, estudio = null;
+function ambienteSalao(semCeu, escuro){
+  salao?.escurece(escuro);
+  if (salao?.on) for (const e of enemies) if (e.hall && e.anim?.salao && e.tingido !== escuro){ e.tingido = escuro; e.anim.salao(escuro); }
+  salao?.foco(salao.on && enemies.find(e => e.type === 'gigante' && !e.gone));
+  GFXU.rimCor.value.set(escuro ? 0xffb830 : 0x9fc4ff); GFXU.rim.value = escuro ? 2.4 : video().gRim ? 1 : 0;
+  const sem = semCeu || !!video().weak;
+  if (sem === apagado) return; apagado = sem;
+  if (sem){ estudio = scene.environment; scene.environment = null; } else scene.environment = estudio;
+}
 function updateSky(dt){
   data.time = (Date.now()/480000) % 1;   // o mesmo relógio para todos os jogadores
   const h = data.time; let i = 0; while (h > DAY[i+1][0]) i++;
@@ -2039,8 +2070,18 @@ function updateSky(dt){
   stars.material.opacity = night; Items.daylight(1 - night); area?.glows.forEach(g => g.material.opacity = .08 + night*.9);
   const cinema = video().gSombra;
   if (cinema){ sun.color.lerp(cb.set(0xffc9a0), .25); sun.intensity *= 1.12; hemi.intensity *= .72; }
-  if (salao?.on){ scene.background.set(0x050308); scene.fog.color.set(0x07040b); scene.fog.near = 20; scene.fog.far = 75; sun.color.set(0x8a7ad8); sun.intensity = .55; hemi.intensity = .5; stars.material.opacity = 0; sky.visible = false; }
-  else sky.visible = true;
+  const v = video(), escuro = !!salao?.on && !v.weak;
+  if (salao?.on){ scene.background.set(escuro ? 0x000000 : 0x050308); scene.fog.color.set(escuro ? 0x030200 : 0x07040b); scene.fog.near = escuro ? 16 : 20; scene.fog.far = escuro ? 68 : 75;
+    sun.color.set(0x8a7ad8); sun.intensity = escuro ? 0 : 1.1; hemi.color.set(escuro ? 0x5a4420 : 0xdfefff); hemi.intensity = escuro ? .16 : 1.8; stars.material.opacity = 0; sky.visible = false; }
+  else { sky.visible = true; hemi.color.set(0xdfefff); }
+  // PC fraco: céu preto e uma luz chapada, sem clima de dia e noite
+  if (v.weak && !salao?.on && mode !== 'start' && mode !== 'edit'){ scene.background.set(0x000000); scene.fog.color.set(0x000000); scene.fog.near = 80*v.view/100; scene.fog.far = 96*v.view/100;
+    sun.color.set(0xffffff); sun.intensity = 1.1; hemi.intensity = 2.3; sky.visible = false; stars.material.opacity = 0; }
+  // salão do castelo também tem teto: nada de sol nem luz do céu, só a luz quente das tochas
+  const dentro = mode === 'play' && !salao?.on && !v.weak && noSalao(P.pos.x, P.pos.z);
+  if (dentro){ sun.intensity = 0; hemi.color.set(0xffc890); hemi.groundColor.set(0x2a1408); hemi.intensity = .34; } else hemi.groundColor.set(0x6a5a3a);
+  for (const l of luzCastelo) l.visible = dentro;
+  ambienteSalao(escuro || dentro, escuro);
   const c = mode === 'play' || mode === 'edit' ? hero.group.position : showroom.position, ang = (h - .5)*2.2;
   sun.position.set(c.x + Math.sin(ang)*22, c.y + 28, c.z + 12); sun.target.position.copy(c); stars.position.set(c.x, c.y, c.z);
 }

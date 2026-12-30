@@ -17,9 +17,9 @@ export const prop = name => lib[name];
 // dourado da textura acende sozinho; o resto do corpo some em pedaços na morte
 function patch(mat, u, neon){
   mat.onBeforeCompile = sh => {
-    sh.uniforms.uDiss = u.diss; sh.uniforms.uEdge = u.edge; sh.uniforms.uNeon = u.neon;
+    sh.uniforms.uDiss = u.diss; sh.uniforms.uEdge = u.edge; sh.uniforms.uNeon = u.neon; sh.uniforms.uAura = u.aura;
     sh.vertexShader = 'varying vec3 vDp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vDp = position;');
-    sh.fragmentShader = 'varying vec3 vDp; uniform float uDiss; uniform vec3 uEdge; uniform float uNeon;\n'
+    sh.fragmentShader = 'varying vec3 vDp; uniform float uDiss; uniform vec3 uEdge; uniform float uNeon; uniform vec3 uAura;\n'
       + 'float dh(vec3 p){ p = fract(p*.3183099 + .1); p *= 17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }\n'
       + 'float dn(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.-2.*f); return mix(mix(mix(dh(i),dh(i+vec3(1,0,0)),f.x), mix(dh(i+vec3(0,1,0)),dh(i+vec3(1,1,0)),f.x),f.y), mix(mix(dh(i+vec3(0,0,1)),dh(i+vec3(1,0,1)),f.x), mix(dh(i+vec3(0,1,1)),dh(i+vec3(1,1,1)),f.x),f.y),f.z); }\n'
       + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -27,7 +27,8 @@ function patch(mat, u, neon){
         if (dv < uDiss) discard;
         if (uDiss > 0.) totalEmissiveRadiance += uEdge*3.*(1. - smoothstep(0., .09, dv - uDiss));
         float au = clamp((diffuseColor.r - .25)*2.2, 0., 1.)*clamp((diffuseColor.r - diffuseColor.b)*3. - .15, 0., 1.)*clamp(diffuseColor.g*3. - .4, 0., 1.);
-        totalEmissiveRadiance += diffuseColor.rgb*au*uNeon;`);
+        totalEmissiveRadiance += diffuseColor.rgb*au*uNeon;
+        totalEmissiveRadiance += uAura*pow(1. - clamp(abs(dot(normal, normalize(vViewPosition))), 0., 1.), 2.2);`);
   };
   mat.customProgramCacheKey = () => 'rig' + neon.scale;
   return mat;
@@ -38,7 +39,7 @@ const CURL = { Index:[55,70,50], Middle:[60,75,50], Ring:[60,75,50], Pinky:[60,7
 
 export function makeRig(name, height){
   const src = lib[name], root = SkeletonUtils.clone(src.scene), group = new THREE.Group();
-  const gig = name === 'gigante', u = { diss:{ value:0 }, edge:{ value:new THREE.Color(BORDA[name]) }, neon:{ value:gig ? 1.1 : .35 } };
+  const gig = name === 'gigante', u = { diss:{ value:0 }, edge:{ value:new THREE.Color(BORDA[name]) }, neon:{ value:gig ? 1.1 : .35 }, aura:{ value:new THREE.Color(0) } };
   const mats = [];
   root.traverse(o => { if (!o.isMesh) return; o.frustumCulled = false; o.material = patch(o.material.clone(), u, { scale:60 }); mats.push(o.material); });
   root.scale.setScalar(height); group.add(root);
@@ -52,7 +53,7 @@ export function makeRig(name, height){
   let sword = null, swordU = null, hand = 'Right', toss = null, lean = null, swordGone = false;
   const S = .74, GY = .815;   // tamanho da espada e altura do cabo dentro do modelo dela
   if (gig){
-    sword = new THREE.Group(); swordU = { diss:u.diss, edge:u.edge, neon:{ value:1.6 } };
+    sword = new THREE.Group(); swordU = { diss:u.diss, edge:u.edge, neon:{ value:1.6 }, aura:u.aura };
     const m = lib.espada.scene.clone(); m.traverse(o => { if (o.isMesh){ o.material = patch(o.material.clone(), swordU, { scale:40 }); mats.push(o.material); o.frustumCulled = false; } });
     m.position.y = -GY; sword.add(m); sword.scale.setScalar(S*height); group.add(sword);
   }
@@ -94,6 +95,8 @@ export function makeRig(name, height){
   }
   play(still, { frozen:gig });
 
+  // apanhou: o tronco e a cabeça dão o tranco para trás e o corpo treme, sem cancelar o golpe dele
+  let baque = 0, forca = 1;
   const rig = { group, sword, dur, get hand(){ return hand; }, get busy(){ return left > 0; },
     // golpe: toca uma vez e segura até acabar
     attack(clip, speed = 1, low = false){ left = total = play(clip, { once:true, speed, fade:.12 }); lean = low ? { t:0, d:total } : null; return total; },
@@ -105,6 +108,13 @@ export function makeRig(name, height){
       else if (moving) play(gig && fast ? 'correr' : 'andar', { speed:gig ? 1 : 1.15 });
       else play(still, { frozen:gig });
       mixer.update(dt);
+      root.position.set(0, 0, 0);
+      if (baque > 0 && !dead){
+        baque = Math.max(0, baque - dt); const k = baque/.32, tranco = Math.sin(k*Math.PI)*forca;
+        const treme = k*k*forca*height*(gig ? .016 : .03);
+        root.position.set((Math.random() - .5)*2*treme, 0, -tranco*height*(gig ? .022 : .05) + (Math.random() - .5)*treme);
+        for (const [n, a] of [['Spine', -.2], ['Spine2', -.16], ['Head', -.34]]) if (bone[n]) bone[n].quaternion.multiply(qX.setFromAxisAngle(AX, a*tranco));
+      }
       // soco rasteiro: o tronco deita para o golpe passar perto do chão
       if (lean && bone.Spine){ lean.t += dt; const k = Math.sin(Math.min(1, lean.t/lean.d)*Math.PI); bone.Spine.quaternion.multiply(qX.setFromAxisAngle(AX, .8*k)); if (lean.t >= lean.d) lean = null; }
       if (gig){ root.updateMatrixWorld(true); holdSword(dt); }
@@ -112,7 +122,9 @@ export function makeRig(name, height){
     // base e ponta da lâmina no mundo, para o rastro
     blade(a, b){ if (!sword || swordGone || !sword.visible) return false; sword.updateWorldMatrix(true, false); sword.localToWorld(a.set(0, -.64, 0)); sword.localToWorld(b.set(0, -.82, 0)); return true; },
     handPos(side, out){ return bone[side + 'Hand'].getWorldPosition(out); },
-    hit(){},   // golpe recebido não interrompe o movimento deles
+    // no salão escuro tudo dele brilha dourado e mais forte
+    salao(on){ u.edge.value.set(on ? 0xffb020 : BORDA[name]); u.neon.value = gig ? (on ? 1.7 : 1.1) : (on ? 1.4 : .35); if (swordU) swordU.neon.value = on ? 2.2 : 1.6; u.aura.value.setHex(on ? 0xffa820 : 0).multiplyScalar(gig ? .45 : 1.3); },
+    hit(f = 1){ baque = .32; forca = f; },
     die(){ if (dead) return; dead = .001; left = 0; lean = null; toss = null; play(gig ? 'morte' : Math.random() < .5 ? 'morte1' : 'morte2', { once:true }); },
     revive(){ dead = 0; u.diss.value = 0; left = 0; group.visible = true; swordGone = false; if (sword) sword.visible = true; hand = 'Right'; cur?.stop(); cur = null; play(still, { frozen:gig }); },
     get deadTime(){ return dead; },

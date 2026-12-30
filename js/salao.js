@@ -25,7 +25,7 @@ const pisoTex = (x, S) => { x.fillStyle = '#0b0a0e'; x.fillRect(0,0,S,S); const 
     for (let k = 0; k < 60; k++){ x.fillStyle = `rgba(0,0,0,${rnd()*.3})`; x.fillRect(i*q+rnd()*q, j*q+rnd()*q, 2+rnd()*5, 2+rnd()*3); } } };
 const fendaTex = (x, S) => { x.fillStyle = '#000'; x.fillRect(0,0,S,S); x.lineCap = 'round';
   for (let k = 0; k < 7; k++){ let px = rnd()*S, py = rnd()*S, a = rnd()*6.28; const pts = [[px,py]]; for (let i = 0; i < 9; i++){ a += (rnd()-.5)*1.4; px += Math.cos(a)*14; py += Math.sin(a)*14; pts.push([px,py]); }
-    for (const [w, col] of [[9,'rgba(255,90,0,.18)'],[4,'rgba(255,120,20,.55)'],[1.5,'#ffd08a']]){ x.strokeStyle = col; x.lineWidth = w; x.beginPath(); pts.forEach(([a,b], i) => i ? x.lineTo(a,b) : x.moveTo(a,b)); x.stroke(); } } };
+    for (const [w, col] of [[9,'rgba(255,170,0,.18)'],[4,'rgba(255,190,30,.6)'],[1.5,'#ffefae']]){ x.strokeStyle = col; x.lineWidth = w; x.beginPath(); pts.forEach(([a,b], i) => i ? x.lineTo(a,b) : x.moveTo(a,b)); x.stroke(); } } };
 const muroTex = (x, S) => { x.fillStyle = '#08070a'; x.fillRect(0,0,S,S); const h = S/6;
   for (let j = 0; j < 6; j++) for (let i = -1; i < 4; i++){ const w = S/4, v = 30 + rnd()*20; x.fillStyle = `rgb(${v},${v*.9},${v})`; x.fillRect(i*w + (j%2)*w/2 + 3, j*h + 3, w - 6, h - 6); x.fillStyle = 'rgba(255,255,255,.05)'; x.fillRect(i*w + (j%2)*w/2 + 3, j*h + 3, w - 6, 3); } };
 let brilhoTex = null;
@@ -38,7 +38,7 @@ export function criarSalao(scene){
   const muro = canvasTex(256, muroTex), matMuro = (w, h) => { const t = muro.clone(); t.repeat.set(w/6, h/6); t.needsUpdate = true; return new THREE.MeshStandardMaterial({ map:t, color:0xb9a8b4, roughness:.95 }); };
   // chão escuro com rachaduras que brilham
   const piso = canvasTex(512, pisoTex, [9, 24]), fenda = canvasTex(256, fendaTex, [3.2, 8]);
-  const chao = new THREE.Mesh(new THREE.PlaneGeometry(40, 116).rotateX(-Math.PI/2), new THREE.MeshStandardMaterial({ map:piso, emissiveMap:fenda, emissive:0xff7a1a, emissiveIntensity:1.5, roughness:.55, metalness:.25 }));
+  const chao = new THREE.Mesh(new THREE.PlaneGeometry(40, 116).rotateX(-Math.PI/2), new THREE.MeshStandardMaterial({ map:piso, emissiveMap:fenda, emissive:0xffc23a, emissiveIntensity:1.5, roughness:.55, metalness:.25 }));
   chao.position.set(0, 0, -56); chao.receiveShadow = true; g.add(chao);
   // parede: caixa que também vira sólido (sem topo = não dá para subir)
   function parede(x, z, w, d, h = 9, list = solids){
@@ -65,28 +65,38 @@ export function criarSalao(scene){
     for (const lado of [-1, 1]){
       const x = lado*(s.meia - 1.6), z = meio, taca = new THREE.Mesh(new THREE.CylinderGeometry(.75, .35, .5, 10), new THREE.MeshStandardMaterial({ color:0x2a232c, metalness:.6, roughness:.5 }));
       const pe = new THREE.Mesh(new THREE.CylinderGeometry(.16, .26, 1.3, 8), taca.material); pe.position.set(x, .65, z); taca.position.set(x, 1.5, z); g.add(pe, taca); solids.push({ x:X + x, z:Z + z, r:.8, nocam:true });
-      fire(g, x, 1.65, z, 1.25, 1.9); const s2 = sprite(0xff7a20, 5, .35); s2.position.set(x, 2.2, z); g.add(s2);
+      fire(g, x, 1.65, z, 1.25, 1.9, 0xffe27a, 0xc07a00); const s2 = sprite(0xffb020, 5, .35); s2.position.set(x, 2.2, z); g.add(s2);
     }
-    const l = new THREE.PointLight(0xff8a3a, i === 3 ? 160 : 90, i === 3 ? 42 : 30, 1.6); l.position.set(0, 7, meio); g.add(l); luzes.push(l);
+    const l = new THREE.PointLight(0xffb438, i === 3 ? 60 : 50, i === 3 ? 42 : 30, 1.6); l.position.set(0, 7, meio); g.add(l); luzes.push(l);
   });
   parede(0, -112.6, 38, 1.2, 12);
   // o trono, no fundo
   const trono = prop('trono').scene.clone(); trono.scale.setScalar(12); trono.position.set(0, 0, -107); g.add(trono); solids.push({ x:X, z:Z - 107, box:[5, 4], r:6.5, nocam:true });
   const aura = new THREE.PointLight(0xffb020, 60, 24, 1.5); aura.position.set(0, 5, -100); g.add(aura);
   // saída: um arco azul atrás de quem entra
-  const arco = new THREE.Mesh(new THREE.TorusGeometry(2, .28, 8, 24, Math.PI), new THREE.MeshBasicMaterial({ color:0x6fd8ff })); arco.position.set(0, .1, .2); g.add(arco);
-  const véu = sprite(0x6fd8ff, 5, .4); véu.position.set(0, 1.6, .1); g.add(véu);
+  const arco = new THREE.Mesh(new THREE.TorusGeometry(2, .28, 8, 24, Math.PI), new THREE.MeshBasicMaterial({ color:0xffc23a })); arco.position.set(0, .1, .2); g.add(arco);
+  const véu = sprite(0xffb020, 5, .4); véu.position.set(0, 1.6, .1); g.add(véu);
+
+  // a luz que sai da armadura do Gigante: é ela que ilumina a sala dele
+  const dele = new THREE.PointLight(0xffb020, 0, 30, 1.3); g.add(dele);
+  let escuro = false;
+  // escuro: sem luz de fora, só o dourado do chão, dos braseiros, do Gigante e dos golpes. Claro: versão do PC fraco.
+  function escurece(on){
+    if (on === escuro) return; escuro = on;
+    luzes.forEach((l, i) => l.intensity = on ? (i === 3 ? 0 : 38) : (i === 3 ? 60 : 50));
+    chao.material.emissiveIntensity = on ? 2.1 : 1.5; chao.material.color.setScalar(on ? .55 : 1);
+  }
 
   // ---------- efeitos ----------
   const fx = new THREE.Group(); scene.add(fx);
-  const orbs = [], waves = [], orbGeo = new THREE.SphereGeometry(.16, 10, 8), orbMat = new THREE.MeshBasicMaterial({ color:0xd8ff6a });
+  const orbs = [], waves = [], orbGeo = new THREE.SphereGeometry(.16, 10, 8), orbMat = new THREE.MeshBasicMaterial({ color:0xffdc6a });
   let premio = null, bau = null, perola = null;
   function ondaChoque(x, z, r, cor = 0xffa020){
     const m = new THREE.Mesh(new THREE.RingGeometry(.82, 1, 48).rotateX(-Math.PI/2), new THREE.MeshBasicMaterial({ color:cor, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, side:THREE.DoubleSide }));
     m.position.set(x, .12, z); fx.add(m); waves.push({ m, t:0, r, dur:.55 });
   }
   function orbes(x, y, z, n = 26){
-    for (let i = 0; i < n; i++){ const m = new THREE.Mesh(orbGeo, orbMat); m.add(sprite(0x9cff3a, 1.1/1, .7)); m.position.set(x, y, z); fx.add(m);
+    for (let i = 0; i < n; i++){ const m = new THREE.Mesh(orbGeo, orbMat); m.add(sprite(0xffb020, 1.1, .7)); m.position.set(x, y, z); fx.add(m);
       orbs.push({ m, t:-i*.025, v:new THREE.Vector3((Math.random()-.5)*9, 4 + Math.random()*7, (Math.random()-.5)*9) }); }
   }
   // cilindro de luz onde a espada se refaz
@@ -123,6 +133,8 @@ export function criarSalao(scene){
       cam.x = THREE.MathUtils.clamp(cam.x, X - meia, X + meia); cam.z = THREE.MathUtils.clamp(cam.z, Z - 111.5, Z + .2); cam.y = Math.min(cam.y, 11);
       for (const d of divisorias){ const tapa = pz - Z < d.z && cam.z - Z > d.z; for (const m of d.muros) m.visible = !tapa; portas[divisorias.indexOf(d)].grade.visible = !tapa; }
     },
+    escurece,
+    foco(e){ dele.intensity = e && escuro ? 45 : 0; if (e) dele.position.set(e.x - X, 5, e.z - Z + 2); },
     update(t, dt, p){
       for (const q of portas) if (q.aberta && q.grade.position.y > -5.2) q.grade.position.y -= dt*4;
       for (let i = waves.length - 1; i >= 0; i--){ const w = waves[i]; w.t += dt; const k = w.t/w.dur; w.m.scale.setScalar(.5 + w.r*Math.min(1, k)); w.m.material.opacity = 1 - k; if (k >= 1){ fx.remove(w.m); waves.splice(i, 1); } }
@@ -133,7 +145,7 @@ export function criarSalao(scene){
       if (premio){ const q = premio; q.t += dt; q.mat.uniforms.uT.value = t; q.mat.uniforms.uK.value = Math.min(1, q.t/1.2); q.espada.rotation.y = t*1.6; q.espada.position.y = .35 + Math.min(1, q.t/1.6)*.5 + Math.sin(t*2)*.08; q.espada.scale.setScalar(2.4*Math.min(1, q.t/1.4)); }
       if (bau){ bau.t += dt; bau.s.material.opacity = bau.aberto ? .15 : .35 + Math.sin(t*3)*.15; }
       if (perola){ perola.t += dt; perola.m.position.y = .5 + Math.sin(t*3)*.12; }
-      aura.intensity = 50 + Math.sin(t*2)*12;
+      aura.intensity = (escuro ? 14 : 50) + Math.sin(t*2)*(escuro ? 4 : 12);
       return chegaram;
     },
     dispose(){ dropFire(g); limpa(); },
