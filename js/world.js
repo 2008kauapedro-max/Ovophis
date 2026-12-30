@@ -1,4 +1,7 @@
 import { boxHidden } from './oculta.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+import { fire, dropFire } from './fogo.js';
+import { noSalaoEscuro } from './salaoarea.js';
 import { brecha, troncoBaixo, barraca } from './passagens.js';
 import * as THREE from 'three';
 import { propParts } from './assets.js';
@@ -38,7 +41,17 @@ function noise(x, z){
 }
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x-a)/(b-a))); return t*t*(3-2*t); };
 export const ground = (x, z) => terrain(x, z) + floorH(x, z);   // o que se pisa: terreno + cidadela
+// lagoas do vale: [x, z, raio]. O chão fica plano em volta e afunda um pouco no meio
+export const LAGOAS = [[-44,64,7.5],[62,70,8.5],[-80,34,7],[24,-72,6.5]];
+export const naLagoa = (x, z, m = 0) => LAGOAS.some(([px,pz,r]) => Math.hypot(x-px, z-pz) < r + m);
 export function terrain(x, z){
+  if (noSalaoEscuro(x, z)) return 0;
+  const h = relevo(x, z);
+  for (const [px,pz,R] of LAGOAS){ const d = Math.hypot(x-px, z-pz); if (d < R + 6){ const h0 = relevo(px, pz), k = smooth(R + 6, R, d); return h + (h0 - h)*k - .45*smooth(R, R*.45, d); } }
+  return h;
+}
+export const nivelLagoa = ([px,pz]) => relevo(px, pz) - .08;
+function relevo(x, z){
   const r = Math.hypot(x,z), out = smooth(52, 84, r)*smooth(PRACA.r + 2, PRACA.r + 22, Math.hypot(x - PRACA.x, z - PRACA.z));
   if (!out) return 0;
   let h = (noise(x*.045, z*.045) - .35)*5 + noise(x*.13, z*.13)*.9;
@@ -59,13 +72,14 @@ export const ZONES = [
   { id:'anciao', r:1500, nome:'Terras Anciãs', pre:'Ancião', hp:2.4, dmg:1.7, xp:2.5, size:1.5, color:0xb060ff },
   { id:'lendario', r:3000, nome:'Terras Lendárias', pre:'Lendário', hp:3.6, dmg:2.2, xp:4, size:1.85, color:0xff2e4d },
 ];
-export const zoneAt = (x, z) => { const r = Math.hypot(x,z); let out = null; for (const q of ZONES) if (r >= q.r) out = q; return out; };
+export const zoneAt = (x, z) => { if (noSalaoEscuro(x, z)) return null; const r = Math.hypot(x,z); let out = null; for (const q of ZONES) if (r >= q.r) out = q; return out; };
 export function biomeAt(x, z){
+  if (noSalaoEscuro(x, z)) return 'salao';
   if (Math.hypot(x,z) < 58 || naPraca(x, z, 4)) return 'cidade';
   let best = 'floresta', d = 1e9; for (const [id,k] of dists(x,z)) if (k < d){ d = k; best = id; } return best;
 }
 const PATH = new THREE.Color(0xd9b57c), STONE = new THREE.Color(0xc4b7a3), ROCK = new THREE.Color(0x8b8478), SNOW = new THREE.Color(0xf4f8ff);
-const SUN_GRASS = new THREE.Color(0xd6e05a);
+const SUN_GRASS = new THREE.Color(0xd6e05a), AREIA = new THREE.Color(0x9a8558);
 const BASE = Object.fromEntries(Object.entries(AREAS).map(([id,a]) => [id, new THREE.Color(a.ground)]));
 function nearRoad(x, z){
   for (const c of CAMINHOS){ const t = x*c.ux + z*c.uz; if (t < 0 || t > WORLD*.92) continue;
@@ -80,6 +94,7 @@ export function colorAt(x, z, out){
   if (r < 74) out.lerp(BASE.cidade, smooth(74, 50, r));
   const slope = Math.abs(terrain(x+1,z)-h) + Math.abs(terrain(x,z+1)-h);
   out.lerp(ROCK, smooth(.45, 1.1, slope)); out.lerp(SNOW, smooth(17, 24, h));
+  if (naLagoa(x, z, 2)) for (const [px,pz,R] of LAGOAS){ const d = Math.hypot(x-px, z-pz); if (d < R + 2) out.lerp(AREIA, smooth(R + 2, R, d)*.8).multiplyScalar(1 - .35*smooth(R, R*.5, d)); }
   if (nearRoad(x,z)) out.lerp(PATH, .95);
   if (naPraca(x, z)) out.copy(STONE).multiplyScalar(((Math.floor(x/1.4)+Math.floor(z/1.4))&1 ? .92 : 1.04));
   const patch = noise(x*.11 + 3, z*.11 - 7);
@@ -100,6 +115,37 @@ export function glow(color, size){ GLOW ||= glowTexture();
   s.scale.setScalar(size); return s; }
 
 
+// ---------- água: espelho de verdade quando ligado, lisa quando desligado ----------
+export const AGUA = { t:{ value:0 }, espelho:true, lista:[] };
+const aguaShader = {
+  uniforms:{ color:{ value:null }, tDiffuse:{ value:null }, textureMatrix:{ value:null } },
+  vertexShader:`uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vW; void main(){ vUv = textureMatrix*vec4(position,1.); vW = (modelMatrix*vec4(position,1.)).xyz; gl_Position = projectionMatrix*viewMatrix*vec4(vW,1.); }`,
+  fragmentShader:`uniform vec3 color; uniform sampler2D tDiffuse; uniform float uT; varying vec4 vUv; varying vec3 vW;
+    void main(){ vec2 w = vec2(sin(vW.x*2.1 + uT*1.3) + sin((vW.x + vW.z)*3.7 - uT*1.9), sin(vW.z*2.4 - uT*1.1) + sin((vW.x - vW.z)*3.1 + uT*1.6));
+      vec4 uv = vUv; uv.xy += w*.006*uv.w; vec3 refl = texture2DProj(tDiffuse, uv).rgb;
+      vec3 v = normalize(cameraPosition - vW), n = normalize(vec3(w.x*.05, 1., w.y*.05)); float f = .25 + .75*pow(1. - max(0., dot(v, n)), 3.);
+      vec3 c = mix(color*.55, refl, f); c += vec3(1.)*pow(max(0., dot(reflect(-v, n), normalize(vec3(.4,.8,.4)))), 120.)*.6;
+      gl_FragColor = vec4(c, 1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+};
+function lagoas(){
+  const g = new THREE.Group();
+  for (const l of LAGOAS){
+    const geo = new THREE.CircleGeometry(l[2] - .15, 40), y = nivelLagoa(l);
+    const espelho = new Reflector(geo, { shader:aguaShader, color:0x2c7d9a, textureWidth:512, textureHeight:512, clipBias:.003, multisample:0 });
+    espelho.material.uniforms.uT = AGUA.t;
+    const lisa = new THREE.Mesh(geo, new THREE.MeshPhongMaterial({ color:0x2f8fb8, emissive:0x0d3a4c, shininess:110, transparent:true, opacity:.86 }));
+    // o espelho desenha o mundo de novo: só de perto
+    const par = new THREE.Group(); par.position.set(l[0], y, l[1]); for (const m of [espelho, lisa]){ m.rotation.x = -Math.PI/2; par.add(m); }
+    g.add(par); AGUA.lista.push({ x:l[0], z:l[1], espelho, lisa });
+  }
+  agua(0, 0);
+  return g;
+}
+export function agua(x, z){ for (const a of AGUA.lista){ const perto = AGUA.espelho && Math.hypot(a.x - x, a.z - z) < 45; a.espelho.visible = perto; a.lisa.visible = !perto; } }
+
 // o que existe em cada pedaço do mapa (sempre igual, sem precisar guardar)
 // [nomes, quantas por pedaço, altura, colisão] (colisão negativa = proporcional à altura)
 const DECOR = {
@@ -115,6 +161,7 @@ export function planChunk(cx, cz){
   const x0 = cx*CHUNK, z0 = cz*CHUNK, props = [], lavas = [];
   const biome = biomeAt(x0+CHUNK/2, z0+CHUNK/2);
   const free = (x,z) => Math.hypot(x,z) > 50 && !naPraca(x,z,3) && Math.hypot(x,z) < WORLD+6 && !nearRoad(x,z);
+  if (biome === 'salao') return { biome, props:[], lavas, rand };
   if (biome === 'vulcao') for (let i = 0; i < 2; i++){ const x = x0 + 6 + rand()*28, z = z0 + 6 + rand()*28, r = 2.5 + rand()*3; if (free(x,z) && ground(x,z) < 6 && Math.abs(ground(x+r,z)-ground(x-r,z)) < 1.6) lavas.push({ x, z, r }); }
   for (const [names, count, h, block] of DECOR[biome]) for (let i = 0; i < count; i++){
     const x = x0 + rand()*CHUNK, z = z0 + rand()*CHUNK, k = (rand()*names.length)|0, s = h*(.75 + rand()*.55), rot = rand()*6.28;
@@ -123,7 +170,14 @@ export function planChunk(cx, cz){
     const grow = tall ? .45 + .55*smooth(55, 105, near) : 1;
     if (free(x,z) && !(tall && near < 58) && !lavas.some(l => Math.hypot(l.x-x,l.z-z) < l.r+1)) props.push({ name:names[k], x, z, h:s*grow, rot, block:tall ? -block*s*grow : block });
   }
-  return { biome, props, lavas, rand };
+  // no vale: menos árvores umas em cima das outras e clareiras grandes só com grama
+  const vale = biome === 'floresta' || biome === 'cidade' || biome === 'pantano';
+  const abertos = props.filter(p => {
+    if (naLagoa(p.x, p.z, 2.5)) return false;
+    if (!vale || !p.name.startsWith('tree')) return true;
+    return noise(p.x*.026 + 17, p.z*.026 - 5) < .56 && hash(p.x, p.z) < .68;
+  });
+  return { biome, props:abertos, lavas, rand };
 }
 
 // calçamento de pedras irregulares, desenhado uma vez
@@ -246,10 +300,11 @@ export function buildWorld(){
     }
     for (const l of plan.lavas){ const y = ground(l.x,l.z) + .25;
       for (const [geo2, mat, dy] of [[new THREE.CircleGeometry(l.r,32), lavaMat, 0],[new THREE.RingGeometry(l.r,l.r+.6,32), rimMat, .02]]){ const m = new THREE.Mesh(geo2, mat); m.rotation.x = -Math.PI/2; m.position.set(l.x, y+dy, l.z); g.add(m); }
-      const fire = glow(0xff8a30, l.r*1.6); fire.position.set(l.x, y+.5, l.z); g.add(fire); }
+      const fogo = glow(0xff8a30, l.r*1.6); fogo.position.set(l.x, y+.5, l.z); g.add(fogo);
+      for (let i = 0; i < 7; i++){ const a = i*2.4, d = l.r*(i ? .28 + .09*i : 0); fire(g, l.x + Math.sin(a)*d, y, l.z + Math.cos(a)*d, .8 + (i%3)*.3, 1.1 + (i%2)*.7); } }
     if (plan.biome === 'floresta' || plan.biome === 'cidade' || plan.biome === 'pantano'){
       const dummy = new THREE.Object3D(), c = new THREE.Color(), pick = list => list[(plan.rand()*list.length)|0];
-      const paved = (x,z) => naPraca(x,z,1);
+      const paved = (x,z) => naPraca(x,z,1) || naLagoa(x,z,.3);
       const scatter = (geo, count, per, spread, tones, size) => { const im = new THREE.InstancedMesh(geo, bladeMat, count); const made = []; let cx0 = 0, cz0 = 0, tone = 0;
         for (let i = 0; i < count; i++){ if (i % per === 0){ cx0 = cx*CHUNK + plan.rand()*CHUNK; cz0 = cz*CHUNK + plan.rand()*CHUNK; tone = pick(tones); }
           const x = cx0 + (plan.rand()-.5)*spread, z = cz0 + (plan.rand()-.5)*spread; if (paved(x,z) || nearRoad(x,z) || naCidadela(x,z)) continue;
@@ -269,9 +324,11 @@ export function buildWorld(){
     const box = new THREE.Box3(new THREE.Vector3(cx*CHUNK, low, cz*CHUNK), new THREE.Vector3((cx+1)*CHUNK, high + 1, (cz+1)*CHUNK));
     return { box, g, solid, lavas:plan.lavas, cx, cz, biome:plan.biome };
   }
-  function unload(c){ group.remove(c.g); c.g.traverse(o => { if (o.isSprite) o.material.dispose(); else if (o.isInstancedMesh) o.dispose(); else if (o.isMesh) o.geometry.dispose(); }); }
+  function unload(c){ dropFire(c.g); group.remove(c.g); c.g.traverse(o => { if (o.isSprite) o.material.dispose(); else if (o.isInstancedMesh) o.dispose(); else if (o.isMesh) o.geometry.dispose(); }); }
+  let dentro = null;   // no salão escuro só valem as paredes dele
   function refresh(){
-    obstacles.length = 0; lavas.length = 0; obstacles.push(...city);
+    obstacles.length = 0; lavas.length = 0;
+    if (dentro){ obstacles.push(...dentro()); return; } obstacles.push(...city);
     for (const c of chunks.values()){ obstacles.push(...c.solid); for (const l of c.lavas){ lavas.push(l); obstacles.push({ x:l.x, z:l.z, r:l.r, ghost:true }); } }
   }
 
@@ -291,6 +348,7 @@ export function buildWorld(){
 
   // carrega o que está perto e, mais longe, só para onde a câmera olha
   function stream(x, z, yaw, budget, onLoad, onUnload, view = 1){
+    if (dentro) return;
     for (const c of chunks.values()){ c.dist = reach(c, x, z); apply(c); }
     const want = [], fx = Math.sin(yaw), fz = Math.cos(yaw);
     const R = Math.ceil(140*view/CHUNK) + 1, ox = Math.floor(x/CHUNK), oz = Math.floor(z/CHUNK), edge = WORLD/CHUNK + 1;
@@ -345,12 +403,13 @@ export function buildWorld(){
   // nuvens que acompanham o jogador
   const sky = new THREE.Group(); group.add(sky);
   for (let i = 0; i < 14; i++){ const c = one('cloud_big', (rand()-.5)*260, (rand()-.5)*260, 9, 0, false); c.position.y = 46 + rand()*10; c.traverse(o => o.castShadow = false); sky.add(c); clouds.push(c); }
-  staticGroup.add(paving()); group.add(estradas());
+  staticGroup.add(paving()); group.add(estradas()); group.add(lagoas());
   // a cidadela fica fora do grupo das casas: a caixa dela esconderia o que está em volta
   const cidadela = buildCitadel(group, city, glows);
   const setExtras = ({ clouds:sk = true, deco = true }) => { sky.visible = sk; cidadela.setDeco(deco); refresh(); };
   refresh();
 
-  return { setDetail, setExtras, group, obstacles, fixos:city, refresh, lavas, npcs, glows, chunks, occlude, walls, stream, radius:WORLD-6, id:'cidade',
+  const setDentro = f => { dentro = f; group.visible = !f; refresh(); };
+  return { setDentro, setDetail, setExtras, group, obstacles, fixos:city, refresh, lavas, npcs, glows, chunks, occlude, walls, stream, radius:WORLD-6, id:'cidade',
     update(t, dt){ cidadela.update(t); lavaMat.color.setHSL(.055 + Math.sin(t*2)*.015, 1, .55); clouds.forEach(c => { c.position.x += dt*.6; if (c.position.x > 150) c.position.x = -150; }); } };
 }

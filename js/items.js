@@ -7,6 +7,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SHAPES, forge } from './forge.js';
 import { ART, art, artIcon } from './arte.js';
 import { reliqModel, loadReliq } from './reliq.js';
+import { loadProp, prop } from './rigs.js';
 import { armorStats, weaponAtk, MODELS, MATLV, UP_MAX } from './balance.js';
 export { art };
 
@@ -40,6 +41,7 @@ export const BASES = {
   adaga:eq('Adaga','f','weapon',{ style:'sword', k:.85 }), sabre:eq('Sabre','m','weapon',{ style:'sword', k:1.05 }),
   machado:eq('Machado','m','weapon',{ style:'heavy', k:1.15 }), martelo:eq('Martelo','m','weapon',{ style:'heavy', k:1.2 }),
   lanca:eq('Lança','f','weapon',{ style:'heavy', k:1.1 }), foice:eq('Foice','f','weapon',{ style:'heavy', k:1.15 }),
+  presanyx:eq('Presa de Nyx','f','weapon',{ style:'sword', k:1.1 }),
   arco:eq('Arco','m','weapon',{ style:'bow', k:1 }),
   cajado:eq('Cajado','m','weapon',{ style:'magic', k:1.1 }), varinha:eq('Varinha','f','weapon',{ style:'magic', k:.9 }),
   escudo:eq('Escudo redondo','m','shield',{ def:5 }), broquel:eq('Escudo de brasão','m','shield',{ def:6 }),
@@ -116,7 +118,7 @@ export function loot(lv, boss){
 const geos = {};
 export async function loadItems(){
   const gl = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  await Promise.all([textures(), loadReliq(), ...[...Object.keys(BASES).filter(b => !SHAPES[b] && !art(b)), 'pocao'].map(async n => {
+  await Promise.all([textures(), loadReliq(), loadProp('espada'), ...[...Object.keys(BASES).filter(b => !SHAPES[b] && !art(b) && b !== 'presanyx'), 'pocao'].map(async n => {
     const g = await gl.loadAsync(`assets/i/${n}.glb`); g.scene.updateMatrixWorld(true); const parts = [];
     g.scene.traverse(o => { if (!o.isMesh) return; const geo = toCreasedNormals(o.geometry.clone().applyMatrix4(o.matrixWorld), .7); uvs(geo); parts.push({ geo, role:o.material.name }); });
     geos[n] = parts;
@@ -145,6 +147,7 @@ export function daylight(k){ for (const m of mats.values()) m.envMapIntensity = 
 export function model(id){
   const g = new THREE.Group(), it = id === 'potion' ? null : info(id);
   if (it?.art) return reliqModel(it.art);
+  if (it?.base === 'presanyx'){ const m = prop('espada').scene.clone(); m.rotation.x = Math.PI; m.scale.setScalar(1.45); m.position.y = .815*1.45; g.add(m); return g; }
   let parts = it ? geos[it.base] : geos.pocao;
   if (it && SHAPES[it.base]){ parts = forge(it.base, it.shape, SIZES[it.size].s); for (const p of parts) if (!p.geo.attributes.uv2){ uvs(p.geo); p.geo.attributes.uv2 = p.geo.attributes.uv; } }
   for (const p of parts || []){

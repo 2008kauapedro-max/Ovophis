@@ -5,7 +5,7 @@ import { bakeNature } from './nature.js';
 import * as Items from './items.js';
 import * as Quests from './quests.js';
 import { PARTS, SKINS, HAIRS, part, copy, fromOld, random } from './look.js';
-import { WORLD, planChunk, buildWorld, AREAS, glow, ground, biomeAt, ZONES, zoneAt } from './world.js';
+import { WORLD, planChunk, buildWorld, AGUA, agua, AREAS, glow, ground, biomeAt, ZONES, zoneAt } from './world.js';
 import { floorH, solido, camLimite, noSalao } from './cidadela.js';
 import { loadMonsters, makeModel } from './models.js';
 import { empurra, apoio, beirada } from './colisao.js';
@@ -15,6 +15,10 @@ import { Snake, STAGES, stageOf, levelOf } from './snake.js';
 import { makePet, PETS, BORN, drawPet } from './pet.js';
 import { DUNGEONS, CHESTS, buildPortals, buildChests } from './dungeons.js';
 import './noemoji.js';
+import { makeRig, loadProp, prop } from './rigs.js';
+import { criarSalao, load as loadSalao, noSalaoEscuro, salaDe, SALAS, ENTRADA, SAIDA, TRONO, ESPERA, SALAO } from './salao.js';
+import { GFX, gfxDefaults, criarPos, dressScene, U as GFXU } from './gfx.js';
+import { setFire, FOGO } from './fogo.js';
 import { svg } from './icons.js';
 import { makeHero } from './heroi.js';
 import { drawCompass, whereText, heading } from './compass.js';
@@ -58,9 +62,10 @@ const VIDEO = { scale:100, shadows:-1, view:100, viewSet:false, fov:45, camDist:
   relief:true, grass:1, fx:1, clouds:true, deco:true, farAnim:true };
 // userVideo = o que a pessoa escolheu (é o que se grava); video = o que vale agora
 const userVideo = () => { const v = Object.assign({}, VIDEO, matchMedia('(pointer:coarse)').matches ? { aa:false } : null, data.video); if (!v.viewSet) v.view = LEVELS[level()].view; return v; };
-const WEAK = () => ({ scale:matchMedia('(pointer:coarse)').matches ? 90 : 75, shadows:0, view:70, fps:30, aa:false, dust:false, relief:false, grass:1, fx:1, clouds:false, deco:true, farAnim:false });
+const WEAK = () => ({ scale:matchMedia('(pointer:coarse)').matches ? 90 : 75, shadows:0, view:70, fps:30, aa:false, dust:false, relief:false, grass:1, fx:1, clouds:false, deco:true, farAnim:false, ...gfxDefaults('fraco') });
 // no PC fraco as mudanças da pessoa ficam em weakSet: desligando, volta tudo como era
-const video = () => { const v = userVideo(); return v.weak ? Object.assign(v, WEAK(), v.weakSet) : v; };
+const video = () => { const v = userVideo(); if (v.weak) Object.assign(v, WEAK(), v.weakSet);
+  const d = gfxDefaults(level()); for (const [k] of GFX) v[k] ??= d[k]; return v; };
 // texturas com relevo: guarda o mapa de cada material para poder devolver
 const reliefOf = new WeakMap(); let reliefOn = true, farAnim = 32, reliefT = 0;
 function applyRelief(){
@@ -115,17 +120,21 @@ function dynRes(ms, cap){
   else if (avg < goal*1.12 && dynHold <= 0) to = Math.min(1, dyn + .05);
   if (to !== dyn){ dyn = to; renderer.setPixelRatio(basePR*dyn); resize(); }
 }
+let pos = null;
 function setQuality(){
   const L = LEVELS[level()], v = video();
   const base = Math.min(devicePixelRatio, L.pr);
   basePR = Math.max(.4, Math.min(3, base*v.scale/100)); if (!v.autoRes) dyn = 1;
   renderer.setPixelRatio(basePR*dyn);
   const size = v.shadows >= 0 ? v.shadows : L.shadow;
-  renderer.shadowMap.enabled = size > 0; renderer.shadowMap.type = level() === 'ultra' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  renderer.shadowMap.enabled = size > 0; renderer.shadowMap.type = level() === 'ultra' || v.gSombra ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
   // fora do Ultra a sombra é redesenhada um quadro sim, um não
   renderer.shadowMap.autoUpdate = level() === 'ultra'; renderer.shadowMap.needsUpdate = true;
   if (!size || sun.shadow.mapSize.x !== size){ sun.shadow.map?.dispose(); sun.shadow.map = null; }
   if (size) sun.shadow.mapSize.set(size,size);
+  GFXU.rim.value = v.gRim ? 1 : 0; GFXU.sss.value = v.gSSS ? 1 : 0; setFire(!!v.gFogo); AGUA.espelho = !!v.gAgua;
+  renderer.toneMapping = v.gFilme ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+  if (!v.gBrilho && !v.gNevoa && !v.gSombra) pos?.solta();
   applyExtras();
   renderer.toneMappingExposure = v.bright/100;
   $('game').style.filter = v.contrast === 100 && v.sat === 100 ? '' : `contrast(${v.contrast}%) saturate(${v.sat}%)`;
@@ -302,6 +311,7 @@ function updatePet(dt, t){
   if (P.riding){ const ahead = snake.anim || snake.baby ? 0 : Math.min(2, snake.length*.24); snake.ridden = true; goal = { x:P.pos.x + Math.sin(P.face)*ahead, z:P.pos.z + Math.cos(P.face)*ahead };
     if (snake.anim || snake.baby){ snake.pos.x = goal.x; snake.pos.z = goal.z; snake.dir = hero.group.rotation.y; snake.boost = 0; } else snake.boost = 40; }
   else goal = petDashStep(dt, goal);
+  if (!P.riding && salao?.perola?.t > 1.5 && !pet.fight) goal = { x:salao.perola.x, z:salao.perola.z };
   snake.protect = !!P.blocking; snake.air = !!P.flying; snake.alt = P.riding ? P.y : 0;
   snake.update(dt, t, P.pos, P.face, goal);
   if (snake.saddle) dragonSounds(dt);
@@ -322,7 +332,8 @@ const TYPES = {
   golemgelo:{ nome:'Yeti Jovem', hp:260, dmg:22, sp:2.2, xp:55, coin:40, range:2.4, r:1.1, h:4.2, model:['yeti',3.8] },
   yeti:    { nome:'❄️ Yeti Gigante', hp:900, dmg:34, sp:2.9, xp:230, coin:220, range:3.6, r:2.2, h:8.9, model:['yeti',8.5, 0xd8ecff], boss:true },
   morcego: { nome:'Diabrete', hp:85, dmg:14, sp:4.6, xp:20, coin:11, range:1.6, r:.5, h:2.6, model:['demon',1.8] },
-  esq:     { nome:'Esqueleto', hp:80, dmg:11, sp:3.2, xp:15, coin:8, range:1.7, r:.4, h:2.5 },
+  esq:     { nome:'Caveira do Deserto', hp:80, dmg:11, sp:3.2, xp:15, coin:8, range:1.9, r:.5, h:2.5, rig:'caveira' },
+  gigante: { nome:'☠️ Gigante de Nyx', hp:1500, dmg:36, sp:2.6, xp:420, coin:380, range:4.4, r:1.7, h:8.5, rig:'gigante', boss:true },
   guer:    { nome:'Guerreiro Ossudo', hp:140, dmg:18, sp:3.0, xp:30, coin:18, range:1.9, r:.5, h:2.9 },
   chefe:   { nome:'👑 Rei da Lava', hp:720, dmg:30, sp:2.8, xp:200, coin:200, range:2.8, r:1.1, h:5.2, model:['demon_s',4.8, 0xff7a50], boss:true },
   golemlava:{ nome:'Brutamontes de Lava', hp:300, dmg:25, sp:2.1, xp:65, coin:48, range:2.6, r:1.2, h:4.6, model:['orc',4.2, 0xff6a40] },
@@ -338,13 +349,45 @@ const POOL = { floresta:['slime','slime','lobo','aranha','lobo','aranha','urso']
 const BOSSES = [['ent',-22,128], ['verme',140,26], ['yeti',-30,-140], ['chefe',-135,-10], ['colosso',68,-70]];
 // mais chefões espalhados pelo mundo distante
 for (const far of [700, 1800, 3400]) for (const [t, k] of [['ent',0], ['verme',1.571], ['yeti',3.142], ['chefe',-1.571], ['colosso',2.35]]){ const a = k + (far % 7)*.03; BOSSES.push([t, Math.round(Math.sin(a)*far), Math.round(Math.cos(a)*far)]); }
+// cada golpe: quando acerta (s da animação), velocidade, alcance a mais, força. "mao" = de que lado a espada precisa estar
+const GOLPES = {
+  caveira:[{ clip:'bater1', speed:1.15, at:.45, reach:.9, mult:1 }, { clip:'bater2', speed:1.15, at:.45, reach:.9, mult:1 }],
+  gigante:[{ clip:'espadada', mao:'Right', speed:1.05, at:.87, reach:1.6, mult:1, fio:true }, { clip:'golpe', mao:'Left', speed:1.05, at:1.33, reach:2, mult:1.3, fio:true },
+    { clip:'soco', mao:'Left', speed:.75, at:.33, reach:.8, mult:.9, low:true }, { clip:'pulo', mao:'Right', speed:1.1, at:2.05, aoe:8.5, mult:1.45 }],
+};
+function rigThink(e){
+  const giant = e.rig === 'gigante';
+  if (giant && !e.roared){ e.roared = true; e.cd = e.anim.attack('rugido', 2.1) + .2; play('roar', at(e.x, e.z, 1), .6); return; }
+  if (giant && !e.rage && e.hp < e.max*.35){ e.rage = true; e.cd = e.anim.attack('grito2', 1.9) + .1; play('roar', at(e.x, e.z, 1), .8); toast('O Gigante ficou furioso!'); return; }
+  let m = e.next; e.next = null;
+  if (!m){ const list = GOLPES[e.rig]; do m = list[Math.random()*list.length|0]; while (list.length > 2 && m === e.golpe); }
+  // precisa da espada na outra mão: joga de uma para a outra antes
+  if (m.mao && e.anim.hand !== m.mao){ const t = e.anim.pass(m.mao, .75); e.cd = t; e.next = m; play('swing2', at(e.x, e.z, .6), .7); return; }
+  const speed = m.speed*(e.rage ? 1.2 : 1), total = e.anim.attack(m.clip, speed, m.low);
+  e.golpe = m; e.wind = m.at/speed; e.cd = total + (giant ? (e.rage ? .25 : .7) : e.react);
+  e.taunted = pet.fight && petAlive() && Math.random() < (B.PETS[data.petKind]?.taunt || 0);
+  play(giant ? 'swing2' : 'growl', at(e.x, e.z, giant ? .7 : .3), giant ? .65 : 1.5); float(e.x, e.h, e.z, '❗', '#ffd23e');
+}
+// o golpe chegou: só tem efeito de pancada se pegar em alguém
+function rigStrike(e, d, dx, dz, onPet, hid){
+  const m = e.golpe, giant = e.rig === 'gigante';
+  if (m.aoe){ salao?.ondaChoque(e.x, e.z, m.aoe); shake(.55); play('boom', at(e.x, e.z, .9), .8); dust.puff(e.x, e.z, 24, 2.5, .5); }
+  const diff = Math.abs(Math.atan2(Math.sin(Math.atan2(dx, dz) - e.face), Math.cos(Math.atan2(dx, dz) - e.face)));
+  const hit = m.aoe ? d < m.aoe : d < e.range + m.reach - .5 && diff < 1.25;
+  if (!hit) return;
+  const dmg = e.dmg*m.mult, color = giant ? 0xffb020 : 0x7fc8ff;
+  if (onPet){ petHurt(dmg*B.gapTake(petLevel().lv, e.lv), e); hitFlash(snake.pos.x, ground(snake.pos.x, snake.pos.z) + 1, snake.pos.z, color, 1.4); sparks(snake.pos.x, ground(snake.pos.x, snake.pos.z) + 1, snake.pos.z, 16, color); return; }
+  if (hid) return float(P.pos.x, 2.2, P.pos.z, 'Escondido!', '#9fe8ff');
+  const before = P.hp; hurtPlayer(dmg*B.gapTake(lvl(), e.lv), e);
+  if (P.hp < before){ const y = ground(P.pos.x, P.pos.z) + P.y + 1.1; sparks(P.pos.x, y, P.pos.z, giant ? 26 : 12, color); if (giant){ impact(P.pos.x, y, P.pos.z); hitFlash(P.pos.x, y, P.pos.z, color, 1.6); shake(.4); } else hitFlash(P.pos.x, y, P.pos.z, color, .9); }
+}
 const RESPAWN = 20*60;   // monstro morto só volta depois de 20 minutos, mesmo fechando o jogo
 const deadUntil = id => data.slain?.[id] || 0;
 // monstros ficam mais fortes (e dão mais essência) quanto mais longe e perigoso o lugar
 const DANGER = { floresta:0, pantano:4, deserto:7, neve:11, vulcao:15 };
 const BOSSLV = { ent:8, verme:18, yeti:26, chefe:34, colosso:45 };
 const MEAN = {};
-for (const boss of [true, false]){ const l = Object.values(TYPES).filter(t => !!t.boss === boss); MEAN[boss] = { hp:l.reduce((n, t) => n + t.hp, 0)/l.length, dmg:l.reduce((n, t) => n + t.dmg, 0)/l.length }; }
+for (const boss of [true, false]){ const l = Object.values(TYPES).filter(t => !!t.boss === boss && t.rig !== 'gigante'); MEAN[boss] = { hp:l.reduce((n, t) => n + t.hp, 0)/l.length, dmg:l.reduce((n, t) => n + t.dmg, 0)/l.length }; }
 function power(type, x, z, forced){
   const T = TYPES[type];
   // chefes e bichos escalam com a distância; o nível do lugar nunca depende de quem olha (vale igual para todos na sala)
@@ -377,7 +420,8 @@ function makeEnemy(type, x, z, forced){
   const { T, lv, tier, xpW, hp, dmg, df, zone } = power(type, x, z, forced);
   const e = Object.assign({ type, x, z, hx:x, hz:z, cd:1, wind:0, gone:0, face:0, kx:0, kz:0, hit:0, stun:0, stunCd:0, aggro:0, dying:0 }, T,
     { lv, tier, xpW, hp, max:hp, dmg, df, coin:Math.round(T.coin*(T.boss ? 1 : 1 + .06*(Math.min(lv, 100) - 1))) });
-  if (T.model){ const w = makeModel(...T.model); e.group = w.group; e.anim = w; }
+  if (T.rig){ const w = makeRig(T.rig, T.h); e.group = w.group; e.anim = w; e.react = .35 + Math.random()*.85; }
+  else if (T.model){ const w = makeModel(...T.model); e.group = w.group; e.anim = w; }
   else { e.hero = new Hero(type === 'esq' ? 'sk_minion' : 'sk_warrior', 0, type === 'guer' ? 2 : 1.7); e.group = e.hero.group; }
   e.group.position.set(x, ground(x,z), z); scene.add(e.group);
   if (zone){   // bicho de longe: maior, mais forte, rende mais e tem uma aura
@@ -418,12 +462,14 @@ function makeLabel(text, bar, color){
 
 
 // não manda desenhar monstro e gente que está atrás de morro ou casa
-let occT = 0;
+let occT = 0, dressT = 0;
 function drawVisible(dt){
   // a sombra é desenhada um quadro sim, um não, e o three.js achava que o esqueleto já estava atualizado no quadro seguinte:
   // o corpo saía atrasado e a cabeça e a espada não. Um número de quadro novo obriga a atualizar.
   renderer.info.render.frame++;
   if (!area) return renderer.render(scene, camera);   // no lobby o mundo ainda não existe
+  if ((dressT -= dt) <= 0){ dressT = .7; dressScene(scene); }
+  GFXU.sol.value.copy(sun.position).sub(sun.target.position).normalize().transformDirection(camera.matrixWorldInverse);
   const off = window.__noocclusion;
   if ((occT -= dt) <= 0){ occT = .15; area.occlude(camera.position, !off); }
   const hide = [];
@@ -431,12 +477,19 @@ function drawVisible(dt){
   for (const e of enemies) test(e.group, e.h || 2, e.r || 1);
   for (const n of npcActors) if (n.group) test(n.group, 2, .6);
   for (const p of social.players.values()) test(p.hero.group, 2, .6);
-  renderer.render(scene, camera);
+  agua(P.pos.x, P.pos.z);
+  const v = video(), dark = !!salao?.on;
+  if (v.gBrilho || v.gNevoa || v.gSombra){
+    pos ||= criarPos(renderer);
+    pos.render(scene, camera, { aa:v.aa && level() !== 'media', brilho:v.gBrilho ? (dark ? .8 : .42) : 0, corte:dark ? .8 : 1.15, cinema:v.gSombra, nevoa:v.gNevoa && mode === 'play',
+      tempo:clockT, chao:dark ? 0 : ground(P.pos.x, P.pos.z), longe:scene.fog.far*.95, cor:scene.fog.color });
+  } else renderer.render(scene, camera);
   for (const g of hide) g.visible = true;
 }
 const stream = budget => area.stream(P.pos.x, P.pos.z, yaw, budget, spawnChunk, dropChunk, video().view/100);
 // coloca o jogador em um ponto do mundo (começo do jogo e volta para a cidade)
 function place(x, z, face = Math.PI){
+  if (salao?.on && !noSalaoEscuro(x, z)) sairSalao();
   if (!x && !z) pitch = .09;   // nascendo na cidadela: olha reto para o ovo e o castelo
   P.vx = P.vz = P.kx = P.kz = P.y = P.vy = P.sup = 0; P.climb = null; endSlide(); trauma = freeze = 0; P.slam = false; P.comboT = 0; P.heal = 0; P.potCd = 0; P.atkCd = 0; P.hitQueue = []; P.land = null; P.sta = 100; P.tired = false; P.runOn = false; P.riding = false; P.dj = false; resetSkills(); blockHold = false; duel = null;
   shots.forEach(o => toss(o.obj)); shots = []; drops.forEach(d => toss(d.obj)); drops = [];
@@ -445,7 +498,7 @@ function place(x, z, face = Math.PI){
   snake && snake.place(x + 1.4, z + 1); setCrouch(false); setProne(false); pet.fight = false; pet.target = null; reveal(x, z); enterBiome(biomeAt(x,z));
 }
 function enterBiome(id){
-  area.id = id; if (mode === 'play') quest('reach', id); const A = AREAS[id]; $('ban-t').textContent = A.nome; $('ban-s').textContent = A.sub; $('banner').classList.add('on'); setTimeout(() => $('banner').classList.remove('on'), 2300);
+  area.id = id; if (mode === 'play') quest('reach', id); const A = id === 'salao' ? { nome:'Salão do Gigante', sub:'Limpe cada sala para avançar' } : AREAS[id]; $('ban-t').textContent = A.nome; $('ban-s').textContent = A.sub; $('banner').classList.add('on'); setTimeout(() => $('banner').classList.remove('on'), 2300);
 }
 function loadWorld(){
   initFx(scene);
@@ -461,6 +514,14 @@ function loadWorld(){
   buildPortals(area.group, area.fixos); chests = buildChests(area.group);
   for (const [x, z] of CHESTS) area.fixos.push({ x, z, r:.7, top:ground(x,z) + .9 }); area.refresh();
   for (const d of DUNGEONS) npcActors.push({ id:'dg', d, x:d.x, z:d.z, group:d.group, top:5.2, label:makeLabel(`${d.nome} · Nv ${d.lv}`, false, '#8fe0ff'), use:'Entrar na masmorra' });
+  // a entrada de pedra do salão escuro, na floresta perto da vila
+  const porta = prop('entrada').scene.clone(), gx = -30, gz = 54; porta.scale.setScalar(8); porta.position.set(gx, ground(gx, gz) - .1, gz); porta.rotation.y = Math.atan2(-gx, -gz); area.group.add(porta);
+  const rot = porta.rotation.y; for (const s of [-1, 1]) area.fixos.push({ x:gx + Math.cos(rot)*3*s, z:gz - Math.sin(rot)*3*s, r:1.2 }); area.fixos.push({ x:gx - Math.sin(rot)*1.4, z:gz - Math.cos(rot)*1.4, r:2 }); area.refresh();
+  const boca = glow(0xffa020, 5); boca.position.set(gx + Math.sin(rot)*.6, ground(gx, gz) + 2.2, gz + Math.cos(rot)*.6); boca.material.opacity = .45; area.group.add(boca);
+  const ix = gx + Math.sin(rot)*3, iz = gz + Math.cos(rot)*3;
+  npcActors.push({ id:'salao-in', x:ix, z:iz, group:porta, top:8.6, label:makeLabel('Salão do Gigante ☠️', false, '#ffb840'), use:'Descer ao salão' });
+  for (const [id, x, z, nome, use] of [['salao-out', SAIDA.x, SAIDA.z, 'Saída', 'Sair do salão'], ['salao-bau', TRONO.x, TRONO.z + 5.5, 'Baú do Gigante', 'Abrir baú']]){
+    const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g); npcActors.push({ id, x, z, group:g, label:makeLabel(nome, false, '#8fe0ff'), use }); }
   npcActors.forEach(n => n.group.visible = false);
 }
 /* ---------- masmorras e baús ---------- */
@@ -549,6 +610,78 @@ function openChest(c){
   dropAt(c.x + 1.2, c.z + .6, { item:Items.loot(lv + 2) }); play('chest', .8); toast(`Baú escondido! +${coins} moedas`); save();
 }
 function travel(to){ const A = AREAS[to]; const k = 150/(Math.hypot(A.x, A.z) || 1); place(A.x*k, A.z*k, Math.atan2(A.x, A.z)); }
+
+/* ---------- salão do gigante ---------- */
+let salao = null, indo = false, volta = null, premioXp = 0, premioT = 0, caiu = null, pTrail = null;
+const TA = new THREE.Vector3(), TB2 = new THREE.Vector3();
+function bossTrail(e){
+  pTrail ||= makeTrail(0xffa515);
+  const on = e.anim.busy && e.golpe?.fio && !e.gone && e.anim.blade(TA, TB2);
+  // só um fio fino de luz na ponta da lâmina, com faíscas soltas ao longo dela
+  if (on){ pTrail.feed(TA, TB2); const k = Math.random(); sparks(TA.x + (TB2.x - TA.x)*k, TA.y + (TB2.y - TA.y)*k, TA.z + (TB2.z - TA.z)*k, 2, 0xffc040); } else pTrail.feed(null);
+}
+async function entrarSalao(){
+  if (indo || run) return;
+  const falta = (data.hall?.until || 0) - Date.now();
+  if (falta > 0 && !TEST) return toast(`O Gigante volta em ${Math.ceil(falta/60000)} min`);
+  indo = true; toast('Descendo para o salão...');
+  try { await loadSalao(); } catch (e) { indo = false; return toast('Não deu para carregar o salão. Tente de novo.'); }
+  indo = false; if (mode !== 'play' || hero.dead) return;
+  salao ||= criarSalao(scene);
+  volta = { x:P.pos.x, z:P.pos.z };
+  if (P.riding) mount(false); P.flying = false;
+  salao.on = true; salao.group.visible = true; salao.fecha(); salao.limpa(); caiu = null; premioXp = 0;
+  area.setDentro(() => salao.paredes());
+  place(ENTRADA.x, ENTRADA.z, Math.PI); pitch = .3;
+  const lv = B.dungeonLv(12, lvl(), 0);
+  SALAS.forEach((s, i) => s.bichos.forEach(([type, x, z]) => {
+    const e = makeEnemy(type, SALAO.x + x, SALAO.z + z, type === 'gigante' ? lv + 2 : lv);
+    e.dg = e.hall = true; e.sala = i; e.chunk = 'hall'; e.face = 0; e.group.rotation.y = 0;
+  }));
+  play('invite', .9);
+}
+function sairSalao(){
+  if (!salao?.on) return;
+  salao.on = false; salao.group.visible = false; salao.limpa(); premioXp = 0; caiu = null; pTrail?.feed(null);
+  for (const e of enemies.filter(e => e.hall)) removeEnemy(e); enemies = enemies.filter(e => !e.hall);
+  area.setDentro(null);
+}
+function giganteCaiu(e){
+  const coins = 200 + Math.min(e.lv, 100)*8; data.coins += coins; gained(`+${coins} moedas`, '#ffd666');
+  premioXp = Math.max(1, Math.round(B.killXp(lvl(), e.lv, e.tier)*e.xpW)); premioT = 0;
+  caiu = { x:e.x, z:e.z, lv:e.lv, orbes:false, espada:false };
+  data.hall = { until:Date.now() + ESPERA };
+  toast('O Gigante de Nyx caiu!'); play('win', .9); save();
+}
+function atualizaSalao(dt, t){
+  if (!salao?.on) return;
+  const sala = salaDe(P.pos.z);
+  salao.portas.forEach((q, i) => { if (!q.aberta && !enemies.some(e => e.hall && e.sala === i && !e.gone)){ salao.abre(i); area.refresh(); toast('A passagem abriu'); play('chest', .8); } });
+  for (const e of enemies) if (e.hall && !e.gone && e.sala === sala) e.aggro = Math.max(e.aggro, 5);
+  if (caiu){ premioT += dt;
+    // primeiro o corpo se desfaz; depois saem as esferas, a espada se forma e o baú aparece
+    if (!caiu.orbes && premioT > 4.6){ caiu.orbes = true; salao.orbes(caiu.x, 2.5, caiu.z, 30); play('essence', .8); }
+    if (!caiu.espada && premioT > 5.6){ caiu.espada = true; const rar = Math.random() < .08 ? 4 : Math.random() < .35 ? 3 : 2, tier = Items.relicTop(caiu.lv);
+      salao.cilindro(caiu.x, caiu.z, Items.key('presanyx', tier, rar)); salao.abreBau(); salao.soltaPerola(caiu.x + 3, caiu.z + 2); play('forge', .9); }
+  }
+  const got = salao.update(t, dt, P.pos);
+  if (got && premioXp){ const n = premioXp; premioXp = 0; feed(n); }
+  const q = salao.premio;
+  if (q && q.t > 2 && Math.hypot(P.pos.x - q.x, P.pos.z - q.z) < 1.4){
+    if (data.bag.length >= 20){ if (!q.avisou){ q.avisou = true; toast('Mochila cheia: libere um espaço para pegar a espada'); } }
+    else { data.bag.push(q.item); const it = Items.info(q.item); gained(it.nome, '#' + new THREE.Color(Items.RARS[it.rar].color).getHexString()); play('pickup', .9); salao.tiraPremio(); save(); }
+  }
+  const pe = salao.perola;
+  if (pe && pe.t > 1.5 && petAlive() && Math.hypot(snake.pos.x - pe.x, snake.pos.z - pe.z) < 1.6 + snake.h*.3){
+    salao.comePerola(); const n = Math.max(1, Math.round(B.killXp(lvl(), lvl(), 'elite'))); feed(n); toast('Seu pet comeu a pérola!'); play('essence', .9); }
+}
+function abrirBau(){
+  const b = salao?.bau; if (!b || b.aberto) return; b.aberto = true; b.m.scale.multiplyScalar(1.15);
+  const n = Math.max(1, Math.round(B.killXp(lvl(), lvl(), 'chefe')*.6)), coins = 100 + Math.min(lvl(), 100)*4;
+  data.coins += coins; gained(`+${coins} moedas`, '#ffd666'); feed(n);
+  for (let i = 0; i < 2; i++) dropAt(b.x + (i ? 2 : -2), b.z + 1.6, { item:Items.loot(lvl() + 2, !i) });
+  salao.orbes(b.x, 1.5, b.z, 14); play('chest', 1); save();
+}
 
 /* ---------- missões ---------- */
 // onde cada missão se resolve: o lugar mais perto de você
@@ -888,7 +1021,7 @@ function damageEnemy(e, dmg, byPet, big, pierce){
   e.aggro = 9;
   if (!byPet && pet.fight) pet.target = e;
   const a = Math.atan2(e.x-P.pos.x, e.z-P.pos.z), firm = e.boss || gap >= 3, kb = firm ? 0 : (crit ? 6.5 : 3.8);
-  e.kx = Math.sin(a)*kb; e.kz = Math.cos(a)*kb; e.hit = 1; whiten(e); if (!firm && e.stunCd <= 0){ e.stun = .18; e.stunCd = 2.5; }
+  e.kx = Math.sin(a)*kb; e.kz = Math.cos(a)*kb; e.hit = 1; if (e.rig !== 'gigante') whiten(e); if (!firm && e.stunCd <= 0){ e.stun = .18; e.stunCd = 2.5; }
   dust.puff(e.x - Math.sin(a)*e.r, e.z - Math.cos(a)*e.r, crit ? 8 : 4, .35, .12);
   if (!byPet){ shake(crit ? .42 : .24); }
   if (shared){
@@ -920,7 +1053,8 @@ function deathSound(e, vol){
 function slay(e, left, by = [], quiet = false){
   if (e.gone) return;
   if (e.respawn && left) left = e.respawn;
-  e.hp = 0; e.wind = 0; e.label.style.display = 'none'; e.dying = .35; e.gone = e.dg ? 998 : left/1000;
+  e.hp = 0; e.wind = 0; e.label.style.display = 'none'; e.dying = .35; e.gone = e.dg ? 998 + (e.rig ? (e.rig === 'gigante' ? 7.5 : 2) : 0) : left/1000;
+  if (e.rig === 'gigante'){ e.kx = e.kz = 0; unwhiten(e); }
   if (!e.dg){ e.until = Date.now() + left; if (e.id){ remember(e.id, left); save(); } }
   if (e.hero) e.hero.die(); else e.anim.die();
   if (quiet || !by.includes(data.id)) return deathSound(e, at(e.x, e.z, .3));
@@ -931,6 +1065,7 @@ function slay(e, left, by = [], quiet = false){
   if (e.camp && !enemies.some(o => o.camp === e.camp && !o.gone)) campClear(DUNGEONS.find(d => d.id === e.camp));
   play('coin', .45, 1, .2);
   const got = Math.max(1, Math.round(e.coin*.22)); data.coins += got; gained(`+${got} moedas`, '#ffd666');
+  if (e.hall && e.rig === 'gigante') return giganteCaiu(e);
   dropAt(e.x, e.z, { essence:Math.max(1, Math.round(B.killXp(lvl(), e.lv, e.tier)*e.xpW)) });
   if (e.boss) dropAt(e.x+1, e.z, { item:Items.loot(e.lv, true) });
   else if (Math.random() < (e.lv < 8 ? .28 : .42)*(1 + Math.min(30, gear('luck'))/100 + (data.petKind === 'raposa' && petAlive() ? B.PETS.raposa.loot : 0))) dropAt(e.x+.8, e.z+.4, { item:Items.loot(e.lv) });
@@ -1166,6 +1301,8 @@ function openSettings(){
       const opt = (label, key, list) => choice(label, list, v[key], k => { setVideo(key, k); openSettings(); });
       const sw = (label, key) => opt(label, key, [[true,'Ligado'],[false,'Desligado']]);
       b.append(toggle('PC fraco (roda mais leve)', weak, k => { setVideo('weak', k); dyn = 1; setQuality(); openSettings(); }));
+      b.append(el('p', 'Gráficos bonitos (cada um liga e desliga; o PC fraco desliga todos):', 'note'));
+      for (const [k, nome] of GFX) b.append(toggle(nome, !!v[k], x => { setVideo(k, x); openSettings(); }));
       if (weak) b.append(el('p', 'Já vem tudo no leve. Você pode ajustar cada item abaixo; desligando o PC fraco, volta como era.'));
       else b.append(choice('Qualidade', [['auto','Auto'],['baixa','Baixa'],['media','Média'],['alta','Alta'],['ultra','Ultra']], data.quality, k => { data.quality = k; if (k === 'auto') autoReset(); data.video = Object.assign(userVideo(), { scale:100, shadows:-1, viewSet:false }); save(); setQuality(); openSettings(); }));
       b.append(slide('Resolução (nitidez)', 'scale', 40, 200, 5), slide('Distância de visão', 'view', 50, 160, 10),
@@ -1238,6 +1375,9 @@ function use(){
   else if (n.id === 'rival') startDuel();
   else if (n.id === 'dg') startDungeon(n.d);
   else if (n.id === 'chest') openChest(n.c);
+  else if (n.id === 'salao-in') entrarSalao();
+  else if (n.id === 'salao-out'){ const b = volta || { x:0, z:4 }; place(b.x, b.z); }
+  else if (n.id === 'salao-bau') abrirBau();
 }
 
 /* ---------- controles ---------- */
@@ -1790,7 +1930,7 @@ function updatePlay(dt, t){
   updateShots(dt); updateSkills(dt); updateFx(dt);
   { trail ||= makeTrail(0x8fd0ff); const on = (hero.atk || hero.sw) && !hero.dead && weaponStyle() !== 'magic' && weaponStyle() !== 'bow';
     if (on && hero.blade(TB, TT)){ hero.group.updateMatrixWorld(true); hero.blade(TB, TT); trail.feed(TB, TT, equipped('weapon')?.base === 'martelo' ? 0xffb04a : 0x8fd0ff); } else trail.feed(null); }
-  updatePet(dt, t); updateDungeon(dt);
+  updatePet(dt, t); updateDungeon(dt); atualizaSalao(dt, t);
   aimFrustum();
 
   for (const e of enemies.slice()){
@@ -1803,7 +1943,7 @@ function updatePlay(dt, t){
       if (e.dg && e.gone < 997){ removeEnemy(e); enemies = enemies.filter(x => x !== e); continue; }
       if (e.anim){ if (e.dying > 0){ e.dying -= dt; walk(e, e.kx*dt, e.kz*dt, .4); e.group.position.set(e.x, ground(e.x,e.z), e.z); } e.anim.update(clockT, false, 0); }
       if (e.dg ? e.gone < 998 - (e.boss ? 3 : 2.5) : e.dying <= 0 && (e.fade = (e.fade || 0) + dt) > (e.boss ? 3 : 2.5)) e.group.visible = false;
-      if (e.gone <= 0){ e.gone = 0; e.fade = 0; e.owner = ''; e.net = null; e.dying = 0; e.hit = 0; e.kx = e.kz = 0; e.group.scale.setScalar(e.base); e.hp = e.max; e.aggro = 0; e.x = e.hx; e.z = e.hz; e.group.visible = true; e.hero?.revive(); e.anim?.revive(); e.label.style.display = ''; }
+      if (e.gone <= 0){ e.gone = 0; e.fade = 0; e.owner = ''; e.net = null; e.dying = 0; e.hit = 0; e.kx = e.kz = 0; e.group.scale.setScalar(e.base); e.hp = e.max; e.aggro = 0; e.x = e.hx; e.z = e.hz; e.group.visible = true; e.roared = e.rage = false; e.next = null; e.hero?.revive(); e.anim?.revive(); e.label.style.display = ''; }
       continue; }
     let dx = P.pos.x-e.x, dz = P.pos.z-e.z, d = Math.hypot(dx,dz);
     // longe demais: não desenha nem anima (o mundo é enorme)
@@ -1820,6 +1960,8 @@ function updatePlay(dt, t){
     const want = !hero.dead && biomeAt(P.pos.x, P.pos.z) !== 'cidade' && (onPet || !hid && d < (10 + e.r*3)*(P.prone ? .3 : P.crouch ? .45 : 1) && leash < 22 || e.aggro > 0 && leash < 34) || !hero.dead && e.type === 'rival' || !!mate;
     // só muda de ideia depois de um instante (atrás de árvore ficava piscando)
     if (want && !e.back){ e.keep = .6; } else e.keep = e.back || hero.dead ? 0 : (e.keep || 0) - dt;
+    // no salão cada bando só luta quando você entra na sala dele
+    if (e.hall && e.sala !== salaDe(P.pos.z)) e.keep = 0;
     const chase = e.keep > 0;
     let moving = false;
     const led = e.net && e.owner !== data.id && performance.now() - e.net.at < 700;
@@ -1827,14 +1969,17 @@ function updatePlay(dt, t){
     e.cd -= dt*(pet.fight && petAlive() && data.petKind === 'husky' ? 1 - B.PETS.husky.slow : 1); e.stun -= dt; e.stunCd -= dt;
     if (e.kx || e.kz){ walk(e, e.kx*dt, e.kz*dt, Math.min(1.2, e.r*.8)); const f = Math.exp(-dt*10); e.kx *= f; e.kz *= f; if (Math.abs(e.kx) + Math.abs(e.kz) < .05) e.kx = e.kz = 0; }
     for (const o of enemies){ if (o === e || o.gone) continue; const ax = e.x-o.x, az = e.z-o.z, m = (e.r+o.r)*.8, q = ax*ax + az*az; if (q < m*m && q > 1e-6){ const d = Math.sqrt(q), k = (m-d)*(e.boss ? .1 : .5)/d; e.x += ax*k; e.z += az*k; } }
-    if (e.wind > 0){ e.wind -= dt; if (e.wind <= 0){ e.wind = 0; if (!mate && d < e.range + .7 + e.r*.3){ if (onPet) petHurt(e.dmg*B.gapTake(petLevel().lv, e.lv), e); else if (!hid) hurtPlayer(e.dmg*B.gapTake(lvl(), e.lv), e); else float(P.pos.x, 2.2, P.pos.z, 'Escondido!', '#9fe8ff'); } if (!enemies.includes(e)) continue; } }
+    if (e.wind > 0){ e.wind -= dt; if (e.rig && e.wind > .3) e.face = turn(e.face, Math.atan2(dx,dz), dt*4); if (e.wind <= 0){ e.wind = 0; if (e.rig){ rigStrike(e, d, dx, dz, onPet, hid); if (!enemies.includes(e)) continue; } else if (!mate && d < e.range + .7 + e.r*.3){ if (onPet) petHurt(e.dmg*B.gapTake(petLevel().lv, e.lv), e); else if (!hid) hurtPlayer(e.dmg*B.gapTake(lvl(), e.lv), e); else float(P.pos.x, 2.2, P.pos.z, 'Escondido!', '#9fe8ff'); } if (!enemies.includes(e)) continue; } }
+    else if (e.rig && e.anim.busy){}
     else if (led && !(chase && d <= e.range + .45)){}
-    else if (chase && d > e.range + (e.near ? .45 : 0) && e.stun <= 0){ e.near = false; const run = (e.aggro > 0 && d > 6 ? Math.max(e.sp*1.5, 4.6) : e.sp)*((e.slowT -= dt) > 0 ? 1 - B.VOLLEY.slow : 1); stride(e, Math.atan2(dx,dz), run, dt); moving = true; }
+    else if (chase && d > e.range + (e.near ? .45 : 0) && e.stun <= 0){ e.near = false; const run = (e.aggro > 0 && d > 6 ? Math.max(e.sp*1.5, 4.6) : e.sp)*((e.slowT -= dt) > 0 ? 1 - B.VOLLEY.slow : 1); stride(e, Math.atan2(dx,dz), run, dt); moving = true; e.fast = run > e.sp + .5; }
+    else if (chase && e.rig){ e.near = true; if (d > .35) e.face = Math.atan2(dx,dz); if (e.cd <= 0) rigThink(e); }
     else if (chase){ e.near = true; if (d > .35) e.face = Math.atan2(dx,dz); if (e.cd <= 0){ e.cd = 1.7; e.wind = .5; e.taunted = pet.fight && petAlive() && Math.random() < (B.PETS[data.petKind]?.taunt || 0); play(e.boss ? 'roar' : e.type.startsWith('lobo') || e.type.startsWith('golem') || e.type === 'brejo' ? 'growl' : e.type === 'aranha' || e.type === 'escorp' || e.type === 'verme' ? 'snake' : 'swing2', at(e.x, e.z, e.boss ? .8 : .3), e.boss ? .9 : 1.6);
         e.hero?.act(e.type === 'esq' ? 'Unarmed_Melee_Attack_Punch_A' : '2H_Melee_Attack_Chop', .9, 1.2); float(e.x, e.h, e.z, '❗', '#ffd23e'); } }
     else { const hx = e.hx-e.x, hz = e.hz-e.z, hd = Math.hypot(hx,hz); if (hd > .8){ stride(e, Math.atan2(hx,hz), 2, dt); moving = true; } else e.hp = Math.min(e.max, e.hp + dt*e.max*.2); }
-    if (e.boss) bossShot(e, dt, chase);
+    if (e.boss && !e.rig) bossShot(e, dt, chase);
     e.walking = moving;
+
     e.hit = Math.max(0, e.hit - dt*6); const q = Math.sin(e.hit*Math.PI)*.16; e.group.scale.set(e.base*(1+q), e.base*(1-q), e.base*(1+q));
     e.group.position.set(e.x, ground(e.x,e.z), e.z); e.group.rotation.y = turn(e.group.rotation.y, e.face, dt*10);
     if (off) continue;
@@ -1842,7 +1987,8 @@ function updatePlay(dt, t){
     shade(e, d < 26 + e.h);
     // longe: anima um quadro sim, um não
     if (d > farAnim && (e.odd = !e.odd)) continue;
-    if (e.hero){ e.hero.move(moving); e.hero.update(d > farAnim ? dt*2 : dt); } else e.anim.update(t, moving, e.wind);
+    if (e.hero){ e.hero.move(moving); e.hero.update(d > farAnim ? dt*2 : dt); } else e.anim.update(t, moving, e.wind, e.fast);
+    if (e.rig === 'gigante') bossTrail(e);
   }
 
   for (const d of drops.slice()){
@@ -1857,10 +2003,10 @@ function updatePlay(dt, t){
   const here = biomeAt(P.pos.x, P.pos.z); if (here !== area.id) enterBiome(here);
   if (here === 'cidade' && !hero.dead) P.hp = Math.min(P.maxHp, P.hp + dt*Math.max(8, P.maxHp*.05));
 
-  npcActors.forEach(n => { n.group.visible = !hidden(n.x, n.z, 1) && (!n.loja || P.pos.z < -4); if (n.group.visible) n.hero?.update(dt); });
+  npcActors.forEach(n => { n.group.visible = !hidden(n.x, n.z, 1) && (!n.loja || P.pos.z < -4) && (n.id !== 'salao-bau' || !!salao?.bau && !salao.bau.aberto) && (n.id !== 'salao-out' || !!salao?.on); if (n.group.visible) n.hero?.update(dt); });
   passeio?.update(clockT, P.pos);
   nearUse = null; let best = 3.2;
-  for (const n of npcActors){ if (n.id === 'dg') continue; const d = Math.hypot(n.x-P.pos.x, n.z-P.pos.z); if (d < best && !(n.id === 'rival' && duel)){ best = d; nearUse = n; } }
+  for (const n of npcActors){ if (n.id === 'dg' || n.id === 'salao-bau' && !n.group.visible) continue; const d = Math.hypot(n.x-P.pos.x, n.z-P.pos.z); if (d < best && !(n.id === 'rival' && duel)){ best = d; nearUse = n; } }
   let close = 2.4;
   for (const c of chests){ const k = Math.hypot(c.x-P.pos.x, c.z-P.pos.z); if (k < 2.6 && !((data.chests?.[c.i] || 0) > Date.now())) nearUse = { id:'chest', c, use:'Abrir baú' }; }
   for (const d of drops){ if (d.what.essence) continue; const k = Math.hypot(d.x-P.pos.x, d.z-P.pos.z); if (k < close){ close = k; nearUse = { id:'drop', d, use:'Coletar' }; } }
@@ -1891,6 +2037,10 @@ function updateSky(dt){
   sun.intensity *= 1 - .45*deep; hemi.intensity *= 1 - .25*deep;
   const night = THREE.MathUtils.clamp((1.6 - sun.intensity/(1 - .45*deep))/1.1, 0, 1);
   stars.material.opacity = night; Items.daylight(1 - night); area?.glows.forEach(g => g.material.opacity = .08 + night*.9);
+  const cinema = video().gSombra;
+  if (cinema){ sun.color.lerp(cb.set(0xffc9a0), .25); sun.intensity *= 1.12; hemi.intensity *= .72; }
+  if (salao?.on){ scene.background.set(0x050308); scene.fog.color.set(0x07040b); scene.fog.near = 20; scene.fog.far = 75; sun.color.set(0x8a7ad8); sun.intensity = .55; hemi.intensity = .5; stars.material.opacity = 0; sky.visible = false; }
+  else sky.visible = true;
   const c = mode === 'play' || mode === 'edit' ? hero.group.position : showroom.position, ang = (h - .5)*2.2;
   sun.position.set(c.x + Math.sin(ang)*22, c.y + 28, c.z + 12); sun.target.position.copy(c); stars.position.set(c.x, c.y, c.z);
 }
@@ -1909,7 +2059,11 @@ function seeThrough(dt){
   }
   snake.fade(want, dt);
 }
+// perto do Gigante a câmera se afasta e olha para cima, para ele caber na tela
+let camRei = 0;
 function updateCamera(dt){
+  const temRei = salao?.on && salaDe(P.pos.z) === 3 && enemies.some(e => e.type === 'gigante' && !e.gone);
+  camRei += ((temRei ? 1 : 0) - camRei)*(1 - Math.pow(.15, dt));
   const portrait = camera.aspect < 1;
   if (mode === 'start'){ const side = !portrait && (innerHeight < 520 || innerWidth >= 900);
     camera.position.set(0, 2.6, portrait ? 10.5 : 6.4); camera.lookAt(0, 1.2, 0); camera.setViewOffset(innerWidth, innerHeight, side ? innerWidth*.22 : 0, portrait ? innerHeight*.3 : side ? (innerHeight < 520 ? 0 : -innerHeight*.06) : innerHeight*.18, innerWidth, innerHeight); return; }
@@ -1920,7 +2074,7 @@ function updateCamera(dt){
   camera.clearViewOffset();
   if (mode === 'play' && cine && cineCamera(dt)) return;
   if (mode === 'egg'){ camera.position.set(0, 3.4, portrait ? 10 : 7); camera.lookAt(0,.8,0); return; }
-  const dist = 6.4*zoom*video().camDist/100*(portrait ? 1.35 : 1)*(P.riding && snake?.saddle ? Math.max(1.3, snake.h*.4) : P.riding && snake?.wings ? 1.45 : 1), k = 1 - Math.pow(.00002, dt);
+  const dist = 6.4*zoom*video().camDist/100*(portrait ? 1.35 : 1)*(P.riding && snake?.saddle ? Math.max(1.3, snake.h*.4) : P.riding && snake?.wings ? 1.45 : 1)*(1 + camRei*.75), k = 1 - Math.pow(.00002, dt);
   if (look_at.distanceTo(P.pos) > 8) look_at.copy(P.pos);
   look_at.lerp(P.pos, k);
   const base = ground(look_at.x, look_at.z), ty = base + 1.65 + (P.sup || 0)*.95 + P.y*(P.flying ? .95 : .5) + (P.riding && snake?.saddle ? snake.h*(P.flying ? .55 : .22) : 0) - (look_at.low = (look_at.low || 0) + ((P.duck ? .7 : 0) - (look_at.low || 0))*Math.min(1, dt*5)), fx = Math.sin(yaw)*Math.cos(pitch), fz = Math.cos(yaw)*Math.cos(pitch), fy = Math.sin(pitch);
@@ -1933,7 +2087,8 @@ function updateCamera(dt){
   // não atravessa as paredes nem o teto do castelo
   const livre = camLimite(look_at.x, ty, look_at.z, camera.position.x, camera.position.y, camera.position.z);
   if (livre < 1) camera.position.set(look_at.x + (camera.position.x - look_at.x)*livre, ty + (camera.position.y - ty)*livre, look_at.z + (camera.position.z - look_at.z)*livre);
-  camera.lookAt(look_at.x + fx*2, ty - fy*2 + .2, look_at.z + fz*2);
+  if (salao?.on) salao.camera(camera.position, P.pos.z);
+  camera.lookAt(look_at.x + fx*(2 + camRei*3), ty - fy*2 + .2 + camRei*2.6, look_at.z + fz*(2 + camRei*3));
   seeThrough(dt);
   trauma = Math.max(0, trauma - dt*1.7); const q = trauma*trauma, t = clockT*38;
   if (q){ camera.position.x += Math.sin(t*1.7)*q*.45; camera.position.y += Math.sin(t*2.3)*q*.4; camera.rotateZ(Math.sin(t*1.1)*q*.04); }
@@ -1987,6 +2142,7 @@ function frame(now){
   if (mode === 'play' && !document.hidden && video().autoRes) dynRes(ms, video().fps);
   if (!renderer.shadowMap.autoUpdate && (odd = !odd)) renderer.shadowMap.needsUpdate = true;
   const dt = Math.min(.05, Math.max(0, (now-last)/1000)); last = now; clockT += dt;
+  FOGO.t.value = AGUA.t.value = clockT % 600;
   area?.update(clockT, dt); updateSky(dt); dust.update(dt);
   if (!reliefOn && (reliefT += dt) > 1){ reliefT = 0; applyRelief(); }
   if (mode === 'play'){ const sdt = freeze > 0 ? dt*.08 : dt; freeze -= dt; updatePlay(sdt, clockT); updateCamera(dt); updateHud(dt); if ((saveT += dt) > 5){ saveT = 0; save(); } }

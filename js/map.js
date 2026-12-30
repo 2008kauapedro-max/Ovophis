@@ -3,6 +3,7 @@ import { AREAS, ZONES, WORLD, CHUNK, PEAKS, PRACA, CAMINHOS, noCaminho, biomeAt,
 import { CASAS, TORRES } from './vila.js';
 import { DUNGEONS, CHESTS } from './dungeons.js';
 import { data } from './save.js';
+import { noSalaoEscuro, SALAO } from './salaoarea.js';
 import * as THREE from 'three';
 
 const CELL = 40, N = Math.ceil(WORLD*2/CELL), R = 60;
@@ -70,7 +71,17 @@ function draw(ctx, info, cx, cz, span, res){
   dot(info.x, info.z, 6, '#fff');
   if (span > 200){ ctx.fillStyle = '#fff'; ctx.font = `900 ${W/18}px sans-serif`; for (const [t2,x,y] of [['N',W/2,W*.04],['S',W/2,W*.96],['L',W*.96,W/2],['O',W*.04,W/2]]) ctx.fillText(t2,x,y); }
 }
-export const drawMini = (ctx, info) => draw(ctx, info, info.x, info.z, 110, 110);
+// no salão do gigante o minimapa é uma planta escura das salas, sem o terreno de fora
+function mapaSalao(ctx, info){
+  const W = ctx.canvas.width, k = W/110, X = x => (x - info.x)*k + W/2, Z = z => (z - info.z)*k + W/2;
+  ctx.fillStyle = '#07060a'; ctx.fillRect(0,0,W,W);
+  ctx.fillStyle = '#2b2533'; ctx.fillRect(X(SALAO.x - 20), Z(SALAO.z - 112), 40*k, 113*k);
+  const dot = (x,z,r,c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(X(x), Z(z), r*W/220, 0, 7); ctx.fill(); };
+  for (const e of info.enemies) if (noSalaoEscuro(e.x, e.z)) dot(e.x, e.z, e.boss ? 9 : 4, '#ff5468');
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = W/110; ctx.beginPath(); ctx.moveTo(X(info.x), Z(info.z)); ctx.lineTo(X(info.x) + Math.sin(info.yaw)*W*.07, Z(info.z) + Math.cos(info.yaw)*W*.07); ctx.stroke();
+  dot(info.x, info.z, 6, '#fff');
+}
+export const drawMini = (ctx, info) => noSalaoEscuro(info.x, info.z) ? mapaSalao(ctx, info) : draw(ctx, info, info.x, info.z, 110, 110);
 // ---------- mapa grande, desenhado à mão ----------
 // 'reino' mostra tudo o que há de principal; 'perto' a volta do jogador; 'mundo' os anéis distantes
 // cores de cada região: [baixo, alto]
@@ -95,7 +106,7 @@ function pintura(v){
     const x = x0 + (i+.5)*passo, z = z0 + (j+.5)*passo, wx = x + (fbm(x/19, z/19) - .5)*34, wz = z + (fbm(x/19 + 31, z/19 + 17) - .5)*34;
     const h = alt[(j+1)*(N2+2) + i+1], tom = Math.max(0, Math.min(1, (h - 3)/9 + (fbm(x/9 + 5, z/9) - .5)*.9));
     let r = 0, g = 0, b = 0;
-    for (const [ox, oz] of [[-5,-2],[5,2],[2,-5],[-2,5]]){ const [a, c2] = rgb[biomeAt(wx + ox, wz + oz)]; r += a[0] + (c2[0]-a[0])*tom; g += a[1] + (c2[1]-a[1])*tom; b += a[2] + (c2[2]-a[2])*tom; }
+    for (const [ox, oz] of [[-5,-2],[5,2],[2,-5],[-2,5]]){ const [a, c2] = rgb[biomeAt(wx + ox, wz + oz)] || [[36,32,42],[58,50,66]]; r += a[0] + (c2[0]-a[0])*tom; g += a[1] + (c2[1]-a[1])*tom; b += a[2] + (c2[2]-a[2])*tom; }
     const dh = (h - alt[(j+2)*(N2+2) + i+2])/passo, luz = Math.max(.68, Math.min(1.28, 1 + dh*.3)), k = (j*N2 + i)*4, grao = (hash(i, j) - .5)*9;
     d[k] = r/4*luz + grao; d[k+1] = g/4*luz + grao; d[k+2] = b/4*luz + grao; d[k+3] = 255;
   }

@@ -1,5 +1,6 @@
 // Cidadela do centro: terraço alto com escadarias, castelo no fundo e o ovo preto no meio.
 // Tudo que é do mesmo material vira uma malha só, para pesar pouco.
+import { fire } from './fogo.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -224,6 +225,7 @@ export function buildCitadel(parent, obstacles, glows){
   const braseiro = (x, y, z, s = 1) => {
     add('escuro', cyl(.34*s, .18*s, .36*s, 8), x, y + .18*s, z, deco); add('fogo', new THREE.IcosahedronGeometry(.2*s, 0).scale(1, 1.6, 1), x, y + .55*s, z, deco);
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map:fogoTex, blending:THREE.AdditiveBlending, depthWrite:false, transparent:true, opacity:.6 })); sp.scale.setScalar(2.4*s); sp.position.set(x, y + .65*s, z); deco.add(sp); glows.push(sp);
+    fire(deco, x, y + .5*s, z, .75*s, 1.15*s, 0xf2b8ff, 0x6a18c8);
   };
   for (const s of [-1, 1]){
     braseiro(s*(W + .45), H + 1.9, Z1 + .15); braseiro(s*(W + .45), H/2 + 1.9, Z1 + RUN/2); braseiro(s*(W + .45), 1.9, Z1 + RUN - .15, 1.25);
@@ -367,7 +369,7 @@ function salao({ H, add, box, cyl, uvx, M, deco, root, glows, obstacles, plano }
   // colunas entre as lojas
   for (const s of [-1, 1]) for (const z of [-24.6, -30.8, -37, -43.2]){
     add('parede', cyl(.42, .46, 10.2, 10), s*13.45, H + 5.1, z); add('claro', box(1.15, .4, 1.15, 2), s*13.45, H + .2, z);
-    add(C(0x2a2030), cyl(.16, .1, .3, 6), s*12.9, H + 3.6, z); add(chama, new THREE.IcosahedronGeometry(.13, 0).scale(1, 1.7, 1), s*12.9, H + 3.9, z); luz(s*12.8, H + 3.95, z, 1.7);
+    add(C(0x2a2030), cyl(.16, .1, .3, 6), s*12.9, H + 3.6, z); add(chama, new THREE.IcosahedronGeometry(.13, 0).scale(1, 1.7, 1), s*12.9, H + 3.9, z); fire(root, s*12.85, H + 3.78, z, .36, .62); luz(s*12.8, H + 3.95, z, 1.7);
   }
   // lustres
   for (const z of [-27.5, -34, -40.5]){
@@ -400,7 +402,7 @@ function salao({ H, add, box, cyl, uvx, M, deco, root, glows, obstacles, plano }
     add(nome, plano(3.3, 1.03).rotateY(gira), X(8.86), H + 3.55, z);
     // tapetinho onde o jogador para, luz e lampião
     add(cor, cyl(1.15, 1.15, .03, 24), X(7.8), H + .06, z); add(C(0xd2a94f), new THREE.TorusGeometry(1.15, .05, 4, 28).rotateX(Math.PI/2), X(7.8), H + .09, z);
-    for (const k of [-2.45, 2.45]){ add(chama, new THREE.IcosahedronGeometry(.15, 0).scale(1, 1.5, 1), X(9.15), H + 2.75, z + k); luz(X(9.05), H + 2.75, z + k, 1.8); }
+    for (const k of [-2.45, 2.45]){ add(chama, new THREE.IcosahedronGeometry(.15, 0).scale(1, 1.5, 1), X(9.15), H + 2.75, z + k); fire(root, X(9.05), H + 2.62, z + k, .4, .7); luz(X(9.05), H + 2.75, z + k, 1.8); }
     mancha(X(10), z, 6.5);
     // prateleiras no fundo
     if (l.id !== 'missoes'){ for (const y of [1.5, 2.6]) bx('madeira', .7, .12, 4.4, 13.45, y); for (const k of [-2.2, 2.2]) bx('madeira', .7, 2.7, .14, 13.45, 1.35, k); }
