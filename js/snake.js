@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { glow, ground } from './world.js';
 import { levelOf } from './balance.js';
 import { makeModel } from './filhote.js';
+import { Wings } from './asas.js';
+const shoulder = new THREE.Vector3();
 
 export const STAGES = [
   { nome:'Filhote', lv:1 }, { nome:'Serpente', lv:4 }, { nome:'Serpente Sombria', lv:9 }, { nome:'Víbora de Chifres', lv:15 },
@@ -81,13 +83,7 @@ export class Snake {
     // espinhos e asas
     this.spikes = [];
     if (stage >= 6) for (let i = 0; i < 9; i++) this.spikes.push(part(this.group, cone, deco, 0,0,0, s*.3*(1 - i*.07), s*1.1*(1 - i*.07), s*.3*(1 - i*.07)));
-    this.wings = [];
-    if (stage >= 7){
-      const shape = new THREE.Shape(); shape.moveTo(0,0); shape.lineTo(1.2,1.1); shape.lineTo(3,1.35); shape.lineTo(2.4,.45); shape.lineTo(2.55,-.35);
-      shape.lineTo(1.65,-.05); shape.lineTo(1.35,-.75); shape.lineTo(.75,-.2); shape.lineTo(0,-.45);
-      const wg = new THREE.ShapeGeometry(shape), wm = std(new THREE.Color(trim).multiplyScalar(.35), { side:THREE.DoubleSide, emissive:new THREE.Color(trim).multiplyScalar(.18) });
-      for (const x of [-1,1]){ const w = new THREE.Group(), m = new THREE.Mesh(wg, wm); const ws = s*(stage >= 9 ? 1.75 : stage >= 8 ? 1.45 : 1.05); m.scale.set(x*ws, ws, 1); m.castShadow = true; w.add(m); this.group.add(w); this.wings.push({ w, x }); }
-    }
+    this.wings = stage >= 7 ? new Wings(this.group, this.length*[.5, .55, .6][stage-7]) : null;
     // recém-nascida: usa o modelo pronto no lugar do corpo feito em código
     this.baby = makeModel(stage);
     if (this.baby){ this.body.visible = this.head.visible = false; this.group.add(this.baby.group); }
@@ -145,7 +141,9 @@ export class Snake {
     this.tongue.visible = Math.sin(t*4) > .5;
     if (this.gem) this.gem.rotation.y = t*2;
     this.spikes.forEach((m, i) => { const p = pts[9 + i*3]; m.position.set(p.x, p.y + s*1.15, p.z); });
-    for (const { w, x } of this.wings){ const p = pts[12]; w.position.set(p.x, p.y + s*.5, p.z); w.rotation.set(0, this.dir + x*.35, x*(.25 + Math.sin(t*7)*.45)); }
+    if (this.wings){ this.shieldT = Math.max(0, (this.shieldT || 0) - dt);
+      const moving = Math.hypot(this.pos.x - this.was.x, this.pos.z - this.was.z) > dt*1.2; this.was.copy(this.pos);
+      const p = pts[9]; this.wings.update(dt, t, this.dir, shoulder.set(p.x, p.y + s*.6, p.z), owner, ground(owner.x, owner.z), moving, this.ridden && (this.protect || this.shieldT > 0)); }
   }
-  dispose(){ this.group.removeFromParent(); this.group.traverse(o => { if (o.material) o.material.dispose(); if (o.geometry && o.geometry !== SPH) o.geometry.dispose(); }); }
+  dispose(){ this.group.removeFromParent(); this.group.traverse(o => { if (o.material) o.material.dispose(); if (o.geometry && o.geometry !== SPH && !o.userData.shared) o.geometry.dispose(); }); }
 }

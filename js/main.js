@@ -302,7 +302,7 @@ function updatePet(dt, t){
   if (P.riding){ const ahead = snake.anim || snake.baby ? 0 : Math.min(2, snake.length*.24); snake.ridden = true; goal = { x:P.pos.x + Math.sin(P.face)*ahead, z:P.pos.z + Math.cos(P.face)*ahead };
     if (snake.anim || snake.baby){ snake.pos.x = goal.x; snake.pos.z = goal.z; snake.dir = hero.group.rotation.y; snake.boost = 0; } else snake.boost = 40; }
   else goal = petDashStep(dt, goal);
-  snake.air = !!P.flying; snake.alt = P.riding ? P.y : 0;
+  snake.protect = !!P.blocking; snake.air = !!P.flying; snake.alt = P.riding ? P.y : 0;
   snake.update(dt, t, P.pos, P.face, goal);
   if (snake.saddle) dragonSounds(dt);
   if (snake.anim && P.riding && !snake.saddle){ snake.group.position.y += P.y; snake.anim.update(t + .0001, Math.hypot(P.vx,P.vz) > 1, 0); }
@@ -987,7 +987,9 @@ function hurtPlayer(dmg, from){
   if (from && P.flying && P.y > 2.5) return;
   if (from && P.y > .7){ float(P.pos.x, 2.6, P.pos.z, 'Pulou!', '#9fe8ff'); P.invul = .2; return; }
   let kb = from?.boss ? 13 : 6, block = false;
-  if (P.blocking && from && from.x !== undefined && Math.cos(Math.atan2(from.x-P.pos.x, from.z-P.pos.z) - P.face) > 0){
+  const wings = P.riding && !!snake?.wings;
+  if (wings && from) snake.shieldT = 1.1;
+  if (P.blocking && from && from.x !== undefined && (wings || Math.cos(Math.atan2(from.x-P.pos.x, from.z-P.pos.z) - P.face) > 0)){
     block = true; kb *= .35; float(P.pos.x, 2.7, P.pos.z, '🛡️ Defendeu', '#9fe8ff'); hero.act('Block_Hit', .25, 1.4); play('block', .8);
   }
   if (from?.x !== undefined){ const a = Math.atan2(P.pos.x-from.x, P.pos.z-from.z); P.kx = Math.sin(a)*kb; P.kz = Math.cos(a)*kb; }
@@ -1771,7 +1773,7 @@ function updatePlay(dt, t){
   const curve = dt ? Math.atan2(Math.sin(ang-before), Math.cos(ang-before))/dt : 0;
   P.sprint = hero.sprint; const low = P.crouch || P.duck && !P.prone && P.dodge <= 0; hero.crouching = low;
   hero.pace = P.prone || low ? real : 0; hero.move(P.prone || low || P.riding || P.slide ? 0 : real); const dashing = P.dodge > 0 ? P.dashKind : null;
-  hero.lean(P.slide ? -.3 : P.prone ? 1.53 : low || P.narrow ? 0 : dashing === 'f' ? .75 : dashing === 'b' ? -.3 : dashing || P.riding ? 0 : P.y > 0 ? .08 : (P.sprint ? .09 : speed/6.2*(hero.heavy ? .2 : .14)), dashing === 's' ? P.dashSide*.95 : THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
+  hero.lean(P.slide ? -.3 : P.prone ? 1.53 : low || P.narrow ? 0 : dashing === 'f' ? .75 : dashing === 'b' ? -.3 : P.riding ? (snake?.wings?.shield || 0)*.7 : dashing ? 0 : P.y > 0 ? .08 : (P.sprint ? .09 : speed/6.2*(hero.heavy ? .2 : .14)), dashing === 's' ? P.dashSide*.95 : THREE.MathUtils.clamp(-curve*speed*.005, -.2, .2), dt);
   const hop = dashing === 'b' ? Math.sin(Math.PI*(1 - P.dodge/DASH_TIME))*.9 : 0;
   hero.group.position.set(P.pos.x, ground(P.pos.x,P.pos.z) + (P.sup || 0) + P.y + hop + (P.riding ? seat() + Math.abs(Math.sin(t*(speed > 1 ? 9 : 2)))*(speed > 1 ? .12 : .03) - .55 : 0), P.pos.z); hero.group.rotation.y = dashing && dashing !== 'f' ? P.face : ang;
   rideSaddle(); hero.update(dt);
@@ -1918,7 +1920,7 @@ function updateCamera(dt){
   camera.clearViewOffset();
   if (mode === 'play' && cine && cineCamera(dt)) return;
   if (mode === 'egg'){ camera.position.set(0, 3.4, portrait ? 10 : 7); camera.lookAt(0,.8,0); return; }
-  const dist = 6.4*zoom*video().camDist/100*(portrait ? 1.35 : 1)*(P.riding && snake?.saddle ? Math.max(1.3, snake.h*.4) : 1), k = 1 - Math.pow(.00002, dt);
+  const dist = 6.4*zoom*video().camDist/100*(portrait ? 1.35 : 1)*(P.riding && snake?.saddle ? Math.max(1.3, snake.h*.4) : P.riding && snake?.wings ? 1.45 : 1), k = 1 - Math.pow(.00002, dt);
   if (look_at.distanceTo(P.pos) > 8) look_at.copy(P.pos);
   look_at.lerp(P.pos, k);
   const base = ground(look_at.x, look_at.z), ty = base + 1.65 + (P.sup || 0)*.95 + P.y*(P.flying ? .95 : .5) + (P.riding && snake?.saddle ? snake.h*(P.flying ? .55 : .22) : 0) - (look_at.low = (look_at.low || 0) + ((P.duck ? .7 : 0) - (look_at.low || 0))*Math.min(1, dt*5)), fx = Math.sin(yaw)*Math.cos(pitch), fz = Math.cos(yaw)*Math.cos(pitch), fy = Math.sin(pitch);
