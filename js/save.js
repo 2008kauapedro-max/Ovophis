@@ -1,7 +1,10 @@
 // Tudo que fica guardado no aparelho passa por aqui.
 import { migrate } from './migrate.js';
 // ?teste no endereço abre o modo de teste, com um save separado: o progresso de verdade não muda
-export const TEST = new URLSearchParams(location.search).has('teste');
+const url = new URLSearchParams(location.search);
+// ?gigante: atalho de teste que já começa a partida de frente para o Gigante (usa o save de teste)
+export const GIGANTE = url.has('gigante');
+export const TEST = GIGANTE || url.has('teste');
 const KEY = TEST ? 'ovopreto.teste.v1' : 'ovopreto.save.v1', HUDKEY = 'ovopreto.hud.v1';
 const BASE = { v:3, name:'Davi', skin:'rogue_hooded', color:0, adult:true, started:false, egg:false,
   xp:0, coins:30, bar:null, petBag:[], petEquip:{}, petAttr:{}, potions:3, points:0, bag:[], bank:[], quality:'auto', sound:true, vols:null, sensX:null, sensY:null, time:0.32, kills:0, seen:'', shake:true, look:null, id:'', clan:null, equip:{}, quests:null, petKind:'cobra', joyMode:'fixo', tutorial:false, tour:false, tut2:false, guia:null, keysV:2, friends:null, dungeons:null, chests:null, blocked:null, room:'', pots:null, potSel:'heal', video:null, vol:1, invertY:false, showNames:true, showRuler:true, showChat:true, way:null, bandages:0, down:null, combos:null, slain:null, pets:null, petXp:null, hunted:null, attr:null };

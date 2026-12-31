@@ -32,9 +32,10 @@ import { COMBO_TIME, HIT_AT } from './poses.js';
 import { ring, initSkills, useSkill, updateSkills, skillHud, resetSkills, arc as slashArc, SKILLS, barSlots, barChoices, barThing, BAR_SIZE } from './skills.js';
 import { initInv, openBag, openBank, visitMarket, visitForge, visitPet } from './invui.js';
 import { criarPasseio } from './passeio.js';
-import { data, save, wipe, TEST } from './save.js';
+import { data, save, wipe, TEST, GIGANTE } from './save.js';
 import { petItem, petLoot, petLevel, petPrep } from './petgear.js';
 import * as B from './balance.js';
+import { xpFor } from './balance.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RIDE_DRAGON, DRAGON_NEWS } from './dragon.js';
 import { setupTest } from './teste.js';
@@ -692,6 +693,18 @@ function cavernaLimpa(){
   for (let i = 0; i < 3; i++) dropAt(P.pos.x + Math.sin(i*2.1)*2, P.pos.z + Math.cos(i*2.1)*2, { item:Items.loot(lv + 4, i === 0) });
   feed(B.dungeonXp(lvl(), lv)); quest('dungeon', d.id); toast(`${d.nome} limpa! +${coins} moedas`); gained(`+${coins} moedas`, '#ffd666'); play('win', .9); save();
 }
+// ?gigante: personagem de teste forte, salas da frente já vazias e o Gigante logo adiante
+async function irAoGigante(){
+  data.xp = Math.max(data.xp, xpFor(45)); data.potions = 5; data.tut2 = true;
+  for (const [slot, base] of Object.entries({ weapon:'espada', shield:'escudo', head:'elmo', chest:'peitoral', boots:'bota', ring:'anel', neck:'amuleto' })) data.equip[slot] = Items.key(base, 11, 4, 0);
+  statsMemo = null; refit(); P.maxHp = maxHp(); P.hp = P.maxHp;
+  await entrarSalao(); if (!salao?.on) return;
+  for (const e of enemies.filter(e => e.hall && e.sala < 3)) removeEnemy(e);
+  enemies = enemies.filter(e => !(e.hall && e.sala < 3));
+  // só neste atalho: metade da vida e golpe mais fraco, para dar para derrubar rápido e ver o final
+  for (const g of enemies) if (g.hall){ g.hp = g.max = Math.round(g.max/2); g.dmg = Math.round(g.dmg*.6); }
+  place(SALAO.x, SALAO.z - 83, Math.PI); pitch = .3; P.invul = 4;
+}
 function sairSalao(){
   if (!salao?.on) return;
   salao.on = false; salao.group.visible = false; salao.limpa(); premioXp = 0; caiu = null; pTrail?.feed(null);
@@ -1212,6 +1225,7 @@ function openDown(){
 function respawn(){
   if (data.down?.lose) data.bag = [];
   data.down = null; $('downed').classList.add('hidden'); closeModal(); hero.revive(); P.hp = P.maxHp; endDungeon(); petReset(); place(0, 0); save();
+  if (GIGANTE) irAoGigante();
 }
 $('b-die').onclick = () => { play('click', .4); respawn(); };
 // um amigo gastou uma bandagem em você
@@ -2271,7 +2285,8 @@ function beginPlay(){
   mode = 'play'; $('start').classList.add('hidden'); $('eggs').classList.add('hidden'); $('hud').classList.remove('hidden');
   hero.group.visible = true; newHero(); P.maxHp = maxHp(); P.hp = P.maxHp;
   area.group.position.set(0,0,0); npcActors.forEach(n => n.group.visible = true); newSnake(); petReset(); place(0, 0); applyHud(); requestAnimationFrame(applyHud); goOnline();
-  guia(); if (!data.tut2 && !window.__noTutorial) setTimeout(() => mode === 'play' && tutorial(), 900);
+  if (GIGANTE) irAoGigante();
+  guia(); if (!GIGANTE && !data.tut2 && !window.__noTutorial) setTimeout(() => mode === 'play' && tutorial(), 900);
 }
 $('b-egg').onclick = () => { $('b-egg').classList.add('hidden'); egg.hatch = true; play('egg', .9); };
 // Android: tela cheia e trava deitado. iPhone não permite, então ensina o atalho.
