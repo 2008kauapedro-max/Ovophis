@@ -86,7 +86,9 @@ export class Snake {
     this.wings = stage >= 7 ? new Wings(this.group, this.length*[.5, .55, .6][stage-7]) : null;
     // recém-nascida: usa o modelo pronto no lugar do corpo feito em código
     this.baby = makeModel(stage);
-    if (this.baby){ this.body.visible = this.head.visible = false; this.group.add(this.baby.group); }
+    if (this.baby){ this.body.visible = this.head.visible = false; this.spikes.forEach(m => m.visible = false); this.group.add(this.baby.group); }
+    // a alada já vem com as asas dele no modelo: as asas soltas só aparecem quando viram escudo
+    if (this.wings && this.baby){ this.wings.onlyShield = this.baby.winged; this.wings.span = this.baby.size*.75; }
     this.crawl = 0; this.hop = 0; this.was = new THREE.Vector3();
     this.lunge = 0; this.pos = new THREE.Vector3(); this.trail = []; this.dir = 0;
     this.pts = Array.from({ length:RINGS }, () => new THREE.Vector3());
@@ -142,8 +144,10 @@ export class Snake {
     if (this.gem) this.gem.rotation.y = t*2;
     this.spikes.forEach((m, i) => { const p = pts[9 + i*3]; m.position.set(p.x, p.y + s*1.15, p.z); });
     if (this.wings){ this.shieldT = Math.max(0, (this.shieldT || 0) - dt);
-      const moving = Math.hypot(this.pos.x - this.was.x, this.pos.z - this.was.z) > dt*1.2; this.was.copy(this.pos);
-      const p = pts[9]; this.wings.update(dt, t, this.dir, shoulder.set(p.x, p.y + s*.6, p.z), owner, ground(owner.x, owner.z), moving, this.ridden && (this.protect || this.shieldT > 0)); }
+      const moving = this.baby ? this.crawl > .3 || !!(this.ridden && this.alt) : Math.hypot(this.pos.x - this.was.x, this.pos.z - this.was.z) > dt*1.2;
+      if (this.baby){ const g = this.baby.group.position; shoulder.set(g.x, g.y + this.baby.size*.16, g.z); }
+      else { this.was.copy(this.pos); shoulder.set(pts[9].x, pts[9].y + s*.6, pts[9].z); }
+      this.wings.update(dt, t, this.dir, shoulder, owner, ground(owner.x, owner.z), moving, this.ridden && (this.protect || this.shieldT > 0)); }
   }
   dispose(){ this.group.removeFromParent(); this.group.traverse(o => { if (o.material) o.material.dispose(); if (o.geometry && o.geometry !== SPH && !o.userData.shared) o.geometry.dispose(); }); }
 }

@@ -35,7 +35,7 @@ export class Wings {
       P.copy(owner).addScaledVector(F, 2.4).addScaledVector(R, side*1.75); P.y = ground + 2.05;
       m.position.lerp(P, s);
       m.scale.setScalar(THREE.MathUtils.lerp(this.span*(.75 + .25*o), 5.2, s));
-      m.material.opacity = 1 - s*.35; m.material.depthWrite = s < .5;
+      m.material.opacity = 1 - s*.35; m.material.depthWrite = s < .5; m.visible = !this.onlyShield || s > .03;
     }
   }
 }
