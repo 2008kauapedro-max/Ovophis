@@ -97,6 +97,8 @@ export function makeRig(name, height){
 
   // apanhou: o tronco e a cabeça dão o tranco para trás e o corpo treme, sem cancelar o golpe dele
   let baque = 0, forca = 1;
+  // aparado: o golpe dele morre na hora e ele fica tonto
+  let tonto = 0, tontoDur = 1, quebrado = false;
   const rig = { group, sword, dur, get hand(){ return hand; }, get busy(){ return left > 0; },
     // golpe: toca uma vez e segura até acabar
     attack(clip, speed = 1, low = false){ left = total = play(clip, { once:true, speed, fade:.12 }); lean = low ? { t:0, d:total } : null; return total; },
@@ -109,10 +111,16 @@ export function makeRig(name, height){
       else play(still, { frozen:gig });
       mixer.update(dt);
       root.position.set(0, 0, 0);
+      if (tonto > 0 && !dead){
+        tonto = Math.max(0, tonto - dt); const k = Math.min(1, (tontoDur - tonto)/.18, tonto/.3);
+        // postura quebrada: dobra para a frente; aparada comum: o corpo é jogado para trás
+        for (const [n, a] of [['Spine', quebrado ? .42 : -.22], ['Spine2', quebrado ? .24 : -.14], ['Head', quebrado ? .3 : -.3]]) if (bone[n]) bone[n].quaternion.multiply(qX.setFromAxisAngle(AX, (a + (n === 'Head' ? Math.sin(t*9)*.16 : 0))*k));
+        root.position.z = quebrado ? 0 : -k*height*.04;
+      }
       if (baque > 0 && !dead){
         baque = Math.max(0, baque - dt); const k = baque/.32, tranco = Math.sin(k*Math.PI)*forca;
         const treme = k*k*forca*height*(gig ? .016 : .03);
-        root.position.set((Math.random() - .5)*2*treme, 0, -tranco*height*(gig ? .022 : .05) + (Math.random() - .5)*treme);
+        root.position.set((Math.random() - .5)*2*treme, 0, root.position.z - tranco*height*(gig ? .022 : .05) + (Math.random() - .5)*treme);
         for (const [n, a] of [['Spine', -.2], ['Spine2', -.16], ['Head', -.34]]) if (bone[n]) bone[n].quaternion.multiply(qX.setFromAxisAngle(AX, a*tranco));
       }
       // soco rasteiro: o tronco deita para o golpe passar perto do chão
@@ -125,6 +133,7 @@ export function makeRig(name, height){
     // no salão escuro tudo dele brilha dourado e mais forte
     salao(on){ u.edge.value.set(on ? 0xffb020 : BORDA[name]); u.neon.value = gig ? (on ? 1.7 : 1.1) : (on ? 1.4 : .35); if (swordU) swordU.neon.value = on ? 2.2 : 1.6; u.aura.value.setHex(on ? 0xffa820 : 0).multiplyScalar(gig ? .45 : 1.3); },
     hit(f = 1){ baque = .32; forca = f; },
+    stagger(d, quebrou = false){ if (dead) return; if (toss){ hand = toss.to; toss = null; } lean = null; tonto = tontoDur = left = total = d; quebrado = quebrou; play(still, { frozen:gig, fade:.1 }); baque = .32; forca = 1.4; },
     die(){ if (dead) return; dead = .001; left = 0; lean = null; toss = null; play(gig ? 'morte' : Math.random() < .5 ? 'morte1' : 'morte2', { once:true }); },
     revive(){ dead = 0; u.diss.value = 0; left = 0; group.visible = true; swordGone = false; if (sword) sword.visible = true; hand = 'Right'; cur?.stop(); cur = null; play(still, { frozen:gig }); },
     get deadTime(){ return dead; },

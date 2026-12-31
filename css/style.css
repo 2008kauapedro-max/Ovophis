@@ -565,3 +565,6 @@ body.riding:not(.editing) #b-dodge,body.riding:not(.editing) #b-run,body.riding:
 
 /* pular tutorial bem à vista, no alto */
 #tut .pular{position:fixed;left:50%;right:auto;top:calc(8px + env(safe-area-inset-top));bottom:auto;transform:translateX(-50%);z-index:5;pointer-events:auto;padding:9px 18px;font:900 14px Nunito,system-ui,sans-serif;color:#2a1606;background:linear-gradient(#ffd666,#ffab2e);border:2px solid #fff3c4;border-radius:99px;box-shadow:0 4px 14px #0008;opacity:1;cursor:pointer}
+
+/* na hora de dar o parry o botão do escudo acende em azul */
+#b-block.agora{background:#2f8fe0;box-shadow:0 0 18px 8px rgba(110,200,255,.85);transform:scale(1.15)}

@@ -27,6 +27,7 @@ import { partImage, heroImage } from './thumbs.js';
 import { sentir } from './passagens.js';
 import { batata } from './batata.js';
 import { criarCaverna, noCaverna, CAVERNA, ENTRADA as CAV_ENTRADA, SAIDA as CAV_SAIDA } from './caverna.js';
+import { criarParry } from './parry.js';
 import { setFxAmount, fxCount, initFx, burst, streak, impact, sparks, hitFlash, dome, makeTrail, greyFlash, updateFx } from './fx.js';
 import { COMBO_TIME, HIT_AT } from './poses.js';
 import { ring, initSkills, useSkill, updateSkills, skillHud, resetSkills, arc as slashArc, SKILLS, barSlots, barChoices, barThing, BAR_SIZE } from './skills.js';
@@ -43,7 +44,7 @@ import { celebrate } from './celebrate.js';
 import * as social from './social.js';
 import { createMobs } from './mobs.js';
 import { auto, autoFrame, autoReset, panelSetup, panelFrame } from './perf.js';
-import { play, ambient, step, petSound } from './sound.js';
+import { play, ambient, step, petSound, clang } from './sound.js';
 import { initHud, draggable, apply as applyHud, startEdit, isEditing } from './hud.js';
 
 const $ = id => document.getElementById(id);
@@ -1076,7 +1077,8 @@ function damageEnemy(e, dmg, byPet, big, pierce){
   if (e.gone) return;
   big ||= e.bigHit; e.bigHit = false;
   const me = stats(), mine = me.L, gap = Math.max(0, e.lv - mine), crit = !byPet && Math.random() < me.crit, roll = byPet ? 1 : B.DMG_ROLL[0] + Math.random()*(B.DMG_ROLL[1] - B.DMG_ROLL[0]);
-  const raw = dmg*B.gapDeal(mine, e.lv)*(crit ? me.cm : 1)*roll, v = Math.max(1, Math.round(pierce ? raw : B.hurtMonster(raw, e.df || 0, mine)));
+  // quem foi aparado está aberto: apanha mais
+  const raw = dmg*B.gapDeal(mine, e.lv)*(crit ? me.cm : 1)*roll*(e.open > 0 && !byPet ? e.openK : 1), v = Math.max(1, Math.round(pierce ? raw : B.hurtMonster(raw, e.df || 0, mine)));
   // monstro do mundo: quem segura a sala decide; duelo e masmorra são só meus
   const shared = e.id && !e.dg, follow = e.dg && run?.leader;
   if (follow){ social.send(run.leader, 'dghit', { w:run.wave, i:e.gi, dmg:v }); e.hp = Math.max(1, e.hp - v); }
@@ -1086,7 +1088,7 @@ function damageEnemy(e, dmg, byPet, big, pierce){
   e.aggro = 9;
   if (!byPet && pet.fight) pet.target = e;
   const a = Math.atan2(e.x-P.pos.x, e.z-P.pos.z), firm = e.boss || gap >= 3, kb = firm ? 0 : (crit ? 6.5 : 3.8);
-  e.kx = Math.sin(a)*kb; e.kz = Math.cos(a)*kb; e.hit = 1; whiten(e); if (e.rig) e.anim.hit(crit || big ? 1.5 : 1); if (!firm && e.stunCd <= 0){ e.stun = .18; e.stunCd = 2.5; }
+  e.kx = Math.sin(a)*kb; e.kz = Math.cos(a)*kb; e.hit = 1; whiten(e); if (e.rig) e.anim.hit(crit || big ? 1.5 : 1); if (!firm && e.stunCd <= 0){ e.stun = Math.max(e.stun || 0, .18); e.stunCd = 2.5; }
   dust.puff(e.x - Math.sin(a)*e.r, e.z - Math.cos(a)*e.r, crit ? 8 : 4, .35, .12);
   if (!byPet){ shake(crit ? .42 : .24); }
   // monstro animado: estouro de luz no ponto do golpe, faíscas e uma travadinha
@@ -1187,8 +1189,42 @@ function collect(d){
   save(); return true;
 }
 function take(d){ if (!drops.includes(d)) return; if (!collect(d)) return toast('Mochila cheia'); toss(d.obj); drops.splice(drops.indexOf(d),1); }
+// parry: apertar o escudo pouco antes do golpe chegar. No toque a janela é um pouco maior
+const JANELA = () => touch ? .3 : .25;
+let parryFx = null;
+const apertouEscudo = () => { if (!blockHold) P.press = true; blockHold = true; };
+// o aviso: um brilho azul no inimigo (e o botão pisca) no instante de apertar
+function aviso(e, giant){
+  const y = ground(e.x, e.z) + Math.min(giant ? 4.5 : 2.2, e.h*.6), a = Math.atan2(P.pos.x-e.x, P.pos.z-e.z);
+  hitFlash(e.x + Math.sin(a)*e.r, y, e.z + Math.cos(a)*e.r, 0x6fd0ff, giant ? 2 : .9); float(e.x, e.h*.85, e.z, '✦', '#8fe0ff'); play('click', .7, 1.9);
+  const b = $('b-block'); b.classList.add('agora'); clearTimeout(b.t); b.t = setTimeout(() => b.classList.remove('agora'), 320);
+  if (!data.dicaParry){ data.dicaParry = true; toast(touch ? 'Brilhou azul: toque no Escudo na hora para dar o parry!' : 'Brilhou azul: clique direito na hora para dar o parry!'); }
+}
+function parry(e){
+  const mob = enemies.includes(e), a = Math.atan2(e.x-P.pos.x, e.z-P.pos.z), y = ground(P.pos.x, P.pos.z) + (P.sup || 0) + 1.3;
+  P.parryLock = 0; P.atkCd = 0; P.face = a; P.guardMin = Math.max(P.guardMin || 0, .18);
+  const x = P.pos.x + Math.sin(a)*.9, z = P.pos.z + Math.cos(a)*.9;
+  impact(x, y, z); hitFlash(x, y, z, 0x9fe0ff, 1.9); sparks(x, y, z, 30, 0xbfe8ff); dome(P.pos.x, y - 1.3, P.pos.z, 1.8, 0x6fc4ff);
+  hero.act('Block_Hit', .2, 1.9); parryFx?.acerto(); shake(.4); freeze = Math.max(freeze, .13);
+  float(P.pos.x, 2.9, P.pos.z, '⚔️ PARRY!', '#8fe0ff');
+  // tiro de longe (marca no chão) só é defendido: não desmonta quem está lá longe
+  if (!mob || Math.hypot(e.x-P.pos.x, e.z-P.pos.z) > e.range + e.r + 6) return clang();
+  e.wind = 0; e.next = null; e.glint = false;
+  let dur, quebrou = false;
+  if (e.boss){
+    // chefe tem postura: só quebra depois de várias aparadas seguidas
+    const total = e.rig === 'gigante' ? 4 : 3;
+    e.postura = (clockT - (e.posturaT || 0) > 10 ? 0 : e.postura || 0) + 1; e.posturaT = clockT;
+    if (e.postura >= total){ quebrou = true; e.postura = 0; dur = 3.2; e.openK = 2; toast('Postura quebrada! Bata agora!'); dome(e.x, ground(e.x, e.z), e.z, 4, 0x6fc4ff); freeze = .2; }
+    else { dur = .9; e.openK = 1.5; float(e.x, e.h*.95, e.z, `Postura ${e.postura}/${total}`, '#8fe0ff'); }
+  } else { dur = 1.6; e.openK = 1.8; e.kx = Math.sin(a)*7; e.kz = Math.cos(a)*7; }
+  e.stun = dur; e.cd = dur + .3; e.open = dur + .4;
+  if (e.anim?.stagger) e.anim.stagger(dur, quebrou); else { e.hero?.act('Hit_A', dur, .6); e.anim?.hit?.(); }
+  float(e.x, e.h, e.z, '💫', '#ffe45a'); clang(quebrou);
+}
 function hurtPlayer(dmg, from){
   if (hero.dead || P.invul > 0) return;
+  if (P.blocking && P.parry > 0 && from && from.x !== undefined) return parry(from);
   if (from && P.flying && P.y > 2.5) return;
   if (from && P.y > .7){ float(P.pos.x, 2.6, P.pos.z, 'Pulou!', '#9fe8ff'); P.invul = .2; return; }
   let kb = from?.boss ? 13 : 6, block = false;
@@ -1513,7 +1549,7 @@ function start(a){
   if (a === 'up' || a === 'down' || a === 'left' || a === 'right') return keys.add(a);
   if (a.startsWith('combo:')) return comboOf(a)?.acts.forEach(start);
   if (a.startsWith('sk') && a !== 'skill') return useSkill(+a.slice(2) - 1);
-  if (a === 'block'){ blockHold = true; return; }
+  if (a === 'block'){ apertouEscudo(); return; }
   if (a === 'crouch') return setCrouch(true);
   if (a === 'prone') return setProne(!P.prone);
   if (a === 'dodge') keys.add('sprint');
@@ -1605,7 +1641,7 @@ const tap = (id, fn) => $(id).addEventListener('click', () => { if (!isEditing()
 // pointerup: funciona mesmo com o outro dedo segurando o analógico
 $('b-use').addEventListener('pointerup', () => { if (!isEditing()) use(); }); tap('b-bag', openBag); tap('b-quest', openQuests); tap('b-track', openQuests); $('mini').addEventListener('pointerup', () => { if (!isEditing() && canAct()) openMap(); }); tap('b-cfg', openSettings);
 tap('b-full', () => { try { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())?.catch(() => toast('Tela cheia não disponível aqui')); } catch (e) { toast('Tela cheia não disponível aqui'); } });
-$('b-block').addEventListener('pointerdown', e => { e.preventDefault(); if (isEditing()) return; try { e.target.setPointerCapture(e.pointerId); } catch (x) {} blockHold = true; });
+$('b-block').addEventListener('pointerdown', e => { e.preventDefault(); if (isEditing()) return; try { e.target.setPointerCapture(e.pointerId); } catch (x) {} apertouEscudo(); });
 for (const t of ['pointerup','pointercancel','lostpointercapture']) $('b-block').addEventListener(t, () => blockHold = false);
 addEventListener('wheel', e => { if ($('modal').classList.contains('hidden')) zoom = THREE.MathUtils.clamp(zoom + Math.sign(e.deltaY)*.08, .7, 1.5); }, { passive:true });
 addEventListener('contextmenu', e => e.preventDefault());
@@ -1907,7 +1943,10 @@ function staminaBar(sprint){
 function bossShot(e, dt, chase){
   const R0 = B.BOSS_RANGED;
   if (e.rtele > 0){
-    e.rtele -= dt; if (e.rtele > 0) return;
+    e.rtele -= dt;
+    if (e.rtele <= .32 && !e.glint2 && Math.hypot(P.pos.x-e.mark.x, P.pos.z-e.mark.z) < R0.radius + .4){ e.glint2 = true; aviso(e); }
+    if (e.rtele > 0) return;
+    e.glint2 = false;
     const { x, z } = e.mark, y = ground(x, z); dome(x, y, z, R0.radius, 0xff4030); dust.puff(x, z, 14, 1.4, .25); play('boom', at(x, z, .8));
     if (Math.hypot(P.pos.x-x, P.pos.z-z) < R0.radius + .4) hurtPlayer(e.dmg*R0.mult*B.gapTake(lvl(), e.lv), e);
     return;
@@ -1933,7 +1972,13 @@ function updatePlay(dt, t){
   const len = Math.hypot(mx,mz); if (len > 1){ mx /= len; mz /= len; }
   // "frente" é para onde a câmera olha
   [mx, mz] = [-Math.cos(yaw)*mx - Math.sin(yaw)*mz, Math.sin(yaw)*mx - Math.cos(yaw)*mz];
-  P.blocking = blockHold && !hero.dead && P.y === 0 && P.dodge <= 0; hero.guard(P.blocking);
+  // um toque rápido já levanta o escudo pela janela inteira; apertar sem parar não abre janela nova
+  P.parry -= dt; P.guardMin -= dt; P.parryLock -= dt;
+  const podeGuardar = !hero.dead && P.y === 0 && P.dodge <= 0;
+  parryFx ||= criarParry(scene);
+  if (P.press){ P.press = false; if (podeGuardar){ P.guardMin = JANELA(); if (!(P.parryLock > 0)){ P.parry = JANELA(); P.parryLock = .55; parryFx.abrir(); } } }
+  P.blocking = (blockHold || P.guardMin > 0) && podeGuardar; hero.guard(P.blocking);
+  parryFx.update(dt, P.pos.x, ground(P.pos.x, P.pos.z) + (P.sup || 0) + P.y, P.pos.z, P.riding);
   const moving = !hero.dead && !cine && len > .12;
   P.mx = moving ? mx : 0; P.mz = moving ? mz : 0;
   // embalo: arranca e para aos poucos; analógico pela metade = andar
@@ -2039,9 +2084,11 @@ function updatePlay(dt, t){
     let moving = false;
     const led = e.net && e.owner !== data.id && performance.now() - e.net.at < 700;
     if (led){ const k = Math.min(1, dt*10); e.x += (e.net.x - e.x)*k; e.z += (e.net.z - e.z)*k; e.face = e.net.face; moving = e.net.moving; }
-    e.cd -= dt*(pet.fight && petAlive() && data.petKind === 'husky' ? 1 - B.PETS.husky.slow : 1); e.stun -= dt; e.stunCd -= dt;
+    e.cd -= dt*(pet.fight && petAlive() && data.petKind === 'husky' ? 1 - B.PETS.husky.slow : 1); e.stun -= dt; e.stunCd -= dt; e.open -= dt;
     if (e.kx || e.kz){ walk(e, e.kx*dt, e.kz*dt, Math.min(1.2, e.r*.8)); const f = Math.exp(-dt*10); e.kx *= f; e.kz *= f; if (Math.abs(e.kx) + Math.abs(e.kz) < .05) e.kx = e.kz = 0; }
     for (const o of enemies){ if (o === e || o.gone) continue; const ax = e.x-o.x, az = e.z-o.z, m = (e.r+o.r)*.8, q = ax*ax + az*az; if (q < m*m && q > 1e-6){ const d = Math.sqrt(q), k = (m-d)*(e.boss ? .1 : .5)/d; e.x += ax*k; e.z += az*k; } }
+    if (e.wind > 0 && e.wind <= .32 && !e.glint && !onPet && !mate && !hid && d < (e.golpe?.aoe || e.range + 2)){ e.glint = true; aviso(e, e.rig === 'gigante'); }
+    else if (!(e.wind > 0)) e.glint = false;
     if (e.wind > 0){ e.wind -= dt; if (e.rig && e.wind > .3) e.face = turn(e.face, Math.atan2(dx,dz), dt*4); if (e.wind <= 0){ e.wind = 0; if (e.rig){ rigStrike(e, d, dx, dz, onPet, hid); if (!enemies.includes(e)) continue; } else if (!mate && d < e.range + .7 + e.r*.3){ if (onPet) petHurt(e.dmg*B.gapTake(petLevel().lv, e.lv), e); else if (!hid) hurtPlayer(e.dmg*B.gapTake(lvl(), e.lv), e); else float(P.pos.x, 2.2, P.pos.z, 'Escondido!', '#9fe8ff'); } if (!enemies.includes(e)) continue; } }
     else if (e.rig && e.anim.busy){}
     else if (led && !(chase && d <= e.range + .45)){}

@@ -75,3 +75,13 @@ export function fanfare(big){
   run.forEach((f, i) => { note(f, i*.085, .5); note(f*2, i*.085 + .02, .35, .25, 'sine'); });
   const end = run.length*.085; for (const f of big ? [523, 659, 784, 1047] : [1047, 1319]) note(f, end, big ? 1.6 : .8, .6);
 }
+
+// o "tlim" do parry: lâmina batendo em lâmina, feito na hora (sem arquivo)
+export function clang(forte = false){
+  if (!data.sound || !ctx) return;
+  const now = ctx.currentTime, vol = .3*geral()*(data.vols?.golpes ?? 1); if (vol < .004) return;
+  const note = (f, len, v) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(f, now); o.frequency.exponentialRampToValueAtTime(f*.985, now + len);
+    g.gain.setValueAtTime(vol*v, now); g.gain.exponentialRampToValueAtTime(.0005, now + len); o.connect(g).connect(master); o.start(now); o.stop(now + len + .05); };
+  for (const [f, len, v] of [[1180, .55, 1], [1765, .45, .7], [2930, .3, .55], [4310, .18, .35]]) note(f*(forte ? .8 : 1), len*(forte ? 1.6 : 1), v);
+  play('block', forte ? 1 : .8, 1.25);
+}
