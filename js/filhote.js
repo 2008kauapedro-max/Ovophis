@@ -7,8 +7,11 @@ const KINDS = {
   filhote:{ file:'cobra_filhote.glb?v=1', yaw:0, size:{ 0:.85 }, at:'position.z', side:'x' },
   maior:{ file:'maior.glb?v=1', yaw:-Math.PI/2, size:{ 1:1.5, 2:1.9, 3:2.3 }, at:'position.x', side:'z' },
   // seat: ponto do corpo atrás do pescoço (x, y, z do modelo) onde o cavaleiro senta
-  adulta:{ file:'adulta1.glb?v=1', yaw:Math.PI/2, size:{ 4:2.9, 5:3.3, 6:3.7 }, at:'(-position.x)', side:'z', seat:[0,.32,-.04] },
-  alada:{ file:'alada.glb?v=1', yaw:0, size:{ 7:4.4, 8:5 }, at:'position.z', side:'x', seat:[-.28,.17,0], winged:true, amp:.6 },
+  adulta:{ file:'adulta1.glb?v=1', yaw:Math.PI/2, size:{ 4:2.9 }, at:'(-position.x)', side:'z', seat:[0,.32,-.04] },
+  alada:{ file:'alada.glb?v=1', yaw:0, size:{ 5:4 }, at:'position.z', side:'x', seat:[-.28,.17,0], winged:true, amp:.6 },
+  cab2:{ file:'cab2.glb?v=1', yaw:0, size:{ 6:4.8 }, at:'position.z', side:'x', seat:[0,.13,.1], amp:.6 },
+  cab3:{ file:'cab3.glb?v=1', yaw:0, size:{ 7:5.3 }, at:'position.z', side:'x', seat:[0,.13,.1], amp:.6 },
+  cab4:{ file:'cab4.glb?v=1', yaw:0, size:{ 8:5.9 }, at:'position.z', side:'x', seat:[0,.13,.1], amp:.6 },
   cinco:{ file:'cinco.glb?v=1', yaw:0, size:{ 9:6.5 }, at:'position.z', side:'x', seat:[0,.13,.1], amp:.6 },
 };
 const bases = {};
@@ -18,8 +21,11 @@ export async function loadSnakes(){
   }));
 }
 export function makeModel(stage){
-  const id = Object.keys(KINDS).find(n => stage in KINDS[n].size), k = KINDS[id];
-  if (!id || !bases[id]) return null;
+  const id = Object.keys(KINDS).find(n => stage in KINDS[n].size); return id ? makeKind(id, KINDS[id].size[stage]) : null;
+}
+export function makeKind(id, size){
+  const k = { ...KINDS[id], size:{ 0:size } }, stage = 0;
+  if (!bases[id]) return null;
   const wave = { uTime:{ value:0 }, uAmp:{ value:0 } }, holder = new THREE.Group(), model = bases[id].clone(true);
   model.traverse(o => { if (!o.isMesh) return; o.castShadow = true; o.material = o.material.clone();
     o.material.onBeforeCompile = sh => { Object.assign(sh.uniforms, wave);

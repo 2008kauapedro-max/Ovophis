@@ -8,8 +8,8 @@ const shoulder = new THREE.Vector3();
 
 export const STAGES = [
   { nome:'Filhote', lv:1 }, { nome:'Serpente', lv:4 }, { nome:'Serpente Sombria', lv:9 }, { nome:'Víbora de Chifres', lv:15 },
-  { nome:'Naja Real', lv:22 }, { nome:'Serpente de Gelo', lv:30 }, { nome:'Serpente de Fogo', lv:40 }, { nome:'Serpente Alada', lv:52 },
-  { nome:'Dragão Negro', lv:68 }, { nome:'Dragão Primordial', lv:85 } ];
+  { nome:'Serpente Adulta', lv:22 }, { nome:'Serpente Alada', lv:30 }, { nome:'Serpente de Duas Cabeças', lv:40 }, { nome:'Serpente de Três Cabeças', lv:52 },
+  { nome:'Serpente de Quatro Cabeças', lv:68 }, { nome:'Serpente de Cinco Cabeças', lv:85 } ];
 export { levelOf };
 export const stageOf = xp => { const { lv } = levelOf(xp); let i = STAGES.length - 1; while (lv < STAGES[i].lv) i--; return i; };
 
@@ -83,7 +83,7 @@ export class Snake {
     // espinhos e asas
     this.spikes = [];
     if (stage >= 6) for (let i = 0; i < 9; i++) this.spikes.push(part(this.group, cone, deco, 0,0,0, s*.3*(1 - i*.07), s*1.1*(1 - i*.07), s*.3*(1 - i*.07)));
-    this.wings = stage >= 7 ? new Wings(this.group, this.length*[.5, .55, .6][stage-7]) : null;
+    this.wings = stage >= 6 ? new Wings(this.group, this.length*[.5, .5, .55, .6][stage-6]) : null;
     // recém-nascida: usa o modelo pronto no lugar do corpo feito em código
     this.baby = makeModel(stage);
     if (this.baby){ this.body.visible = this.head.visible = false; this.spikes.forEach(m => m.visible = false); this.group.add(this.baby.group); }
@@ -147,7 +147,7 @@ export class Snake {
       const moving = this.baby ? this.crawl > .3 || !!(this.ridden && this.alt) : Math.hypot(this.pos.x - this.was.x, this.pos.z - this.was.z) > dt*1.2;
       if (this.baby){ const g = this.baby.group.position; shoulder.set(g.x, g.y + this.baby.size*.16, g.z); }
       else { this.was.copy(this.pos); shoulder.set(pts[9].x, pts[9].y + s*.6, pts[9].z); }
-      this.wings.update(dt, t, this.dir, shoulder, owner, ground(owner.x, owner.z), moving, this.ridden && (this.protect || this.shieldT > 0)); }
+      this.wings.update(dt, t, this.dir, shoulder, owner, ground(owner.x, owner.z), moving, this.stage >= 7 && this.ridden && (this.protect || this.shieldT > 0)); }
   }
   dispose(){ this.group.removeFromParent(); this.group.traverse(o => { if (o.material) o.material.dispose(); if (o.geometry && o.geometry !== SPH && !o.userData.shared) o.geometry.dispose(); }); }
 }

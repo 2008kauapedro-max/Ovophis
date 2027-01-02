@@ -33,7 +33,8 @@ import { COMBO_TIME, HIT_AT } from './poses.js';
 import { ring, initSkills, useSkill, updateSkills, skillHud, resetSkills, arc as slashArc, SKILLS, barSlots, barChoices, barThing, BAR_SIZE } from './skills.js';
 import { initInv, openBag, openBank, visitMarket, visitForge, visitPet } from './invui.js';
 import { criarPasseio } from './passeio.js';
-import { data, save, wipe, TEST, GIGANTE } from './save.js';
+import { data, save, wipe, TEST, GIGANTE, PELE_TESTE } from './save.js';
+import { PELE, criarPele, blocoDeGelo, fogoGelado, atualizaFogo, corpoDona } from './pele.js';
 import { petItem, petLoot, petLevel, petPrep } from './petgear.js';
 import * as B from './balance.js';
 import { xpFor } from './balance.js';
@@ -106,6 +107,10 @@ data.petXp ||= { [data.petKind]:data.xp };
 // quem tinha um pet que saiu do jogo volta para a cobra, sem perder a experiência dele
 if (!PETS[data.petKind]){ data.petXp.cobra = Math.max(data.petXp.cobra || 0, data.petXp[data.petKind] || 0); data.petKind = 'cobra'; }
 const petXp = () => data.petXp[data.petKind] || 0, gainXp = n => { data.xp += n; data.petXp[data.petKind] = petXp() + n; };
+// a quinta cabeça só vem depois que a cobra encosta na pele solta (como na série)
+// quem já tinha chegado nela antes continua com as cinco
+if (data.pele === undefined) data.pele = levelOf(data.petXp.cobra || 0).lv >= STAGES[9].lv;
+const petStage = () => { const st = stageOf(petXp()); return data.petKind === 'cobra' && st === 9 && !data.pele ? 8 : st; };
 const lvl = () => levelOf(data.xp).lv, maxHp = () => Math.round(stats().hp);
 const shake = v => { if (data.shake) trauma = Math.min(1, trauma + v); };
 let zoom = 1, yaw = Math.PI, pitch = .26, blockHold = false, shots = [];
@@ -231,7 +236,7 @@ function newHero(){
   if (lvl() >= 100){ const aura = glow(0xffc83a, 2.6); aura.position.y = .9; aura.material.opacity = .22; hero.group.add(aura); }
   scene.add(hero.group);
 }
-function newSnake(){ snake?.dispose(); snake = makePet(data.petKind, stageOf(petXp())); snake.solid = area?.obstacles; scene.add(snake.group);
+function newSnake(){ snake?.dispose(); snake = makePet(data.petKind, petStage()); snake.solid = area?.obstacles; scene.add(snake.group);
   if (petLevel().lv >= 100){ const aura = glow(0xffc83a, 3); aura.position.y = .8; aura.material.opacity = .2; snake.group.add(aura); } snake.place(P.pos.x + 1.4, P.pos.z + 1); petIcons(); }
 function petIcons(){ const k = PETS[data.petKind] ? data.petKind : 'cobra', face = k;
   $('b-skill').querySelector('.ico')?.remove(); $('b-skill').insertAdjacentHTML('afterbegin', svg(face)); $('s-ico').innerHTML = svg(face, 'mini-ico'); }
@@ -337,6 +342,46 @@ function updatePet(dt, t){
   snake.group.rotation.z = petAlive() ? 0 : .12;
 }
 
+/* ---------- a pele solta, a quinta cabeça e a serpente dona da pele ---------- */
+let peleCena = null, peleAviso = false, donaEm = 0;
+const boca = new THREE.Vector3(), mira = new THREE.Vector3();
+const quinta = () => data.petKind === 'cobra' && data.pele && petStage() === 9;
+function nascerDona(){
+  if (data.dona || enemies.some(e => e.type === 'dona')) return;
+  const e = makeEnemy('dona', PELE.x + 2, PELE.z + 11, Math.max(1, lvl()));
+  e.chunk = 'dona'; e.face = Math.PI; e.aggro = 8;
+  toast('A dona da pele voltou: a Serpente Azul!'); play('roar', 1, .6); shake(.6);
+}
+function atualizaPele(dt, t){
+  peleCena ||= criarPele(scene);
+  atualizaFogo(dt);
+  const pronta = data.petKind === 'cobra' && !data.pele && stageOf(petXp()) === 9;
+  peleCena.update(t, pronta);
+  // gelo derretendo
+  for (const e of enemies) if (e.ice){ e.iceT -= dt; if (e.iceT <= 0 || e.gone){ e.ice.removeFromParent(); e.ice.material.dispose(); e.ice = null; } }
+  if (hero.dead) return;
+  const perto = Math.hypot(P.pos.x - PELE.x, P.pos.z - PELE.z);
+  if (perto > 12){ peleAviso = false; }
+  if (data.petKind === 'cobra' && perto < 4.5){
+    if (pronta && petAlive()){
+      data.pele = true; save(); petEvolved(8); donaEm = t + 5;
+      dome(PELE.x, ground(PELE.x, PELE.z), PELE.z, 7, 0x6fd0ff); ring(P.pos.x, P.pos.z, 0x9fe4ff, 6, .8);
+      for (let i = 0; i < 5; i++) sparks(snake.pos.x, ground(snake.pos.x, snake.pos.z) + 1 + i*.6, snake.pos.z, 14, 0x7fd8ff);
+    } else if (!data.pele && !peleAviso){ peleAviso = true; toast(`Uma pele de cobra solta... Sua cobra ainda não está pronta (nível ${STAGES[9].lv}).`); }
+  }
+  // a dona da pele aparece depois da evolução e, se ninguém a venceu, quando você volta ali
+  if (data.pele && !data.dona && data.petKind === 'cobra' && t > donaEm && perto < 30) nascerDona();
+}
+// cada ataque da cobra de cinco cabeças pode soltar o fogo azul gelado e congelar o alvo
+function geloTenta(e){
+  if (!quinta() || e.gone || (e.iceCd || 0) > clockT || Math.random() > .35) return;
+  const dur = e.boss ? 1 : 2.5; e.iceCd = clockT + 6;
+  boca.set(snake.pos.x, ground(snake.pos.x, snake.pos.z) + 2.4, snake.pos.z); mira.set(e.x, ground(e.x, e.z) + Math.min(2.5, e.h*.5), e.z);
+  fogoGelado(scene, boca, mira); sparks(mira.x, mira.y, mira.z, 20, 0x8fe0ff);
+  e.stun = Math.max(e.stun || 0, dur); e.cd = Math.max(e.cd, dur); e.wind = 0; e.rtele = 0; e.iceT = dur;
+  e.ice ||= blocoDeGelo(e); float(e.x, e.h*.9, e.z, 'Congelado!', '#9fe4ff'); play('cast', at(e.x, e.z, .8), .8);
+}
+
 const beastEnemy = make => { const m = make(), up = m.update; m.update = (t, moving, wind) => up(t, moving, wind > 0 ? Math.min(1, wind*2) : 0); return m; };
 // r = tamanho do corpo, h = altura da barra de vida
 const TYPES = {
@@ -364,6 +409,7 @@ const TYPES = {
 };
 const POOL = { floresta:['slime','slime','lobo','aranha','lobo','aranha','urso'], deserto:['escorp','escorp','esq','leao'], neve:['lobogelo','lobogelo','golemgelo'],
   vulcao:['guer','morcego','golemlava','esq','morcego','guer','dragao'], pantano:['slime','aranha','brejo','morcego'] };
+TYPES.dona = { nome:'Serpente Azul, a dona da pele', hp:1100, dmg:30, sp:3.4, xp:320, coin:300, range:4.2, r:2, h:6, boss:true, snake:true };
 const BOSSES = [['ent',-22,128], ['verme',140,26], ['yeti',-30,-140], ['chefe',-135,-10], ['colosso',68,-70]];
 // mais chefões espalhados pelo mundo distante
 for (const far of [700, 1800, 3400]) for (const [t, k] of [['ent',0], ['verme',1.571], ['yeti',3.142], ['chefe',-1.571], ['colosso',2.35]]){ const a = k + (far % 7)*.03; BOSSES.push([t, Math.round(Math.sin(a)*far), Math.round(Math.cos(a)*far)]); }
@@ -405,7 +451,7 @@ const deadUntil = id => data.slain?.[id] || 0;
 const DANGER = { floresta:0, pantano:4, deserto:7, neve:11, vulcao:15 };
 const BOSSLV = { ent:8, verme:18, yeti:26, chefe:34, colosso:45 };
 const MEAN = {};
-for (const boss of [true, false]){ const l = Object.values(TYPES).filter(t => !!t.boss === boss && t.rig !== 'gigante'); MEAN[boss] = { hp:l.reduce((n, t) => n + t.hp, 0)/l.length, dmg:l.reduce((n, t) => n + t.dmg, 0)/l.length }; }
+for (const boss of [true, false]){ const l = Object.values(TYPES).filter(t => !!t.boss === boss && t.rig !== 'gigante' && !t.snake); MEAN[boss] = { hp:l.reduce((n, t) => n + t.hp, 0)/l.length, dmg:l.reduce((n, t) => n + t.dmg, 0)/l.length }; }
 function power(type, x, z, forced){
   const T = TYPES[type];
   // chefes e bichos escalam com a distância; o nível do lugar nunca depende de quem olha (vale igual para todos na sala)
@@ -439,6 +485,7 @@ function makeEnemy(type, x, z, forced){
   const e = Object.assign({ type, x, z, hx:x, hz:z, cd:1, wind:0, gone:0, face:0, kx:0, kz:0, hit:0, stun:0, stunCd:0, aggro:0, dying:0 }, T,
     { lv, tier, xpW, hp, max:hp, dmg, df, coin:Math.round(T.coin*(T.boss ? 1 : 1 + .06*(Math.min(lv, 100) - 1))) });
   if (T.rig){ const w = makeRig(T.rig, T.h); e.group = w.group; e.anim = w; e.react = .35 + Math.random()*.85; }
+  else if (T.snake){ const w = corpoDona(); e.group = w ? w.group : new THREE.Group(); e.anim = w || { update(){}, die(){}, revive(){}, hit(){}, dispose(){} }; e.busyAnim = false; }
   else if (T.model){ const w = makeModel(...T.model); e.group = w.group; e.anim = w; }
   else { e.hero = new Hero(type === 'esq' ? 'sk_minion' : 'sk_warrior', 0, type === 'guer' ? 2 : 1.7); e.group = e.hero.group; }
   e.group.position.set(x, ground(x,z), z); scene.add(e.group);
@@ -694,11 +741,21 @@ function cavernaLimpa(){
   for (let i = 0; i < 3; i++) dropAt(P.pos.x + Math.sin(i*2.1)*2, P.pos.z + Math.cos(i*2.1)*2, { item:Items.loot(lv + 4, i === 0) });
   feed(B.dungeonXp(lvl(), lv)); quest('dungeon', d.id); toast(`${d.nome} limpa! +${coins} moedas`); gained(`+${coins} moedas`, '#ffd666'); play('win', .9); save();
 }
+// ?pele: cobra no nível 85, ainda com quatro cabeças, a poucos passos da pele
+function irNaPele(){
+  data.xp = Math.max(data.xp, xpFor(85)); data.petKind = 'cobra'; data.petXp.cobra = Math.max(data.petXp.cobra || 0, xpFor(85));
+  data.pele = false; data.dona = false; data.potions = 5; data.tut2 = true;
+  equipaTeste(); newSnake(); petReset(); place(PELE.x, PELE.z - 13, 0); pitch = .3; P.invul = 4;
+  snake.place(P.pos.x + 1.4, P.pos.z - 1); toast('Ande até a pele de cobra (facho azul) pra ganhar a quinta cabeça.');
+}
+function equipaTeste(){
+  for (const [slot, base] of Object.entries({ weapon:'espada', shield:'escudo', head:'elmo', chest:'peitoral', boots:'bota', ring:'anel', neck:'amuleto' })) data.equip[slot] = Items.key(base, 11, 4, 0);
+  statsMemo = null; refit(); P.maxHp = maxHp(); P.hp = P.maxHp;
+}
 // ?gigante: personagem de teste forte, salas da frente já vazias e o Gigante logo adiante
 async function irAoGigante(){
   data.xp = Math.max(data.xp, xpFor(45)); data.potions = 5; data.tut2 = true;
-  for (const [slot, base] of Object.entries({ weapon:'espada', shield:'escudo', head:'elmo', chest:'peitoral', boots:'bota', ring:'anel', neck:'amuleto' })) data.equip[slot] = Items.key(base, 11, 4, 0);
-  statsMemo = null; refit(); P.maxHp = maxHp(); P.hp = P.maxHp;
+  equipaTeste();
   await entrarSalao(); if (!salao?.on) return;
   for (const e of enemies.filter(e => e.hall && e.sala < 3)) removeEnemy(e);
   enemies = enemies.filter(e => !(e.hall && e.sala < 3));
@@ -897,7 +954,7 @@ function hammerAttack(e, dmg, fast, reach){
 // montar no pet quando ele já é adulto
 const RIDE_STAGE = 3;
 const rideStage = () => data.petKind === 'dragao' ? RIDE_DRAGON : RIDE_STAGE;
-const canRide = () => snake && petAlive() && stageOf(petXp()) >= rideStage();
+const canRide = () => snake && petAlive() && petStage() >= rideStage();
 function mount(on){
   if (on && (!canAct() || P.y > 0 || !canRide())){ if (!canRide()) toast(`Dá pra montar quando o pet chegar no nível ${STAGES[rideStage()].lv}.`); return; }
   if (on === !!P.riding) return; P.riding = on; P.flying = false; lift.up = lift.down = false; if (!on && P.y > 0) P.vy = 0; snake.ridden = on; setCrouch(false); setProne(false); pet.fight = false;
@@ -925,7 +982,7 @@ function celebrateLevel(was){
 }
 // o pet mudou de fase: troca o corpo, comemora e, no dragão adulto, a câmera mostra a sela
 function petEvolved(before){
-  const st = stageOf(petXp()); newSnake(); snake.evolve?.(before); shake(.4);
+  const st = petStage(); newSnake(); snake.evolve?.(before); shake(.4);
   if (data.petKind !== 'dragao') return celebrate({ kicker:'Seu pet evoluiu', big:true, title:data.petKind === 'cobra' ? STAGES[st].nome : `${PETS[data.petKind]} mais forte!`, text:'Ele ficou maior, com mais vida e mais dano.' }, 500);
   // se passou pela fase 7 (mesmo pulando várias), é a hora da sela
   const saddle = before < RIDE_DRAGON && st >= RIDE_DRAGON, [title, text] = DRAGON_NEWS[saddle ? RIDE_DRAGON : st];
@@ -1124,7 +1181,8 @@ function deathSound(e, vol){
 function slay(e, left, by = [], quiet = false){
   if (e.gone) return;
   if (e.respawn && left) left = e.respawn;
-  e.hp = 0; e.wind = 0; e.label.style.display = 'none'; e.dying = .35; e.gone = e.dg ? 998 + (e.rig ? (e.rig === 'gigante' ? 7.5 : 2) : 0) : left/1000;
+  e.hp = 0; e.wind = 0; e.label.style.display = 'none'; e.dying = .35; if (e.type === 'dona'){ e.dg = true; data.dona = true; save(); toast('Você venceu a dona da pele!'); play('win', .9); }
+  e.gone = e.dg ? 998 + (e.type === 'dona' ? 2 : e.rig ? (e.rig === 'gigante' ? 7.5 : 2) : 0) : left/1000;
   if (e.rig === 'gigante'){ e.kx = e.kz = 0; unwhiten(e); }
   if (!e.dg){ e.until = Date.now() + left; if (e.id){ remember(e.id, left); save(); } }
   if (e.hero) e.hero.die(); else e.anim.die();
@@ -1164,9 +1222,10 @@ function dropAt(x, z, what){
 }
 function feed(n){
   gained(`+${B.short(n)} de essência`, '#d8a8ff');
-  const before = stageOf(petXp()), was = lvl(); gainXp(n); statsMemo = null; float(P.pos.x, 2.6, P.pos.z, `✨ +${B.short(n)}`, '#d8a8ff'); play('essence', .5);
+  const before = petStage(), was = lvl(); gainXp(n); statsMemo = null; float(P.pos.x, 2.6, P.pos.z, `✨ +${B.short(n)}`, '#d8a8ff'); play('essence', .5);
   if (lvl() > was){ P.maxHp = maxHp(); P.hp = P.maxHp; float(P.pos.x, 3.1, P.pos.z, `⬆️ Nível ${lvl()}`, '#ffe45a'); quest('level'); celebrateLevel(was); }
-  if (stageOf(petXp()) > before) petEvolved(before);
+  if (petStage() > before) petEvolved(before);
+  else if (data.petKind === 'cobra' && !data.pele && stageOf(petXp()) === 9 && before === 8 && levelOf(petXp() - n).lv < STAGES[9].lv) toast('Sua cobra está pronta pra quinta cabeça... Procure a pele de cobra solta na Floresta Verde (o facho azul).');
   if (was < 100 && lvl() >= 100){ refit(); toast('Nível 100! Você virou Lenda: aura dourada, +10% de força e a habilidade Fúria Ovophis (ponha na barra).'); }
 }
 // lista do que entrou: some sozinha, no máximo cinco linhas
@@ -1228,7 +1287,7 @@ function hurtPlayer(dmg, from){
   if (from && P.flying && P.y > 2.5) return;
   if (from && P.y > .7){ float(P.pos.x, 2.6, P.pos.z, 'Pulou!', '#9fe8ff'); P.invul = .2; return; }
   let kb = from?.boss ? 13 : 6, block = false;
-  const wings = P.riding && !!snake?.wings;
+  const wings = P.riding && !!snake?.wings && snake.stage >= 7;
   if (wings && from) snake.shieldT = 1.1;
   if (P.blocking && from && from.x !== undefined && (wings || Math.cos(Math.atan2(from.x-P.pos.x, from.z-P.pos.z) - P.face) > 0)){
     block = true; kb *= .35; float(P.pos.x, 2.7, P.pos.z, '🛡️ Defendeu', '#9fe8ff'); hero.act('Block_Hit', .25, 1.4); play('block', .8);
@@ -1261,7 +1320,7 @@ function openDown(){
 function respawn(){
   if (data.down?.lose) data.bag = [];
   data.down = null; $('downed').classList.add('hidden'); closeModal(); hero.revive(); P.hp = P.maxHp; endDungeon(); petReset(); place(0, 0); save();
-  if (GIGANTE) irAoGigante();
+  if (GIGANTE) irAoGigante(); else if (PELE_TESTE) irNaPele();
 }
 $('b-die').onclick = () => { play('click', .4); respawn(); };
 // um amigo gastou uma bandagem em você
@@ -1280,7 +1339,7 @@ function startDuel(){
 }
 function endDuel(win){
   const e = duel.e; duel = null; data.points += win ? 20 : -15; P.hp = P.maxHp;
-  if (win){ data.coins += 25; gainXp(B.duelXp(lvl())); if (snake.stage !== stageOf(petXp())) newSnake(); }
+  if (win){ data.coins += 25; gainXp(B.duelXp(lvl())); if (snake.stage !== petStage()) newSnake(); }
   removeEnemy(e); enemies = enemies.filter(x => x !== e); save(); play(win ? 'win' : 'lose', .8);
   toast(win ? 'Você venceu! +20 pontos' : 'Você perdeu o duelo: -15 pontos');
 }
@@ -1313,13 +1372,13 @@ const PET_RCOL = { comum:'#8b93a8', incomum:'#4fd66a', raro:'#3fa2ff', epico:'#b
 const invCtx = { openModal, btn, toast, play, lvl, gear, maxHp, stats, category, refit:() => refit(), ownerDps, equip, unequip, POTS, POT_MAX, potPrice, potCount, potAdd, BANDAGE,
   dead:() => hero.dead, critChance:() => critChance(), portrait:() => heroImage(data.look, data.equip),
   attrChanged:() => { statsMemo = null; const before = P.maxHp; P.maxHp = maxHp(); P.hp = Math.min(P.maxHp, P.hp + Math.max(0, P.maxHp - before)); hudT = 0; },
-  bar:barSlots, barChoices, barThing, pet:() => ({ kind:data.petKind, name:PETS[data.petKind] || 'Pet', stage:stageOf(petXp()), stages:STAGES.length, cur:pet.hp, down:pet.down, ...petNow(), prep:petPrep() }),
+  bar:barSlots, barChoices, barThing, pet:() => ({ kind:data.petKind, name:PETS[data.petKind] || 'Pet', stage:petStage(), stages:STAGES.length, cur:pet.hp, down:pet.down, ...petNow(), prep:petPrep() }),
   petChanged:() => { pet.max = petNow().hp; pet.hp = Math.min(pet.hp, pet.max); hudT = 0; },
   redraw:() => invCtx.current?.() };
 let testSeen = null;
-if (TEST) setupTest({ data, el, btn, toast, openModal:(...a) => { testSeen = { lv:lvl(), stage:stageOf(petXp()), kind:data.petKind }; openModal(...a); }, PETS, opened:new Set(), changed:() => {
+if (TEST) setupTest({ data, el, btn, toast, openModal:(...a) => { testSeen = { lv:lvl(), stage:petStage(), kind:data.petKind }; openModal(...a); }, PETS, opened:new Set(), changed:() => {
   refit(); P.hp = P.maxHp;
-  const was = testSeen; testSeen = { lv:lvl(), stage:stageOf(petXp()), kind:data.petKind };
+  const was = testSeen; testSeen = { lv:lvl(), stage:petStage(), kind:data.petKind };
   const up = was && was.kind === data.petKind && testSeen.stage > was.stage;
   if (up){ closeModal(); if (snake) petEvolved(was.stage); } else if (snake) newSnake();
   if (was && testSeen.lv > was.lv){ closeModal(); celebrateLevel(was.lv); }
@@ -1960,7 +2019,7 @@ function bossShot(e, dt, chase){
 function updatePlay(dt, t){
   statsMemo = null;
   const paused = isEditing() || !$('modal').classList.contains('hidden');
-  social.update(dt, t, { x:P.pos.x, z:P.pos.z, y:P.y + (P.sup || 0), face:P.face, speed:paused || hero.dead ? 0 : Math.hypot(P.vx,P.vz), guard:!!P.blocking && !paused, dead:hero.dead, lv:lvl(), stage:stageOf(petXp()), afk:paused, pose:P.prone ? 2 : P.crouch ? 1 : 0 });
+  social.update(dt, t, { x:P.pos.x, z:P.pos.z, y:P.y + (P.sup || 0), face:P.face, speed:paused || hero.dead ? 0 : Math.hypot(P.vx,P.vz), guard:!!P.blocking && !paused, dead:hero.dead, lv:lvl(), stage:petStage(), afk:paused, pose:P.prone ? 2 : P.crouch ? 1 : 0 });
   $('afk').classList.toggle('hidden', !paused || isEditing());
   if (paused){ P.vx = P.vz = 0; blockHold = false; hero.move(0); hero.update(hero.dead ? dt : dt*.4); npcActors.forEach(n => n.hero?.update(dt)); return; }
   for (const k in P.buff || {}) P.buff[k] -= dt;
@@ -2038,7 +2097,7 @@ function updatePlay(dt, t){
   for (const h of P.hitQueue.filter(h => h.t <= 0)){
     if (hero.dead) break;
     if (h.spell) cast(h.spell);
-    else if (h.target){ if (enemies.includes(h.target)) damageEnemy(h.target, h.dmg, h.pet, false, h.pierce); }
+    else if (h.target){ if (enemies.includes(h.target)){ damageEnemy(h.target, h.dmg, h.pet, false, h.pierce); if (h.pet) geloTenta(h.target); } }
     else enemies.slice().forEach(e => { if (h.big) e.bigHit = true; const dx = e.x-P.pos.x, dz = e.z-P.pos.z, d = Math.hypot(dx,dz);
       if (d < h.range + e.r && (h.around || d < 1.2 + e.r || Math.cos(Math.atan2(dx,dz) - P.face) > .2)){ damageEnemy(e, h.dmg);
         { const y = ground(e.x,e.z) + Math.min(1.4, e.h*.5); hitFlash(e.x, y, e.z, h.big ? 0xffb02e : 0xffe08a, h.heavy ? 1.3 : .9); sparks(e.x, y, e.z, h.big ? 16 : 8); if (h.heavy) impact(e.x, y, e.z); if (h.launch) dome(e.x, ground(e.x,e.z), e.z, 3.4); } if (h.launch && !e.boss){ e.kx = dx/(d || 1)*17; e.kz = dz/(d || 1)*17; e.stun = .5; } } });
@@ -2047,7 +2106,7 @@ function updatePlay(dt, t){
   updateShots(dt); updateSkills(dt); updateFx(dt);
   { trail ||= makeTrail(0x8fd0ff); const on = (hero.atk || hero.sw) && !hero.dead && weaponStyle() !== 'magic' && weaponStyle() !== 'bow';
     if (on && hero.blade(TB, TT)){ hero.group.updateMatrixWorld(true); hero.blade(TB, TT); trail.feed(TB, TT, equipped('weapon')?.base === 'martelo' ? 0xffb04a : 0x8fd0ff); } else trail.feed(null); }
-  updatePet(dt, t); updateDungeon(dt); atualizaSalao(dt, t);
+  updatePet(dt, t); atualizaPele(dt, t); updateDungeon(dt); atualizaSalao(dt, t);
   aimFrustum();
 
   for (const e of enemies.slice()){
@@ -2107,7 +2166,7 @@ function updatePlay(dt, t){
     shade(e, d < 26 + e.h);
     // longe: anima um quadro sim, um não
     if (d > farAnim && (e.odd = !e.odd)) continue;
-    if (e.hero){ e.hero.move(moving); e.hero.update(d > farAnim ? dt*2 : dt); } else e.anim.update(t, moving, e.wind, e.fast);
+    if (e.ice){} else if (e.hero){ e.hero.move(moving); e.hero.update(d > farAnim ? dt*2 : dt); } else e.anim.update(t, moving, e.wind, e.fast);
     if (e.rig === 'gigante') bossTrail(e);
   }
 
@@ -2261,7 +2320,7 @@ function updateHud(dt){
   if (data.way){ marks.push({ x:data.way.x, z:data.way.z, kind:'alvo' }); if (Math.hypot(data.way.x - P.pos.x, data.way.z - P.pos.z) < 7){ toast(`Você chegou: ${data.way.nome}`); data.way = null; save(); } }
   drawCompass($('ruler'), { x:P.pos.x, z:P.pos.z, yaw, marks }); $('where').textContent = whereText(P.pos.x, P.pos.z);
   if ((hudT -= dt) > 0) return; hudT = .1;
-  const st = stageOf(petXp()), L = levelOf(data.xp);
+  const st = petStage(), L = levelOf(data.xp);
   const m = Quests.pinned(), track = $('b-track'); track.classList.toggle('hidden', !m && !isEditing());
   track.firstElementChild.textContent = m ? m.title : 'Missão'; track.lastElementChild.textContent = m ? (Quests.isReady(m) ? '✅ Toque para receber' : `${Math.min(m.have, m.need)}/${m.need}${questSpot(m) ? ' · ' + heading(P.pos.x, P.pos.z, questSpot(m).x, questSpot(m).z).split(',')[0] : ''}`) : 'aparece aqui';
   $('s-quest').classList.toggle('hidden', !(Quests.active().some(Quests.isReady) || !Quests.active().length));
@@ -2332,8 +2391,8 @@ function beginPlay(){
   mode = 'play'; $('start').classList.add('hidden'); $('eggs').classList.add('hidden'); $('hud').classList.remove('hidden');
   hero.group.visible = true; newHero(); P.maxHp = maxHp(); P.hp = P.maxHp;
   area.group.position.set(0,0,0); npcActors.forEach(n => n.group.visible = true); newSnake(); petReset(); place(0, 0); applyHud(); requestAnimationFrame(applyHud); goOnline();
-  if (GIGANTE) irAoGigante();
-  guia(); if (!GIGANTE && !data.tut2 && !window.__noTutorial) setTimeout(() => mode === 'play' && tutorial(), 900);
+  if (GIGANTE) irAoGigante(); else if (PELE_TESTE) irNaPele();
+  guia(); if (!GIGANTE && !PELE_TESTE && !data.tut2 && !window.__noTutorial) setTimeout(() => mode === 'play' && tutorial(), 900);
 }
 $('b-egg').onclick = () => { $('b-egg').classList.add('hidden'); egg.hatch = true; play('egg', .9); };
 // Android: tela cheia e trava deitado. iPhone não permite, então ensina o atalho.
